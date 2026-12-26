@@ -382,6 +382,20 @@ def _cmd_guard(args: argparse.Namespace) -> int:
     return 0 if decision.level.value != "BLOCKED" else 1
 
 
+def _cmd_dashboard(args: argparse.Namespace) -> int:
+    from mothowl.dashboard import serve_dashboard
+
+    return serve_dashboard(
+        args.manifest,
+        workspace_root=args.root,
+        state_db=args.state_db,
+        runner_config=args.runner_config,
+        host=args.host,
+        port=args.port,
+        sync_on_start=args.sync_on_start,
+    )
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="mothowl",
@@ -427,6 +441,16 @@ def build_parser() -> argparse.ArgumentParser:
     p_guard.add_argument("--body", default="")
     p_guard.add_argument("--body-file", default="")
     p_guard.set_defaults(func=_cmd_guard)
+
+    p_dash = sub.add_parser("dashboard", help="Serve the Mothowl full-lifecycle Web Console & REST API")
+    p_dash.add_argument("--manifest", required=True, help="Path to fleet.yaml/json")
+    p_dash.add_argument("--root", default="", help="Workspace root for repo audits")
+    p_dash.add_argument("--state-db", default="~/.local/state/mothowl/state.db", help="SQLite state DB path")
+    p_dash.add_argument("--runner-config", default="~/.config/mothowl/runner.json", help="Mode-0600 runner overrides JSON")
+    p_dash.add_argument("--host", default="127.0.0.1", help="Bind address (non-loopback enforces bearer auth)")
+    p_dash.add_argument("--port", type=int, default=7420, help="HTTP port")
+    p_dash.add_argument("--sync-on-start", action="store_true", help="Run initial inspect+optimize warmup in background")
+    p_dash.set_defaults(func=_cmd_dashboard)
 
     return parser
 

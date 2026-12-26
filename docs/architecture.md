@@ -1,18 +1,22 @@
 ---
 title: Architecture
-description: Dual-track 0-token sensing, Acahti ingest lifecycle, and Benchyard L0-L3 autonomous diagnosis and optimization.
+description: Dual-track 0-token sensing, full-lifecycle Dashboard, direct benchyard-cn runner reuse, and Acahti Argos ingest.
 ---
 
 # Architecture
 
-Mothowl (pronounced `/motou/`, Chinese: **捕蛾枭**) pairs zero-token deterministic sensing with on-demand agent diagnosis.
+Mothowl (pronounced `/motou/`, Chinese: **捕蛾枭**) pairs zero-token deterministic sensing with a full-lifecycle Web Console and direct `benchyard-cn` execution-plane reuse.
 
 ## Three-layer loop
 
 1. **Sense (0 tokens)**: Mothowl runs concurrent HTTP/TLS probes (Track A) alongside push-down SQL log aggregation and SHA-256 error fingerprinting (Track B).
-2. **Record & triage**: Evidence bundles (`report.json`, `report.md`, `report.html`, `events.jsonl`, `fingerprints.json`) stream into Acahti's built-in Argos via `--dash`, where watched packs automatically open, reopen, and verify bug items.
-3. **Act & optimize**: Coding agents awaken only on new fingerprints, threshold breaches, or scheduled reviews. Actions pass through strict L0–L3 autonomy gates before opening GitOps PRs or requesting mobile approval.
+2. **Record & triage**: Evidence bundles (`report.json`, `report.md`, `report.html`, `events.jsonl`, `fingerprints.json`) stream into Acahti's built-in Argos via `--dash`, while the local SQLite lifecycle store (`~/.local/state/mothowl/state.db`) deduplicates anomalies into `MO-<id>` tasks.
+3. **Act & optimize**: Tasks dispatch directly to `benchyard-cn` (`POST /api/mcp` `sessions_start`, `sessions_read`, `sessions_changes`, `sessions_message(steer=true)`, `sessions_archive`) or bridge through an Acahti instance's existing Benchyard Runner (`I-N` items). Actions pass through strict L0–L3 autonomy gates.
+
+## Reusing benchyard-cn vs rungent
+
+Mothowl reuses `benchyard-cn` as its persistent execution, scheduling, and remediation plane because real ops workflows require isolated Linux workspaces, `git worktree` PR loops, SSH/private-network reach, and mobile `ask_person` approvals. Product-side `rungent` MCP/CLI endpoints remain consumed inside dispatched sessions for read-only health and margin checks, while `mothowl dashboard` exposes `GET /openapi.json` without embedding a separate `rungent-server` sidecar.
 
 ## Public and private boundaries
 
-The `mothowl` engine and site stay completely tenant-free. Private fleet endpoints, logstore IDs, and ticketed noise baselines live outside the package in `~/.config/mothowl/fleet.yaml` and `~/.config/mothowl/known-log-noise.yaml`, referencing credentials exclusively by environment variable name.
+The `mothowl` engine and site stay completely tenant-free. Private fleet endpoints, logstore IDs, `benchyard-cn` URLs, and ticketed noise baselines live outside the package in `~/.config/mothowl/fleet.yaml`, `~/.config/mothowl/runner.json` (mode `0600`), and `~/.config/mothowl/known-log-noise.yaml`, referencing credentials exclusively by environment variable name.

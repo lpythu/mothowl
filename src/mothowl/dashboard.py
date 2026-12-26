@@ -1,0 +1,708 @@
+"""Threaded REST, OpenAPI 3.1, and Web Console server for Mothowl (/motou/)."""
+
+import datetime
+import hmac
+import http.cookies
+import http.server
+import json
+import os
+import secrets
+import threading
+import time
+import urllib.parse
+from pathlib import Path
+from typing import Any
+
+from mothowl import __version__
+from mothowl.benchyard import (
+    MothowlOrchestrator,
+    RunnerSettings,
+    sanitize_runner_text,
+    save_runner_overrides,
+)
+from mothowl.compute import run_compute_checks
+from mothowl.config import load_config
+from mothowl.dashboard_ui import LOGO_SVG, render_dashboard_html
+from mothowl.noise import evaluate_clusters, load_noise_rules
+from mothowl.probes import run_probes, targets_from_manifest
+from mothowl.report import build_argos_report, stream_to_acahti, write_evidence_bundle
+from mothowl.repos import scan_workspace_repos
+from mothowl.sls import AliyunSLSClient
+from mothowl.store import LifecycleStore
+
+
+def _slug(text: str) -> str:
+    cleaned = "".join(ch if ch.isalnum() else "-" for ch in text.lower())
+    return "-".join(part for part in cleaned.split("-") if part)[:64] or "check"
+
+
+def _is_loopback(host: str) -> bool:
+    return host.strip() in ("127.0.0.1", "localhost", "::1")
+
+
+def _load_or_create_token(path: Path) -> str:
+    if path.is_file():
+        tok = path.read_text(encoding="utf-8").strip()
+        if tok:
+            return tok
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tok = secrets.token_urlsafe(32)
+    path.write_text(tok + "\n", encoding="utf-8")
+    os.chmod(path, 0o600)
+    return tok
+
+
+def build_openapi_spec() -> dict[str, Any]:
+    """Return an OpenAPI 3.1 document compatible with Rungent and external MCP adapters."""
+    def op(summary: str, method: str, tag: str) -> dict[str, Any]:
+        return {
+            "summary": summary,
+            "tags": [tag],
+            "x-mothowl-mutating": method.upper() in ("POST", "PUT", "DELETE"),
+            "responses": {"200": {"description": "OK"}},
+        }
+
+    return {
+        "openapi": "3.1.0",
+        "info": {
+            "title": "Mothowl (/motou/) Lifecycle Dashboard API",
+            "version": __version__,
+            "description": (
+                "Full-lifecycle inspection, white-box log intelligence, Benchyard runner "
+                "orchestration, and continuous optimization API."
+            ),
+        },
+        "paths": {
+            "/api/overview": {"get": op("Get lifecycle pipeline overview, probes, logs, tasks, schedules, and Argos runs", "GET", "overview")},
+            "/api/inspect/run": {"post": op("Run dual-track HTTP/TLS + SLS SQL inspection cycle", "POST", "inspect")},
+            "/api/optimize/run": {"post": op("Run fleet TLS, log-volume, and multi-repo drift optimization scan", "POST", "optimize")},
+            "/api/logs/drilldown": {"post": op("Fetch redacted +-2m SLS log context for an app and timestamp", "POST", "logs")},
+            "/api/tasks/{id}": {"get": op("Sync and read a task with sanitized Benchyard transcript and changed files", "GET", "ops")},
+            "/api/tasks/{id}/dispatch": {"post": op("Dispatch an ops/optimize task to benchyard-cn MCP or Acahti runner", "POST", "ops")},
+            "/api/tasks/{id}/wake": {"post": op("Send a steering/follow-up prompt to a task's Benchyard session", "POST", "ops")},
+            "/api/tasks/{id}/status": {"post": op("Update task status (open, done, archived) and archive remote session when closed", "POST", "ops")},
+            "/api/runner": {
+                "get": op("Read Benchyard runner settings (tokens are write-only and masked)", "GET", "runner"),
+                "put": op("Update Benchyard runner settings (persisted mode 0600)", "PUT", "runner"),
+            },
+            "/api/runner/test": {"post": op("Verify Benchyard MCP or Acahti runner connectivity", "POST", "runner")},
+            "/api/schedules/{id}/run": {"post": op("Trigger a benchyard-cn schedule on demand", "POST", "schedules")},
+        },
+    }
+
+
+def run_inspection_into_store(
+    manifest_path: Path,
+    manifest: dict[str, Any],
+    store: LifecycleStore,
+    *,
+    env_override: str = "",
+    window_s: int = 900,
+    out_dir: str | Path = "out",
+    push_dash: bool = False,
+) -> dict[str, Any]:
+    """Execute dual-track probes + SLS SQL fingerprinting + compute checks and store results."""
+    env_name = str(env_override or manifest.get("env") or "default")
+    noise_path = manifest.get("noise_baseline")
+    if noise_path and not Path(str(noise_path)).is_absolute():
+        noise_path = manifest_path.resolve().parent / str(noise_path)
+    rules = load_noise_rules(noise_path)
+
+    cases: list[dict[str, Any]] = []
+    findings: dict[str, Any] = {"volumes": [], "clusters": [], "noise_evaluation": {}}
+
+    for res in run_probes(targets_from_manifest(manifest)):
+        cid = f"mothowl:probe-{_slug(res.name)}"
+        summary = f"HTTP {res.status_code} ({res.latency_s}s)"
+        if res.tls_days_remaining is not None:
+            summary += f", TLS {res.tls_days_remaining}d"
+        cases.append(
+            {
+                "id": cid,
+                "slug": _slug(cid),
+                "title": f"Probe {res.name}",
+                "group": f"probe-{res.plane}",
+                "pack": "mothowl",
+                "iteration": 0,
+                "status": "pass" if res.ok else "fail",
+                "elapsed_s": res.latency_s,
+                "summary": summary,
+                "error": res.error,
+                "metrics": {
+                    "status_code": res.status_code,
+                    "latency_s": res.latency_s,
+                    "tls_days_remaining": res.tls_days_remaining,
+                },
+            }
+        )
+
+    sls_cfg = manifest.get("sls")
+    if isinstance(sls_cfg, dict) and sls_cfg.get("enabled", True):
+        client = AliyunSLSClient.from_env(sls_cfg)
+        if client is None:
+            cases.append(
+                {
+                    "id": "mothowl:sls-logs",
+                    "slug": "mothowl-sls-logs",
+                    "title": "White-box SLS log aggregation",
+                    "group": "logs",
+                    "pack": "mothowl",
+                    "iteration": 0,
+                    "status": "skip",
+                    "elapsed_s": 0.0,
+                    "summary": "SLS credentials env vars not set",
+                    "error": "",
+                    "metrics": {},
+                }
+            )
+        else:
+            st = time.monotonic()
+            storm_threshold = int(sls_cfg.get("volume_threshold_per_window", 500000))
+            try:
+                volumes = client.query_app_volumes(window_s=window_s)
+                all_clusters = client.query_error_clusters(window_s=window_s)
+                ev = evaluate_clusters(all_clusters, rules)
+                findings["volumes"] = [v.to_dict() for v in volumes]
+                findings["clusters"] = [c.to_dict() for c in all_clusters]
+                findings["noise_evaluation"] = ev.to_dict()
+                storm_apps = [v for v in volumes if v.count > storm_threshold]
+                fatal_unexpected = [
+                    c for c in ev.unexpected if c.level in ("fatal", "panic", "critical")
+                ]
+                issues: list[str] = []
+                if storm_apps:
+                    issues.append("log storm: " + ", ".join(f"{v.app}={v.count}" for v in storm_apps))
+                if ev.expired:
+                    issues.append(f"{len(ev.expired)} expired noise rules")
+                if fatal_unexpected:
+                    issues.append(f"{len(fatal_unexpected)} unexpected fatal/panic fingerprints")
+                cases.append(
+                    {
+                        "id": "mothowl:sls-logs",
+                        "slug": "mothowl-sls-logs",
+                        "title": "White-box SLS log aggregation & fingerprinting",
+                        "group": "logs",
+                        "pack": "mothowl",
+                        "iteration": 0,
+                        "status": "fail" if issues else "pass",
+                        "elapsed_s": round(time.monotonic() - st, 3),
+                        "summary": (
+                            f"{len(volumes)} apps scanned, {len(all_clusters)} clusters "
+                            f"({len(ev.unexpected)} unexpected, {len(ev.suppressed)} suppressed)"
+                        ),
+                        "error": "; ".join(issues),
+                        "metrics": {
+                            "apps_scanned": len(volumes),
+                            "clusters_total": len(all_clusters),
+                            "clusters_unexpected": len(ev.unexpected),
+                            "clusters_expired": len(ev.expired),
+                            "clusters_suppressed": len(ev.suppressed),
+                            "top_app_volume": volumes[0].count if volumes else 0,
+                        },
+                    }
+                )
+            except Exception as exc:
+                cases.append(
+                    {
+                        "id": "mothowl:sls-logs",
+                        "slug": "mothowl-sls-logs",
+                        "title": "White-box SLS log aggregation & fingerprinting",
+                        "group": "logs",
+                        "pack": "mothowl",
+                        "iteration": 0,
+                        "status": "fail",
+                        "elapsed_s": round(time.monotonic() - st, 3),
+                        "summary": "",
+                        "error": f"SLS query failed: {type(exc).__name__}: {sanitize_runner_text(str(exc), 200)}",
+                        "metrics": {},
+                    }
+                )
+
+    for chk in run_compute_checks(manifest):
+        cid = f"mothowl:{_slug(chk.name)}"
+        cases.append(
+            {
+                "id": cid,
+                "slug": _slug(cid),
+                "title": f"Compute {chk.name}",
+                "group": "compute",
+                "pack": "mothowl",
+                "iteration": 0,
+                "status": "skip" if chk.skipped else ("pass" if chk.ok else "fail"),
+                "elapsed_s": 0.0,
+                "summary": chk.summary,
+                "error": "" if (chk.ok or chk.skipped) else chk.summary,
+                "metrics": chk.metrics,
+            }
+        )
+
+    report = build_argos_report("mothowl-inspect", env_name, cases, mode="once")
+    stamp = datetime.datetime.now(tz=datetime.timezone.utc).strftime("%Y%m%d-%H%M%S")
+    argos_sid = ""
+    argos_url = ""
+    if push_dash and os.environ.get("ACAHTI_ROOT_URL") and os.environ.get("ACAHTI_TOKEN"):
+        try:
+            run_dir = write_evidence_bundle(out_dir, "mothowl-inspect", report, findings)
+            stamp = run_dir.name.split("__", 1)[0]
+            argos_sid, argos_url = stream_to_acahti(report, run_dir, note="mothowl dashboard inspect")
+        except Exception:
+            argos_sid, argos_url = "", ""
+
+    run_id = store.record_inspection(
+        report, findings, stamp=stamp, argos_sid=argos_sid, argos_url=argos_url
+    )
+    return {
+        "run_id": run_id,
+        "stamp": stamp,
+        "status": report["status"],
+        "summary": report["summary"],
+        "argos_sid": argos_sid,
+        "argos_url": argos_url,
+    }
+
+
+def run_optimization_into_store(
+    manifest: dict[str, Any],
+    store: LifecycleStore,
+    *,
+    root_dir: str = "",
+) -> dict[str, Any]:
+    """Run TLS horizon, multi-repo drift, CI/CD coverage, and SLS volume optimization checks."""
+    recommendations: list[dict[str, Any]] = []
+    tls_warn_days = int(manifest.get("tls_warn_days", 30))
+
+    for res in run_probes(targets_from_manifest(manifest)):
+        if not res.ok:
+            recommendations.append(
+                {
+                    "priority": "P1",
+                    "category": "availability",
+                    "target": res.name,
+                    "detail": res.error,
+                    "level": "L0_OBSERVE",
+                }
+            )
+        elif res.tls_days_remaining is not None and res.tls_days_remaining < tls_warn_days:
+            recommendations.append(
+                {
+                    "priority": "P2",
+                    "category": "tls",
+                    "target": res.name,
+                    "detail": f"TLS expires in {res.tls_days_remaining}d ({res.tls_not_after})",
+                    "level": "L2_GITOPS_PR",
+                }
+            )
+
+    pairs = [
+        (str(p["upstream"]), str(p["downstream"]))
+        for p in (manifest.get("upstream_pairs") or [])
+        if isinstance(p, dict) and p.get("upstream") and p.get("downstream")
+    ]
+    repo_root = root_dir or str(manifest.get("workspace_root") or ".")
+    repo_rep = scan_workspace_repos(repo_root, pairs)
+    for drift in repo_rep.drifts:
+        if drift.behind_by and drift.behind_by > 0:
+            recommendations.append(
+                {
+                    "priority": "P2",
+                    "category": "upstream-drift",
+                    "target": drift.downstream,
+                    "detail": f"Behind {drift.upstream} by {drift.behind_by} commits",
+                    "level": "L2_GITOPS_PR",
+                }
+            )
+    for tool, skew in repo_rep.version_skew.items():
+        if len(skew) > 1:
+            recommendations.append(
+                {
+                    "priority": "P3",
+                    "category": "dependency-skew",
+                    "target": tool,
+                    "detail": f"Multiple versions across fleet: {skew}",
+                    "level": "L2_GITOPS_PR",
+                }
+            )
+
+    sls_cfg = manifest.get("sls")
+    if isinstance(sls_cfg, dict) and sls_cfg.get("enabled", True):
+        client = AliyunSLSClient.from_env(sls_cfg)
+        if client is not None:
+            try:
+                volumes = client.query_app_volumes(window_s=900)
+                opt_threshold = int(sls_cfg.get("optimize_volume_threshold", 50000))
+                for v in volumes:
+                    if v.count >= opt_threshold:
+                        recommendations.append(
+                            {
+                                "priority": "P2",
+                                "category": "log-volume",
+                                "target": v.app,
+                                "detail": f"{v.count} log lines in last 15m (review debug/info verbosity & SLS cost)",
+                                "level": "L2_GITOPS_PR",
+                            }
+                        )
+            except Exception as exc:
+                recommendations.append(
+                    {
+                        "priority": "P3",
+                        "category": "observability",
+                        "target": "sls",
+                        "detail": f"Could not query SLS volumes: {sanitize_runner_text(str(exc), 180)}",
+                        "level": "L0_OBSERVE",
+                    }
+                )
+
+    summary = {
+        "repo_count": repo_rep.repo_count,
+        "repos_with_ci": repo_rep.repos_with_ci,
+        "repos_dirty": repo_rep.repos_dirty,
+    }
+    run_id = store.record_optimization(summary, recommendations)
+    return {"run_id": run_id, "repo_summary": summary, "recommendations": recommendations}
+
+
+class DashboardApp:
+    """Application state shared across HTTP handler threads."""
+
+    def __init__(
+        self,
+        manifest_path: str | Path,
+        *,
+        workspace_root: str = "",
+        state_db: str | Path = "~/.local/state/mothowl/state.db",
+        runner_config: str | Path = "~/.config/mothowl/runner.json",
+        out_dir: str | Path = "~/.local/state/mothowl/runs",
+        require_auth: bool = False,
+        auth_token: str = "",
+        orchestrator: MothowlOrchestrator | None = None,
+    ) -> None:
+        self.manifest_path = Path(manifest_path).expanduser()
+        self.manifest = load_config(self.manifest_path)
+        self.workspace_root = workspace_root or str(self.manifest.get("workspace_root") or "")
+        self.out_dir = Path(out_dir).expanduser()
+        self.runner_config_path = Path(runner_config).expanduser()
+        self.store = LifecycleStore(state_db)
+        self.orchestrator = orchestrator or MothowlOrchestrator(
+            self.store, self.manifest, self.runner_config_path
+        )
+        self.require_auth = require_auth
+        self.auth_token = auth_token
+        self._busy_lock = threading.Lock()
+        self.busy_op = ""
+
+    def reload_manifest(self) -> None:
+        self.manifest = load_config(self.manifest_path)
+        self.orchestrator.manifest = self.manifest
+
+    def overview(self) -> dict[str, Any]:
+        runner = self.orchestrator.runner_status()
+        sched_runs = self.orchestrator.list_schedules_and_runs()
+        return {
+            "version": __version__,
+            "busy_op": self.busy_op,
+            "pipeline": self.store.pipeline_metrics(),
+            "latest_inspection": self.store.latest_inspection(),
+            "inspection_history": self.store.list_inspection_history(limit=12),
+            "latest_optimization": self.store.latest_optimization(),
+            "tasks": self.store.list_tasks(limit=120),
+            "runner": runner,
+            "schedules": sched_runs["schedules"],
+            "schedule_error": sched_runs["schedule_error"],
+            "argos_runs": sched_runs["argos_runs"],
+            "argos_error": sched_runs["argos_error"],
+        }
+
+    def run_inspect_now(self, push_dash: bool = True) -> dict[str, Any]:
+        if not self._busy_lock.acquire(blocking=False):
+            raise RuntimeError(f"Another scan is running ({self.busy_op})")
+        self.busy_op = "inspect"
+        try:
+            self.reload_manifest()
+            return run_inspection_into_store(
+                self.manifest_path,
+                self.manifest,
+                self.store,
+                out_dir=self.out_dir,
+                push_dash=push_dash,
+            )
+        finally:
+            self.busy_op = ""
+            self._busy_lock.release()
+
+    def run_optimize_now(self) -> dict[str, Any]:
+        if not self._busy_lock.acquire(blocking=False):
+            raise RuntimeError(f"Another scan is running ({self.busy_op})")
+        self.busy_op = "optimize"
+        try:
+            self.reload_manifest()
+            return run_optimization_into_store(
+                self.manifest, self.store, root_dir=self.workspace_root
+            )
+        finally:
+            self.busy_op = ""
+            self._busy_lock.release()
+
+
+def _make_handler(app: DashboardApp) -> type[http.server.BaseHTTPRequestHandler]:
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def log_message(self, fmt: str, *args: Any) -> None:
+            return
+
+        def _send_bytes(
+            self,
+            status: int,
+            body: bytes,
+            content_type: str,
+            extra_headers: dict[str, str] | None = None,
+        ) -> None:
+            self.send_response(status)
+            self.send_header("Content-Type", content_type)
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Cache-Control", "no-store")
+            if extra_headers:
+                for k, v in extra_headers.items():
+                    self.send_header(k, v)
+            self.end_headers()
+            self.wfile.write(body)
+
+        def _send_json(
+            self,
+            status: int,
+            payload: Any,
+            extra_headers: dict[str, str] | None = None,
+        ) -> None:
+            raw = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+            self._send_bytes(status, raw, "application/json; charset=utf-8", extra_headers)
+
+        def _authorized(self) -> bool:
+            if not app.require_auth:
+                return True
+            auth = self.headers.get("Authorization", "")
+            if auth.startswith("Bearer ") and hmac.compare_digest(
+                auth[7:].strip(), app.auth_token
+            ):
+                return True
+            raw_cookie = self.headers.get("Cookie", "")
+            if raw_cookie:
+                jar = http.cookies.SimpleCookie()
+                jar.load(raw_cookie)
+                morsel = jar.get("mothowl_session")
+                if morsel and hmac.compare_digest(morsel.value, app.auth_token):
+                    return True
+            return False
+
+        def _read_json(self) -> dict[str, Any]:
+            ctype = self.headers.get("Content-Type", "")
+            if "application/json" not in ctype.lower():
+                raise ValueError("Content-Type must be application/json")
+            length = int(self.headers.get("Content-Length") or 0)
+            if length <= 0:
+                return {}
+            if length > 2 * 1024 * 1024:
+                raise ValueError("request body too large")
+            raw = self.rfile.read(length).decode("utf-8")
+            parsed = json.loads(raw) if raw.strip() else {}
+            if not isinstance(parsed, dict):
+                raise ValueError("JSON body must be an object")
+            return parsed
+
+        def do_GET(self) -> None:
+            path = urllib.parse.urlparse(self.path).path
+            if path in ("/", "/index.html"):
+                html_doc = render_dashboard_html(__version__, require_auth=app.require_auth)
+                self._send_bytes(200, html_doc.encode("utf-8"), "text/html; charset=utf-8")
+                return
+            if path in ("/logo.svg", "/favicon.svg"):
+                self._send_bytes(200, LOGO_SVG.encode("utf-8"), "image/svg+xml")
+                return
+            if path == "/openapi.json":
+                self._send_json(200, build_openapi_spec())
+                return
+            if path.startswith("/api/") and not self._authorized():
+                self._send_json(401, {"error": "unauthorized"})
+                return
+            try:
+                if path == "/api/overview":
+                    self._send_json(200, app.overview())
+                    return
+                if path == "/api/runner":
+                    self._send_json(200, app.orchestrator.runner_status())
+                    return
+                if path.startswith("/api/tasks/"):
+                    raw_id = path.removeprefix("/api/tasks/").strip("/")
+                    task_id = int(raw_id)
+                    synced = app.orchestrator.sync_task(task_id)
+                    self._send_json(200, {"task": synced})
+                    return
+                self._send_json(404, {"error": "not found"})
+            except KeyError as exc:
+                self._send_json(404, {"error": str(exc)})
+            except ValueError:
+                self._send_json(400, {"error": "invalid request path"})
+            except Exception as exc:
+                self._send_json(500, {"error": sanitize_runner_text(str(exc), 260)})
+
+        def do_POST(self) -> None:
+            path = urllib.parse.urlparse(self.path).path
+            if path == "/api/auth/login":
+                try:
+                    body = self._read_json()
+                except ValueError as exc:
+                    self._send_json(400, {"error": str(exc)})
+                    return
+                if not app.require_auth or hmac.compare_digest(
+                    str(body.get("token") or ""), app.auth_token
+                ):
+                    cookie = f"mothowl_session={app.auth_token}; HttpOnly; SameSite=Strict; Path=/"
+                    self._send_json(200, {"ok": True}, {"Set-Cookie": cookie})
+                    return
+                self._send_json(401, {"error": "invalid token"})
+                return
+
+            if not self._authorized():
+                self._send_json(401, {"error": "unauthorized"})
+                return
+
+            try:
+                body = self._read_json()
+                if path == "/api/inspect/run":
+                    res = app.run_inspect_now(push_dash=bool(body.get("dash", True)))
+                    self._send_json(200, res)
+                    return
+                if path == "/api/optimize/run":
+                    res = app.run_optimize_now()
+                    self._send_json(200, res)
+                    return
+                if path == "/api/logs/drilldown":
+                    sls_cfg = app.manifest.get("sls")
+                    if not isinstance(sls_cfg, dict):
+                        self._send_json(400, {"error": "No SLS section configured in manifest"})
+                        return
+                    client = AliyunSLSClient.from_env(sls_cfg)
+                    if client is None:
+                        self._send_json(400, {"error": "SLS credentials missing in environment"})
+                        return
+                    app_name = str(body.get("app") or "").strip()
+                    if not app_name:
+                        self._send_json(400, {"error": "app is required"})
+                        return
+                    around = int(body.get("around_ts") or time.time())
+                    lines = client.drilldown_context(app=app_name, around_ts=around, span_s=120)
+                    self._send_json(200, {"app": app_name, "around_ts": around, "lines": lines})
+                    return
+                if path == "/api/runner/test":
+                    self._send_json(200, app.orchestrator.test_connection())
+                    return
+                if path.startswith("/api/schedules/") and path.endswith("/run"):
+                    sid = path.removeprefix("/api/schedules/").removesuffix("/run").strip("/")
+                    res = app.orchestrator.trigger_schedule(sid)
+                    self._send_json(200, {"ok": True, "result": res})
+                    return
+                if path.startswith("/api/tasks/"):
+                    parts = path.removeprefix("/api/tasks/").strip("/").split("/")
+                    if len(parts) == 2:
+                        task_id = int(parts[0])
+                        action = parts[1]
+                        if action == "dispatch":
+                            task = app.orchestrator.dispatch_task(task_id)
+                            self._send_json(200, {"task": task})
+                            return
+                        if action == "wake":
+                            task = app.orchestrator.wake_task(task_id, str(body.get("prompt") or ""))
+                            self._send_json(200, {"task": task})
+                            return
+                        if action == "status":
+                            task = app.orchestrator.set_task_status(task_id, str(body.get("status") or ""))
+                            self._send_json(200, {"task": task})
+                            return
+                self._send_json(404, {"error": "not found"})
+            except PermissionError as exc:
+                self._send_json(403, {"error": str(exc)})
+            except KeyError as exc:
+                self._send_json(404, {"error": str(exc)})
+            except ValueError as exc:
+                self._send_json(400, {"error": str(exc)})
+            except Exception as exc:
+                self._send_json(500, {"error": sanitize_runner_text(str(exc), 260)})
+
+        def do_PUT(self) -> None:
+            path = urllib.parse.urlparse(self.path).path
+            if not self._authorized():
+                self._send_json(401, {"error": "unauthorized"})
+                return
+            try:
+                body = self._read_json()
+                if path == "/api/runner":
+                    save_runner_overrides(app.runner_config_path, body)
+                    self._send_json(200, app.orchestrator.runner_status())
+                    return
+                self._send_json(404, {"error": "not found"})
+            except ValueError as exc:
+                self._send_json(400, {"error": str(exc)})
+            except Exception as exc:
+                self._send_json(500, {"error": sanitize_runner_text(str(exc), 260)})
+
+    return Handler
+
+
+def create_server(
+    app: DashboardApp,
+    host: str = "127.0.0.1",
+    port: int = 7420,
+) -> http.server.ThreadingHTTPServer:
+    """Create a ThreadingHTTPServer bound to host:port serving the Mothowl Dashboard."""
+    server = http.server.ThreadingHTTPServer((host, port), _make_handler(app))
+    server.daemon_threads = True
+    return server
+
+
+def serve_dashboard(
+    manifest_path: str | Path,
+    *,
+    workspace_root: str = "",
+    state_db: str | Path = "~/.local/state/mothowl/state.db",
+    runner_config: str | Path = "~/.config/mothowl/runner.json",
+    host: str = "127.0.0.1",
+    port: int = 7420,
+    sync_on_start: bool = False,
+) -> int:
+    require_auth = not _is_loopback(host)
+    token = ""
+    if require_auth:
+        token_file = Path("~/.config/mothowl/dashboard.token").expanduser()
+        token = _load_or_create_token(token_file)
+        print(f"Non-loopback bind: bearer/cookie auth enabled (token stored in {token_file})")
+
+    app = DashboardApp(
+        manifest_path,
+        workspace_root=workspace_root,
+        state_db=state_db,
+        runner_config=runner_config,
+        require_auth=require_auth,
+        auth_token=token,
+    )
+    server = create_server(app, host=host, port=port)
+
+    if sync_on_start:
+        def _warmup() -> None:
+            try:
+                app.run_inspect_now(push_dash=False)
+            except Exception:
+                pass
+            try:
+                app.run_optimize_now()
+            except Exception:
+                pass
+
+        threading.Thread(target=_warmup, daemon=True).start()
+
+    print(f"Mothowl (/motou/) dashboard listening on http://{host}:{port}/", flush=True)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        server.server_close()
+        app.store.close()
+    return 0

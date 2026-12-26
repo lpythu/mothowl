@@ -23,7 +23,7 @@ In 1947, the first recorded computer bug was literally a **moth** trapped inside
   - `L1_SAFE_HEAL`: Idempotent allowlisted recovery with post-action notification.
   - `L2_GITOPS_PR`: Worktree-isolated PRs for dependency drift, upstream sync, and bug fixes.
   - `L3_HUMAN_APPROVAL`: Explicit human approval cards for production mutations; raw SQL writes and manual SSH deploys are hard-`BLOCKED`.
-- **Argos & Acahti Compatible**: Emits `report.json`, `report.md`, `report.html`, `events.jsonl`, and `fingerprints.json`, and streams runs directly with `--dash`.
+- **Argos, Acahti & Benchyard-CN Integration**: Emits Argos evidence bundles (`--dash`), ships a full-lifecycle Web Console (`mothowl dashboard` + `/openapi.json`), and reuses `benchyard-cn` `/api/mcp` (`sessions_start`, `sessions_read`, `sessions_changes`, `sessions_message`, `sessions_archive`) or bridges via Acahti's Benchyard item runner.
 - **Zero Runtime Dependencies**: Pure Python 3.12+ standard library.
 
 ## Quick Start
@@ -34,6 +34,7 @@ mothowl --version
 mothowl inspect --manifest ~/.config/mothowl/fleet.yaml --dash
 mothowl repos --root ~/workspace --json
 mothowl optimize --manifest ~/.config/mothowl/fleet.yaml --root ~/workspace
+mothowl dashboard --manifest ~/.config/mothowl/fleet.yaml --root ~/workspace --port 7420 --sync-on-start
 mothowl guard --action prod_deploy
 ```
 

@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { Marked } from "marked";
-import { docPage, homePage, localize, locales, notFound, site } from "./src/page.mjs";
+import { dashboardPage, docPage, homePage, localize, locales, notFound, site } from "./src/page.mjs";
 
 const root = import.meta.dirname;
 const repo = join(root, "..");
@@ -155,6 +155,8 @@ const routes = [];
 for (const [lang, list] of Object.entries(docsByLang)) {
   write(`${localize("/", lang).slice(1)}index.html`, homePage({ at, version, lang, docs: list }));
   routes.push(localize("/", lang));
+  write(`${localize("/dashboard/", lang).slice(1)}index.html`, dashboardPage({ at, version, lang, docs: list }));
+  routes.push(localize("/dashboard/", lang));
   for (const doc of list) {
     const { html, headings } = render(doc);
     write(`${localize(doc.path, lang).slice(1)}index.html`, docPage({ at, version, lang, docs: list, doc, html, headings }));
