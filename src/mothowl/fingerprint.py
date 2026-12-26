@@ -26,6 +26,38 @@ _POD_SUFFIX_RE = re.compile(r"\b([a-z0-9-]+)-[0-9a-f]{8,10}-[a-z0-9]{5}\b")
 _NUM_RE = re.compile(r"\b\d+\b")
 _WS_RE = re.compile(r"\s+")
 
+_HTTP_OK_ACCESS_RE = re.compile(
+    r'"(?:GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\s+[^"]+"\s+[123]\d\d\b'
+)
+_HTTP_NORM_ERR_QUERY_RE = re.compile(
+    r'"(?:GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\s+[^"]*status=error[^"]*HTTP/<num>\.<num>"\s+<num>',
+    re.IGNORECASE,
+)
+_STRUCT_ERR_RE = re.compile(
+    r"(?:\|\s*(?:FATAL|PANIC|CRITICAL|ERROR|ERR)\s*\||\[(?:FATAL|PANIC|CRITICAL|ERROR|ERR)\])",
+    re.IGNORECASE,
+)
+_PIPE_LEVEL_RE = re.compile(
+    r"\|\s*(FATAL|PANIC|CRITICAL|ERROR|ERR|WARNING|WARN|INFO|DEBUG)\s*\|",
+    re.IGNORECASE,
+)
+_KV_LEVEL_RE = re.compile(
+    r"\blevel=[\"']?(fatal|panic|critical|error|err|warning|warn|info|debug)\b",
+    re.IGNORECASE,
+)
+_BRACKET_LEVEL_RE = re.compile(
+    r"\[(FATAL|PANIC|CRITICAL|ERROR|ERR|WARNING|WARN|INFO|DEBUG)\]",
+    re.IGNORECASE,
+)
+_TS_LEVEL_RE = re.compile(
+    r"^(?:<ts>|[\d./:T -]{8,32})\s+(FATAL|PANIC|CRITICAL|ERROR|ERR|WARNING|WARN|INFO|DEBUG)\b"
+)
+_SSH_BENIGN_EOF_RE = re.compile(
+    r"Session failed error=(?:early eof|Disconnected|Connection reset by peer)",
+    re.IGNORECASE,
+)
+_QUERY_STR_RE = re.compile(r"\?[^\s\"']+")
+
 _SEVERITY_RANK: dict[str, int] = {
     "fatal": 4,
     "panic": 4,
@@ -79,14 +111,56 @@ def normalize_log_line(line: str) -> str:
     return text
 
 
+def is_benign_log_noise(line: str) -> bool:
+    """Return True for non-error access logs, bare traceback headers, and SSH probe disconnects."""
+    stripped = (line or "").strip()
+    if not stripped:
+        return False
+    if stripped == "Traceback (most recent call last):":
+        return True
+    if _SSH_BENIGN_EOF_RE.search(stripped):
+        return True
+    if _HTTP_OK_ACCESS_RE.search(stripped) and not _STRUCT_ERR_RE.search(stripped):
+        return True
+    if _HTTP_NORM_ERR_QUERY_RE.search(stripped) and not _STRUCT_ERR_RE.search(stripped):
+        return True
+    return False
+
+
+def _norm_level_token(raw: str) -> str:
+    low = raw.strip().lower()
+    if low == "warn":
+        return "warning"
+    if low == "err":
+        return "error"
+    return low
+
+
+def structured_level_if_present(line: str) -> str | None:
+    """Return normalized level only when a structured severity header is explicitly present."""
+    for pat, target in (
+        (_PIPE_LEVEL_RE, line),
+        (_KV_LEVEL_RE, line),
+        (_BRACKET_LEVEL_RE, line[:80]),
+        (_TS_LEVEL_RE, line),
+    ):
+        m = pat.search(target)
+        if m:
+            return _norm_level_token(m.group(1))
+    return None
+
+
 def infer_level(line: str, explicit: str = "") -> str:
-    """Normalize log severity from explicit metadata or line text."""
+    """Normalize log severity from explicit metadata or structured headers before substring scan."""
     candidate = explicit.strip().lower()
     if candidate in _SEVERITY_RANK:
-        return "warning" if candidate == "warn" else ("error" if candidate == "err" else candidate)
-    lower = line.lower()
+        return _norm_level_token(candidate)
+    struct = structured_level_if_present(line)
+    if struct is not None:
+        return struct
+    scrubbed = _QUERY_STR_RE.sub("", line).lower()
     for token in ("panic", "fatal", "critical", "error", "traceback", "exception", "warning", "warn"):
-        if token in lower:
+        if token in scrubbed:
             if token in ("traceback", "exception"):
                 return "error"
             if token == "warn":
@@ -107,7 +181,7 @@ def cluster_logs(records: list[dict[str, str]]) -> list[LogCluster]:
     for rec in records:
         app = str(rec.get("app") or "unknown").strip() or "unknown"
         raw_line = str(rec.get("line") or rec.get("content") or "").strip()
-        if not raw_line:
+        if not raw_line or is_benign_log_noise(raw_line):
             continue
         ts = str(rec.get("timestamp") or "").strip()
         level = infer_level(raw_line, str(rec.get("level") or ""))

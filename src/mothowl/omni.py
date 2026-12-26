@@ -18,6 +18,7 @@ from mothowl.fingerprint import redact_secrets
 from mothowl.guard import verify_hmac_webhook
 from mothowl.policy import scan_fleet_policies
 from mothowl.store import OMNI_DOMAINS, LifecycleStore
+from mothowl.taxonomy import resolve_target_route
 
 _TRANSIENT_CI_RE = re.compile(
     r"(?:i/o timeout|TLS handshake timeout|502 Bad Gateway|503 Service Unavailable|"
@@ -402,7 +403,9 @@ class OmniEngine:
     def evaluate_canaries(self) -> list[dict[str, Any]]:
         now_iso = _utc_now().isoformat()
         cur = self._current_baseline()
-        cur_fps = set(cur["unexpected_fps"])
+        latest = self.store.latest_inspection()
+        known_repos = {str(r["repo"]) for r in self.store.list_repo_snapshots()}
+        unexpected_clusters = ((latest or {}).get("findings") or {}).get("noise_evaluation", {}).get("unexpected") or []
         results: list[dict[str, Any]] = []
         for c in self.store.list_release_canaries(limit=30):
             if c["status"] != "watching" or c["check_after"] > now_iso:
@@ -434,6 +437,20 @@ class OmniEngine:
                 continue
             base_fail = int(base.get("fail_count") or 0)
             base_fps = set(base.get("unexpected_fps") or [])
+            if known_repos and unexpected_clusters:
+                scoped_fps = {
+                    str(cl.get("fingerprint") or "")
+                    for cl in unexpected_clusters
+                    if isinstance(cl, dict)
+                    and cl.get("fingerprint")
+                    and (
+                        resolve_target_route(str(cl.get("app") or ""), "log-fingerprint", self.manifest, known_repos)["repo"].lower()
+                        == str(c["repo"]).lower()
+                    )
+                }
+                cur_fps = scoped_fps
+            else:
+                cur_fps = set(cur["unexpected_fps"])
             new_fps = sorted(cur_fps - base_fps)
             fail_delta = int(cur["fail_count"]) - base_fail
             if fail_delta > 0 or new_fps:
@@ -743,27 +760,58 @@ class OmniEngine:
         except Exception:
             pass
 
-        # Domain 4: Argos runs across all packs
+        # Domain 4: Argos runs across all suites (latest per (slug, env) -> governed task / auto-close)
         try:
-            runs = bridge.list_all_argos_runs(limit=20)
+            runs = bridge.list_all_argos_runs(limit=30)
+            latest_argos: dict[tuple[str, str], dict[str, Any]] = {}
             for r in runs:
                 if not isinstance(r, dict):
                     continue
-                if str(r.get("status") or "").lower() != "fail":
+                slug = str(r.get("slug") or "suite").strip()
+                env = str(r.get("env") or "default").strip()
+                if slug in ("mothowl", "mothowl-inspect"):
                     continue
+                key = (slug, env)
+                if key not in latest_argos:
+                    latest_argos[key] = r
+            for (slug, env), r in latest_argos.items():
+                rstatus = str(r.get("status") or "").lower()
                 sid = str(r.get("sid") or "")
+                dk = f"argos-suite:{slug}:{env}"
+                if rstatus == "pass":
+                    self.store.auto_resolve_tasks(
+                        [dk],
+                        verified_by="argos_green",
+                        summary=f"Argos {slug} ({env}) #{sid} passed",
+                        evidence={"sid": sid, "slug": slug, "env": env},
+                    )
+                    continue
+                if rstatus != "fail":
+                    continue
                 stats["argos_fails"] += 1
                 self.store.record_omni_event(
                     domain="argos",
                     source="acahti_api",
                     kind="argos.failed",
-                    title=f"Argos run #{sid} failed ({r.get('slug') or 'suite'})",
-                    summary=f"env={r.get('env') or 'default'} packs={','.join(r.get('packs') or [])}",
+                    title=f"Argos run #{sid} failed ({slug})",
+                    summary=f"env={env} packs={','.join(r.get('packs') or [])}",
                     severity="bad",
                     ref_sha=sid,
                     causal_group=f"argos:{sid}",
                     dedup_key=f"argos-fail:{sid}",
                     dedup_window_s=3600,
+                )
+                self.store.upsert_governed_task(
+                    dedup_key=dk,
+                    stage="inspect",
+                    category="argos-regression",
+                    priority="P1",
+                    autonomy_level="L2_GITOPS_PR",
+                    target="argos-pack",
+                    title=f"Argos suite failed: {slug} ({env})",
+                    detail=f"Run #{sid} failed on env={env}",
+                    evidence={"argos": r, "slug": slug, "env": env},
+                    argos_sid=sid,
                 )
         except Exception:
             pass
@@ -800,7 +848,7 @@ class OmniEngine:
         except Exception:
             pass
 
-        # Domain 6: Team Metric breaches
+        # Domain 6: Team Metric breaches (auto-file Acahti ops governance card & auto-close on recovery)
         try:
             metrics = bridge.list_team_metrics(window="7d")
             fallback_thresh = {
@@ -808,6 +856,8 @@ class OmniEngine:
                 "rejection_rate": ("gt", 0.20),
                 "argos_pass_rate": ("lt", 0.85),
             }
+            breached_keys: set[str] = set()
+            proj_default = self.orchestrator.settings().acahti_project
             for m in metrics:
                 if not isinstance(m, dict) or not m.get("enabled", True):
                     continue
@@ -829,6 +879,8 @@ class OmniEngine:
                     op, lim = fallback_thresh[key]
                     breached = (float(val) > lim) if op == "gt" else (float(val) < lim)
                 if breached:
+                    dk = f"opt:metric:{key}"
+                    breached_keys.add(dk)
                     stats["breaches"] += 1
                     self.store.record_omni_event(
                         domain="metrics_cost",
@@ -841,17 +893,43 @@ class OmniEngine:
                         dedup_key=f"metric:{key}:{_utc_now().date().isoformat()}",
                         dedup_window_s=3600 * 6,
                     )
-                    self.store.upsert_governed_task(
-                        dedup_key=f"opt:metric:{key}",
+                    tid = self.store.upsert_governed_task(
+                        dedup_key=dk,
                         stage="optimize",
                         category="metric-breach",
                         priority="P2",
-                        autonomy_level="L2_GITOPS_PR",
+                        autonomy_level="L1_SAFE_HEAL",
                         target=key,
-                        title=f"Team metric breach: {key}={val}",
+                        title=f"Team metric breach: {key}={round(float(val), 2)}",
                         detail=f"7d metric {key} breached threshold (sample={sample})",
                         evidence={"recommendation": {"category": "metric-breach", "metric": m}},
                     )
+                    if tid and st.auto_heal_l1 and hasattr(bridge, "create_governance_item"):
+                        task_obj = self.store.get_task(tid)
+                        if task_obj and task_obj.get("acahti_item_id") is None:
+                            try:
+                                body = (
+                                    f"Mothowl 7d team metric governance follow-up.\n\n"
+                                    f"- Metric: `{key}`\n- Current value: `{val}` (sample={sample})\n"
+                                    f"- Threshold: `{thresh}` ({direction})\n"
+                                    f"- Auto-closure: Mothowl closes this card once the 7d metric returns within threshold."
+                                )
+                                item_id = bridge.create_governance_item(task_obj, proj_default, body)
+                                self.store.update_task(
+                                    tid,
+                                    runner_backend="acahti_delegate",
+                                    runner_status="idle",
+                                    acahti_item_id=item_id,
+                                )
+                            except Exception:
+                                pass
+            if metrics:
+                self.store.auto_resolve_by_prefix(
+                    "opt:metric:",
+                    breached_keys,
+                    verified_by="metric_recovered",
+                    summary="7d team metric returned within threshold",
+                )
         except Exception:
             pass
 
@@ -873,9 +951,9 @@ class OmniEngine:
 
         allow_all = "*" in st.allowlist_repos
         allow_lower = {r.lower() for r in st.allowlist_repos}
-        known_repos = {str(r["repo"]).lower() for r in self.store.list_repo_snapshots()}
+        known_repos = {str(r["repo"]) for r in self.store.list_repo_snapshots()}
 
-        for task in self.store.list_tasks(status="open", limit=80):
+        for task in self.store.list_tasks(status="open", limit=120):
             if active_slots >= cfg.max_concurrent:
                 break
             if dispatched_today >= st.daily_dispatch_budget:
@@ -883,13 +961,18 @@ class OmniEngine:
             if task.get("autonomy_level") != "L2_GITOPS_PR":
                 continue
             target = str(task.get("target") or "").strip()
-            if not target or (known_repos and target.lower() not in known_repos):
+            cat = str(task.get("category") or "").strip().lower()
+            if cat in ("probe", "log-fingerprint") and int(task.get("hit_count") or 1) < 2:
                 continue
-            if not allow_all and target.lower() not in allow_lower:
+            route = resolve_target_route(target, cat, self.manifest, known_repos)
+            resolved_repo = route["repo"]
+            if not resolved_repo:
+                continue
+            if not allow_all and resolved_repo.lower() not in allow_lower and target.lower() not in allow_lower:
                 continue
             if self.store.is_muted(task["dedup_key"]):
                 continue
-            if self.store.repo_has_active_pr_task(target):
+            if self.store.repo_has_active_pr_task(resolved_repo) or self.store.repo_has_active_pr_task(target):
                 continue
             try:
                 updated = self.orchestrator.dispatch_task(int(task["id"]))
@@ -899,13 +982,13 @@ class OmniEngine:
                     domain="metrics_cost",
                     source="governor",
                     kind="governor.auto_dispatched",
-                    title=f"Auto-dispatched {updated['ref']} -> {target}",
+                    title=f"Auto-dispatched {updated['ref']} -> {resolved_repo}",
                     summary=f"slot {active_slots}/{cfg.max_concurrent} · daily {dispatched_today}/{st.daily_dispatch_budget}",
                     severity="info",
-                    repo=target,
+                    repo=resolved_repo,
                     dedup_key=f"gov:{updated['id']}:{today_iso}",
                 )
-                dispatched.append({"task_id": updated["id"], "ref": updated["ref"], "target": target})
+                dispatched.append({"task_id": updated["id"], "ref": updated["ref"], "target": resolved_repo})
             except Exception as exc:
                 self.store.record_omni_event(
                     domain="metrics_cost",
@@ -1040,11 +1123,13 @@ class OmniEngine:
         except Exception as exc:
             return {"synced": 0, "skipped": 0, "errors": 1, "error": sanitize_runner_text(str(exc), 180)}
 
-        cred_helper = (
-            '!f() { test "$1" = get && echo "username=x-token" '
-            '&& echo "password=$ACAHTI_TOKEN"; }; f'
-        )
-        sub_env = {**os.environ, "ACAHTI_TOKEN": cfg.acahti_token, "GIT_TERMINAL_PROMPT": "0"}
+        sub_env = {
+            **os.environ,
+            "GIT_TERMINAL_PROMPT": "0",
+            "GIT_CONFIG_COUNT": "1",
+            "GIT_CONFIG_KEY_0": "http.extraHeader",
+            "GIT_CONFIG_VALUE_0": f"Authorization: Bearer {cfg.acahti_token}",
+        }
         synced = 0
         skipped = 0
         errors = 0
@@ -1064,10 +1149,6 @@ class OmniEngine:
                 if (dest / ".git").exists():
                     cmd = [
                         "git",
-                        "-c",
-                        "credential.helper=",
-                        "-c",
-                        f"credential.helper={cred_helper}",
                         "-C",
                         str(dest),
                         "fetch",
@@ -1089,10 +1170,6 @@ class OmniEngine:
                 else:
                     cmd = [
                         "git",
-                        "-c",
-                        "credential.helper=",
-                        "-c",
-                        f"credential.helper={cred_helper}",
                         "clone",
                         "--depth=1",
                         "--single-branch",
@@ -1124,6 +1201,9 @@ class OmniEngine:
             canaries = self.evaluate_canaries()
             acahti = self.sync_acahti_domains()
             synced_tasks = self.orchestrator.sync_active_tasks()
+            closed_items = self.orchestrator.close_linked_acahti_items(
+                self.store.drain_resolved_linked_items()
+            )
             dispatched = self.evaluate_dispatch_governor()
             now_iso = _utc_now().isoformat()
             self.last_sync_at = now_iso
@@ -1131,7 +1211,7 @@ class OmniEngine:
             self.store.record_event(
                 "omni.synced",
                 "system",
-                f"Omni sync: {code.get('repo_count', 0)} repos · {len(canaries)} canaries · {len(synced_tasks)} synced · {len(dispatched)} dispatched",
+                f"Omni sync: {code.get('repo_count', 0)} repos · {len(canaries)} canaries · {len(synced_tasks)} synced · {closed_items} closed · {len(dispatched)} dispatched",
                 status="ok",
             )
             out: dict[str, Any] = {
@@ -1139,6 +1219,7 @@ class OmniEngine:
                 "canaries": canaries,
                 "acahti": acahti,
                 "synced_tasks": len(synced_tasks),
+                "closed_items": closed_items,
                 "dispatched": dispatched,
             }
             if remote_repos:

@@ -39,6 +39,7 @@ from mothowl.report import build_argos_report, stream_to_acahti, write_evidence_
 from mothowl.repos import scan_workspace_repos
 from mothowl.sls import AliyunSLSClient
 from mothowl.store import LifecycleStore
+from mothowl.taxonomy import classify_followup_state, resolve_target_route
 
 
 def _slug(text: str) -> str:
@@ -470,7 +471,15 @@ def run_inspection_into_store(
             argos_sid, argos_url = "", ""
 
     run_id = store.record_inspection(
-        report, findings, stamp=stamp, argos_sid=argos_sid, argos_url=argos_url
+        report,
+        findings,
+        stamp=stamp,
+        argos_sid=argos_sid,
+        argos_url=argos_url,
+        tls_warn_days=int(manifest.get("tls_warn_days", 30)),
+        optimize_volume_threshold=int((manifest.get("sls") or {}).get("optimize_volume_threshold", 50000))
+        if isinstance(manifest.get("sls"), dict)
+        else 50000,
     )
     _emit("idle", "Night-watch active", 100)
     return {
@@ -501,17 +510,7 @@ def run_optimization_into_store(
     targets = targets_from_manifest(manifest)
     _emit("probing", f"Checking TLS renewal horizon ({len(targets)} targets)", 25)
     for res in run_probes(targets):
-        if not res.ok:
-            recommendations.append(
-                {
-                    "priority": "P1",
-                    "category": "availability",
-                    "target": res.name,
-                    "detail": res.error,
-                    "level": "L0_OBSERVE",
-                }
-            )
-        elif res.tls_days_remaining is not None and res.tls_days_remaining < tls_warn_days:
+        if res.ok and res.tls_days_remaining is not None and res.tls_days_remaining < tls_warn_days:
             recommendations.append(
                 {
                     "priority": "P2",
@@ -692,6 +691,30 @@ class DashboardApp:
         history = self.store.list_inspection_history(limit=24)
         latest_ins = self.store.latest_inspection()
         argos_runs = sched_runs["argos_runs"]
+        omni_st = self.omni.settings()
+        known_repos = {str(r["repo"]) for r in self.store.list_repo_snapshots()}
+        raw_tasks = self.store.list_tasks(limit=120)
+        enriched_tasks: list[dict[str, Any]] = []
+        for t in raw_tasks:
+            route = resolve_target_route(
+                str(t.get("target") or ""),
+                str(t.get("category") or ""),
+                self.manifest,
+                known_repos,
+            )
+            enriched_tasks.append(
+                {
+                    **t,
+                    "resolved_repo": route["repo"],
+                    "resolved_project": route["project"],
+                    "auto_followup_state": classify_followup_state(
+                        t,
+                        route,
+                        auto_dispatch_l2=omni_st.auto_dispatch_l2,
+                        allowlist_repos=omni_st.allowlist_repos,
+                    ),
+                }
+            )
         return {
             "version": __version__,
             "busy_op": self.busy_op,
@@ -703,7 +726,7 @@ class DashboardApp:
             "latest_inspection": latest_ins,
             "inspection_history": history,
             "latest_optimization": self.store.latest_optimization(),
-            "tasks": self.store.list_tasks(limit=120),
+            "tasks": enriched_tasks,
             "runner": runner,
             "schedules": sched_runs["schedules"],
             "schedule_error": sched_runs["schedule_error"],
@@ -726,6 +749,7 @@ class DashboardApp:
                 push_dash=push_dash,
                 progress_cb=self._set_progress,
             )
+            self.orchestrator.close_linked_acahti_items(self.store.drain_resolved_linked_items())
             self.last_patrol_at = (
                 datetime.datetime.now(tz=datetime.timezone.utc).replace(microsecond=0).isoformat()
             )

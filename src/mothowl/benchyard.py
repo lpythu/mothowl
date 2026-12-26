@@ -19,6 +19,7 @@ from typing import Any
 from mothowl.fingerprint import redact_secrets
 from mothowl.guard import AutonomyLevel, classify_action
 from mothowl.store import LifecycleStore
+from mothowl.taxonomy import bug_environment, resolve_target_route
 
 _TOKEN_SCRUB_RE = re.compile(
     r"\b(bya_[A-Za-z0-9_-]+|nap_[A-Za-z0-9_-]+|gh[pousr]_[A-Za-z0-9_]+|"
@@ -625,27 +626,80 @@ class AcahtiRunnerBridge:
             page += 1
         return out[:limit]
 
-    def dispatch_task_item(self, task: dict[str, Any], project: str, delegate_login: str) -> dict[str, Any]:
+    def dispatch_task_item(
+        self,
+        task: dict[str, Any],
+        project: str,
+        delegate_login: str,
+        *,
+        environment: str = "test",
+    ) -> dict[str, Any]:
         item_type = "bug" if task.get("stage") == "inspect" else "ops"
         title = f"[Mothowl {task['ref']}] {task['title']}"[:180]
         desc = build_task_prompt(task)
-        created = self._request(
-            "POST",
-            "/api/work/items",
-            {
-                "project": project,
-                "type": item_type,
-                "title": title,
-                "description": desc,
-                "priority": str(task.get("priority") or "P2").lower(),
-                "delegate_login": delegate_login,
-            },
-        )
+        payload: dict[str, Any] = {
+            "project": project,
+            "type": item_type,
+            "title": title,
+            "description": desc,
+            "priority": str(task.get("priority") or "P2").lower(),
+            "delegate_login": delegate_login,
+            "request_key": f"mothowl:{task.get('dedup_key') or task.get('ref')}"[:190],
+        }
+        if item_type == "bug":
+            payload["environment"] = environment if environment in ("dev", "test", "prod") else "test"
+        links: list[dict[str, str]] = []
+        if task.get("argos_sid"):
+            links.append({"to_type": "argos", "to_key": str(task["argos_sid"])})
+        ev_pipe = (task.get("evidence") or {}).get("pipeline") if isinstance(task.get("evidence"), dict) else None
+        if isinstance(ev_pipe, dict) and ev_pipe.get("repo") and ev_pipe.get("number"):
+            links.append({"to_type": "pipeline", "to_key": f"{ev_pipe['repo']}#{ev_pipe['number']}"})
+        if links:
+            payload["links"] = links
+        created = self._request("POST", "/api/work/items", payload)
         item_id = int(created.get("id") or (created.get("item") or {}).get("id") or 0)
         if not item_id:
             raise RuntimeError(f"Acahti /api/work/items returned no id: {created}")
         run_info = self._request("POST", f"/api/work/items/{item_id}/run/wake", {})
         return {"item_id": item_id, "run": run_info.get("run") or {}}
+
+    def create_governance_item(self, task: dict[str, Any], project: str, body: str) -> int:
+        """Create an Acahti ops governance item (no coding wake) for metric breaches."""
+        created = self._request(
+            "POST",
+            "/api/work/items",
+            {
+                "project": project,
+                "type": "ops",
+                "title": f"[Mothowl {task['ref']}] {task['title']}"[:180],
+                "description": body,
+                "priority": str(task.get("priority") or "P2").lower(),
+                "request_key": f"mothowl:{task.get('dedup_key') or task.get('ref')}"[:190],
+            },
+        )
+        item_id = int(created.get("id") or (created.get("item") or {}).get("id") or 0)
+        if not item_id:
+            raise RuntimeError(f"Acahti /api/work/items returned no id: {created}")
+        return item_id
+
+    def close_verified_item(self, item_id: int, comment: str) -> bool:
+        """Comment and close a linked Acahti item once Mothowl auto-verifies recovery."""
+        item = self.get_work_item(item_id)
+        ist = str(item.get("status") or "").lower()
+        if ist in ("done", "cancelled", "closed"):
+            return True
+        try:
+            self.comment_item(item_id, comment)
+        except Exception:
+            pass
+        patch: dict[str, Any] = {
+            "revision": int(item.get("revision") or 1),
+            "status": "done",
+        }
+        if str(item.get("type") or "").lower() == "bug":
+            patch["environment"] = str(item.get("environment") or "test")
+        self._request("PATCH", f"/api/work/items/{int(item_id)}", patch)
+        return True
 
     def sync_item_run(self, item_id: int) -> dict[str, Any]:
         res = self._request("GET", f"/api/work/items/{item_id}/run")
@@ -814,7 +868,23 @@ class MothowlOrchestrator:
             if not st.get("enabled"):
                 raise RuntimeError("Acahti Benchyard runner is not enabled on the configured instance")
             delegate_login = str(st.get("delegate_login") or "benchyard")
-            res = bridge.dispatch_task_item(task, cfg.acahti_project, delegate_login)
+            known_repos = {str(r["repo"]) for r in self.store.list_repo_snapshots()}
+            route = resolve_target_route(
+                str(task.get("target") or ""),
+                str(task.get("category") or ""),
+                self.manifest,
+                known_repos,
+            )
+            project = route["project"] or cfg.acahti_project
+            enriched_task = dict(task)
+            if route["repo"] and route["repo"] != task.get("target"):
+                enriched_task["target"] = f"{task.get('target')} (repo: {route['repo']})"
+            res = bridge.dispatch_task_item(
+                enriched_task,
+                project,
+                delegate_login,
+                environment=bug_environment(self.manifest),
+            )
             run = res.get("run") or {}
             updated = self.store.update_task(
                 task_id,
@@ -905,7 +975,8 @@ class MothowlOrchestrator:
                 try:
                     item_info = bridge.get_work_item(int(task["acahti_item_id"]))
                     ist = str(item_info.get("status") or "").lower()
-                    if ist in ("done", "closed", "verified"):
+                    blk = str(item_info.get("blocked_reason") or "").strip()
+                    if ist in ("done", "closed", "cancelled", "verified"):
                         resolved = self.store.auto_resolve_tasks(
                             [task["dedup_key"]],
                             verified_by="acahti_item_done",
@@ -914,10 +985,44 @@ class MothowlOrchestrator:
                         )
                         if resolved:
                             return resolved[0]
+                    elif blk:
+                        updated = self.store.update_task(
+                            task_id,
+                            runner_status="blocked",
+                            last_error=sanitize_runner_text(blk, 260),
+                        )
+                    elif ist == "verifying":
+                        updated = self.store.update_task(task_id, runner_status="idle")
                 except Exception:
                     pass
                 return updated or task
         return task
+
+    def close_linked_acahti_items(self, resolved_tasks: list[dict[str, Any]]) -> int:
+        """Close linked Acahti items after Mothowl verifies recovery (bilateral closure)."""
+        if not resolved_tasks:
+            return 0
+        bridge = self._acahti_bridge(self.settings())
+        if bridge is None:
+            return 0
+        closed = 0
+        for task in resolved_tasks:
+            iid = task.get("acahti_item_id")
+            if iid is None:
+                continue
+            res = task.get("resolution") or {}
+            if res.get("verified_by") == "acahti_item_done":
+                continue
+            comment = (
+                f"Mothowl auto-verified {task.get('ref')} "
+                f"({res.get('verified_by') or 'verified'}): {res.get('summary') or 'recovered'}"
+            )
+            try:
+                if bridge.close_verified_item(int(iid), comment):
+                    closed += 1
+            except Exception:
+                continue
+        return closed
 
     def sync_active_tasks(self, limit: int = 20) -> list[dict[str, Any]]:
         """Sync all active dispatched sessions/items so statuses & closures stay fresh."""
