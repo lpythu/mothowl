@@ -301,11 +301,58 @@ def _http_request_direct(
         conn.close()
 
 
+def _probe_tcp(target: HttpTarget) -> ProbeResult:
+    """Execute a TCP connect probe (direct or SOCKS5) with optional banner substring match."""
+    started = time.monotonic()
+    parsed = urllib.parse.urlparse(target.url)
+    host = parsed.hostname or ""
+    port = parsed.port or 0
+    errors: list[str] = []
+    banner = ""
+    if not host or not port:
+        errors.append(f"invalid tcp target URL: {target.url}")
+    else:
+        try:
+            sock = (
+                _open_socks5_socket(target.proxy, host, port, target.timeout_s)
+                if target.proxy.startswith("socks5")
+                else socket.create_connection((host, port), timeout=target.timeout_s)
+            )
+            with sock:
+                if target.contains:
+                    sock.settimeout(min(target.timeout_s, 4.0))
+                    try:
+                        banner = sock.recv(1024).decode("utf-8", errors="replace")
+                    except TimeoutError:
+                        banner = ""
+        except Exception as exc:
+            errors.append(f"tcp_connect_failed: {type(exc).__name__}: {exc}")
+    latency = round(time.monotonic() - started, 3)
+    if not errors and latency > target.max_latency_s:
+        errors.append(f"latency {latency}s > budget {target.max_latency_s}s")
+    if not errors and target.contains and target.contains not in banner:
+        errors.append(f"banner missing expected substring '{target.contains}'")
+    return ProbeResult(
+        name=target.name,
+        url=target.url,
+        plane=target.plane,
+        ok=len(errors) == 0,
+        status_code=0,
+        latency_s=latency,
+        tls_days_remaining=None,
+        tls_not_after="",
+        error="; ".join(errors),
+        instance=target.instance,
+    )
+
+
 def probe_http(
     target: HttpTarget,
     tls_cache: dict[tuple[str, int, str, bool], tuple[int | None, str, str]] | None = None,
 ) -> ProbeResult:
-    """Execute one HTTP probe plus optional TLS expiration and boundary checks."""
+    """Execute one HTTP or TCP probe plus optional TLS expiration and boundary checks."""
+    if target.url.startswith("tcp://"):
+        return _probe_tcp(target)
     started = time.monotonic()
     status_code = 0
     resp_headers: dict[str, str] = {}

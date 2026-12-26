@@ -21,7 +21,10 @@ from mothowl.store import OMNI_DOMAINS, LifecycleStore
 
 _TRANSIENT_CI_RE = re.compile(
     r"(?:i/o timeout|TLS handshake timeout|502 Bad Gateway|503 Service Unavailable|"
-    r"connection reset by peer|net/http:\s*request canceled|Temporary failure in name resolution)",
+    r"connection reset by peer|net/http:\s*request canceled|Temporary failure in name resolution|"
+    r"Request failed after \d+ retries|No solution found when resolving|"
+    r"Connection timed out|operation timed out|unexpected EOF|Failed to download|"
+    r"network is unreachable)",
     re.IGNORECASE,
 )
 _PRIVATE_IP_RE = re.compile(
@@ -371,14 +374,18 @@ class OmniEngine:
     def _current_baseline(self) -> dict[str, Any]:
         latest = self.store.latest_inspection()
         if not latest:
-            return {"fail_count": 0, "unexpected_fps": []}
+            return {"initialized": False, "fail_count": 0, "unexpected_fps": []}
         ev = (latest.get("findings") or {}).get("noise_evaluation") or {}
         fps = [
             str(c.get("fingerprint") or "")
             for c in (ev.get("unexpected") or [])
             if isinstance(c, dict) and c.get("fingerprint")
         ]
-        return {"fail_count": int(latest.get("fail_count") or 0), "unexpected_fps": sorted(set(fps))}
+        return {
+            "initialized": True,
+            "fail_count": int(latest.get("fail_count") or 0),
+            "unexpected_fps": sorted(set(fps)),
+        }
 
     def register_release_canary(self, repo: str, tag_or_sha: str) -> int:
         st = self.settings()
@@ -401,6 +408,30 @@ class OmniEngine:
             if c["status"] != "watching" or c["check_after"] > now_iso:
                 continue
             base = c.get("baseline") or {}
+            if not cur.get("initialized", False):
+                continue
+            if base.get("initialized") is False:
+                verdict = {
+                    "fail_delta": 0,
+                    "new_fingerprints": [],
+                    "checked_at": now_iso,
+                    "note": "baseline_initialized",
+                }
+                self.store.resolve_release_canary(c["id"], "verified_pass", verdict)
+                self.store.record_omni_event(
+                    domain="code",
+                    source="canary",
+                    kind="code.canary_verified",
+                    title=f"Release canary baseline established: {c['repo']} {c['tag_or_sha']}",
+                    summary="Skipped false regression on uninitialized startup baseline",
+                    severity="ok",
+                    repo=c["repo"],
+                    ref_sha=c["tag_or_sha"],
+                    causal_group=f"release:{c['repo']}:{c['tag_or_sha']}",
+                    dedup_key=f"canary-ok:{c['dedup_key']}",
+                )
+                results.append({"id": c["id"], "status": "verified_pass", **verdict})
+                continue
             base_fail = int(base.get("fail_count") or 0)
             base_fps = set(base.get("unexpected_fps") or [])
             new_fps = sorted(cur_fps - base_fps)
@@ -512,7 +543,9 @@ class OmniEngine:
 
         # Upsert <=1 aggregated policy-bundle optimization task per repo (respecting 14d mutes).
         bundles_upserted = 0
+        active_bundle_keys: set[str] = set()
         for b in report["bundles"]:
+            active_bundle_keys.add(str(b["dedup_key"]))
             tid = self.store.upsert_governed_task(
                 dedup_key=b["dedup_key"],
                 stage="optimize",
@@ -526,6 +559,13 @@ class OmniEngine:
             )
             if tid:
                 bundles_upserted += 1
+        if report["repo_count"] > 0:
+            self.store.auto_resolve_by_prefix(
+                "opt:policy-bundle:",
+                active_bundle_keys,
+                verified_by="policy_clean",
+                summary="All 7 policy checks passing",
+            )
 
         return {
             "repo_count": report["repo_count"],
@@ -544,13 +584,24 @@ class OmniEngine:
         st = self.settings()
         stats = {"pipelines": 0, "auto_reruns": 0, "work_items": 0, "woke_items": 0, "argos_fails": 0, "approvals": 0, "breaches": 0}
 
-        # Domain 2: Pipelines (L1 flake auto-rerun once + L2 fix task)
+        # Domain 2: Pipelines (latest per (repo, ref) -> green auto-closes prior failures, L1 transient auto-rerun once + healing state)
         try:
-            pipes = bridge.list_pipelines(limit=20)
+            pipes = bridge.list_pipelines(limit=30)
             stats["pipelines"] = len(pipes)
+            latest_pipes: dict[tuple[str, str], dict[str, Any]] = {}
             for p in pipes:
                 if not isinstance(p, dict):
                     continue
+                full_repo = str(p.get("repo") or "")
+                ref_key = str(p.get("ref") or p.get("branch") or "")
+                num = int(p.get("number") or 0)
+                if not full_repo:
+                    continue
+                prev = latest_pipes.get((full_repo, ref_key))
+                if prev is None or num > int(prev.get("number") or 0):
+                    latest_pipes[(full_repo, ref_key)] = p
+
+            for p in latest_pipes.values():
                 full_repo = str(p.get("repo") or "")
                 owner, _, repo_name = full_repo.partition("/")
                 short = repo_name or owner
@@ -558,22 +609,42 @@ class OmniEngine:
                 pstatus = str(p.get("status") or "").lower()
                 event = str(p.get("event") or "")
                 ref = str(p.get("ref") or p.get("branch") or "")
-                if pstatus == "success" and (event == "tag" or ref.startswith("refs/tags/")):
-                    tag = ref.removeprefix("refs/tags/")
-                    if tag:
-                        self.register_release_canary(short, tag)
-                if pstatus in ("failed", "failure", "error") and owner and repo_name and num:
+                if pstatus == "success":
+                    if num:
+                        self.store.auto_resolve_pipeline_tasks(
+                            full_repo,
+                            max_number=num,
+                            verified_by="pipeline_green",
+                            summary=f"{full_repo} #{num} ({ref or 'default'}) passed",
+                        )
+                    if event == "tag" or ref.startswith("refs/tags/"):
+                        tag = ref.removeprefix("refs/tags/")
+                        if tag:
+                            self.register_release_canary(short, tag)
+                elif pstatus in ("failed", "failure", "error") and owner and repo_name and num:
                     log_tail = ""
                     try:
                         log_tail = sanitize_runner_text(bridge.get_pipeline_log(owner, repo_name, num, tail_lines=80), 1200)
                     except Exception:
                         log_tail = ""
                     rerun_key = f"rerun:{full_repo}:{num}"
+                    prio = "P1" if str(p.get("branch") or "") in ("main", "master", "prod") else "P2"
+                    pipe_ev = {"pipeline": {"repo": full_repo, "number": num, "branch": p.get("branch"), "commit": p.get("commit"), "log_tail": log_tail}}
                     if st.auto_heal_l1 and _TRANSIENT_CI_RE.search(log_tail) and not self.store.get_meta(rerun_key):
                         try:
                             bridge.rerun_pipeline(owner, repo_name, num)
                             self.store.set_meta(rerun_key, "1")
                             stats["auto_reruns"] += 1
+                            self.store.mark_task_healing(
+                                f"pipe-fail:{full_repo}:{num}",
+                                action="l1_auto_rerun",
+                                summary=f"Transient CI failure detected; triggered L1 auto-rerun #{num}",
+                                target=short,
+                                title=f"Pipeline #{num} failed on {short}",
+                                priority=prio,
+                                evidence=pipe_ev,
+                                meta={"pipeline_repo": full_repo, "pipeline_number": num},
+                            )
                             self.store.record_omni_event(
                                 domain="pipeline",
                                 source="acahti_api",
@@ -606,12 +677,12 @@ class OmniEngine:
                             dedup_key=f"pipe-fail:{full_repo}:{num}",
                             stage="inspect",
                             category="pipeline-failure",
-                            priority="P1" if str(p.get("branch") or "") in ("main", "master", "prod") else "P2",
+                            priority=prio,
                             autonomy_level="L2_GITOPS_PR",
                             target=short,
                             title=f"Pipeline #{num} failed on {short}",
                             detail=log_tail[:300] or str(p.get("message") or "CI pipeline failed"),
-                            evidence={"pipeline": {"repo": full_repo, "number": num, "branch": p.get("branch"), "commit": p.get("commit"), "log_tail": log_tail}},
+                            evidence=pipe_ev,
                         )
         except Exception:
             pass
@@ -802,6 +873,7 @@ class OmniEngine:
 
         allow_all = "*" in st.allowlist_repos
         allow_lower = {r.lower() for r in st.allowlist_repos}
+        known_repos = {str(r["repo"]).lower() for r in self.store.list_repo_snapshots()}
 
         for task in self.store.list_tasks(status="open", limit=80):
             if active_slots >= cfg.max_concurrent:
@@ -811,6 +883,8 @@ class OmniEngine:
             if task.get("autonomy_level") != "L2_GITOPS_PR":
                 continue
             target = str(task.get("target") or "").strip()
+            if not target or (known_repos and target.lower() not in known_repos):
+                continue
             if not allow_all and target.lower() not in allow_lower:
                 continue
             if self.store.is_muted(task["dedup_key"]):
@@ -913,11 +987,15 @@ class OmniEngine:
                 )
 
         bundles_upserted = 0
+        ingested_repos = {str(r["repo"]).strip() for r in repos if isinstance(r, dict) and str(r.get("repo") or "").strip()}
+        active_bundle_keys: set[str] = set()
         for b in bundles:
             if not isinstance(b, dict) or not str(b.get("dedup_key") or "").strip():
                 continue
+            dk = str(b["dedup_key"])
+            active_bundle_keys.add(dk)
             tid = self.store.upsert_governed_task(
-                dedup_key=str(b["dedup_key"]),
+                dedup_key=dk,
                 stage="optimize",
                 category=str(b.get("category") or "policy-bundle"),
                 priority=str(b.get("priority") or "P3"),
@@ -929,6 +1007,14 @@ class OmniEngine:
             )
             if tid:
                 bundles_upserted += 1
+        if ingested_repos:
+            self.store.auto_resolve_by_prefix(
+                "opt:policy-bundle:",
+                active_bundle_keys,
+                verified_by="policy_clean",
+                summary="All 7 policy checks passing",
+                only_targets=ingested_repos,
+            )
 
         now_iso = _utc_now().isoformat()
         self.last_sync_at = now_iso
@@ -1037,6 +1123,7 @@ class OmniEngine:
             code = self.sync_code_domain()
             canaries = self.evaluate_canaries()
             acahti = self.sync_acahti_domains()
+            synced_tasks = self.orchestrator.sync_active_tasks()
             dispatched = self.evaluate_dispatch_governor()
             now_iso = _utc_now().isoformat()
             self.last_sync_at = now_iso
@@ -1044,10 +1131,16 @@ class OmniEngine:
             self.store.record_event(
                 "omni.synced",
                 "system",
-                f"Omni sync: {code.get('repo_count', 0)} repos · {len(canaries)} canaries · {len(dispatched)} dispatched",
+                f"Omni sync: {code.get('repo_count', 0)} repos · {len(canaries)} canaries · {len(synced_tasks)} synced · {len(dispatched)} dispatched",
                 status="ok",
             )
-            out: dict[str, Any] = {"code": code, "canaries": canaries, "acahti": acahti, "dispatched": dispatched}
+            out: dict[str, Any] = {
+                "code": code,
+                "canaries": canaries,
+                "acahti": acahti,
+                "synced_tasks": len(synced_tasks),
+                "dispatched": dispatched,
+            }
             if remote_repos:
                 out["remote_repos"] = remote_repos
             return out

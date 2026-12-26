@@ -159,7 +159,40 @@ OMNI_DOMAINS = (
     "chat",
 )
 
-_OPEN_STATUSES = ("open", "queued", "running", "idle", "blocked", "failed")
+_OPEN_STATUSES = ("open", "queued", "running", "healing", "idle", "blocked", "failed")
+
+
+def _parse_iso_ts(raw: str) -> float:
+    text = str(raw or "").strip()
+    if not text:
+        return 0.0
+    try:
+        dt = datetime.datetime.fromisoformat(text.replace("Z", "+00:00"))
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=datetime.timezone.utc)
+        return dt.timestamp()
+    except ValueError:
+        return 0.0
+
+
+def _compute_loop_stage(
+    runner_status: str,
+    *,
+    has_session: bool,
+    resolution: dict[str, Any],
+) -> str:
+    st = (runner_status or "open").lower()
+    if st == "done":
+        return "verified"
+    if st == "archived":
+        return "verified" if resolution.get("verified_by") else "muted"
+    if st in ("healing", "running", "queued"):
+        return "fixing"
+    if st in ("idle", "blocked") and (has_session or resolution.get("healing_at")):
+        return "verifying"
+    if st == "idle" and resolution.get("awaiting_verify"):
+        return "verifying"
+    return "detected"
 
 
 class LifecycleStore:
@@ -175,6 +208,17 @@ class LifecycleStore:
             self._conn.execute("PRAGMA journal_mode=WAL")
             self._conn.execute("PRAGMA foreign_keys=ON")
             self._conn.executescript(_SCHEMA)
+            existing_cols = {
+                str(r["name"])
+                for r in self._conn.execute("PRAGMA table_info(ops_tasks)").fetchall()
+            }
+            for col, col_def in (
+                ("dispatched_at", "TEXT NOT NULL DEFAULT ''"),
+                ("resolved_at", "TEXT NOT NULL DEFAULT ''"),
+                ("resolution_json", "TEXT NOT NULL DEFAULT '{}'"),
+            ):
+                if col not in existing_cols:
+                    self._conn.execute(f"ALTER TABLE ops_tasks ADD COLUMN {col} {col_def}")
             self._conn.commit()
 
     def close(self) -> None:
@@ -702,6 +746,294 @@ class LifecycleStore:
         )
         return int(cur.lastrowid or 0)
 
+    def _mark_task_done_locked(
+        self,
+        row: sqlite3.Row,
+        *,
+        verified_by: str,
+        summary: str,
+        evidence: dict[str, Any] | None = None,
+        now: str,
+    ) -> dict[str, Any]:
+        tid = int(row["id"])
+        created_ts = _parse_iso_ts(str(row["created_at"]))
+        now_ts = _parse_iso_ts(now)
+        mttr_s = max(0, int(now_ts - created_ts)) if (created_ts and now_ts) else 0
+        prev_res = json.loads(row["resolution_json"] or "{}") if "resolution_json" in row.keys() else {}
+        if not isinstance(prev_res, dict):
+            prev_res = {}
+        resolution = {
+            **prev_res,
+            "auto_closed": True,
+            "verified_by": verified_by,
+            "summary": summary[:300],
+            "resolved_at": now,
+            "mttr_s": mttr_s,
+            "evidence": evidence or {},
+        }
+        self._conn.execute(
+            "UPDATE ops_tasks SET runner_status='done', resolved_at=?, resolution_json=?, updated_at=? WHERE id=?",
+            (now, json.dumps(resolution, ensure_ascii=False), now, tid),
+        )
+        self._record_event_locked(
+            "task.auto_verified",
+            "ops",
+            f"MO-{tid} auto-verified ({verified_by}, MTTR {mttr_s}s)",
+            status="ok",
+            meta={"task_id": tid, "verified_by": verified_by, "mttr_s": mttr_s},
+            now=now,
+        )
+        updated = self._conn.execute("SELECT * FROM ops_tasks WHERE id = ?", (tid,)).fetchone()
+        assert updated is not None
+        return self._row_to_task(updated)
+
+    def _auto_resolve_tasks_locked(
+        self,
+        dedup_keys: list[str] | set[str],
+        *,
+        verified_by: str,
+        summary: str,
+        evidence: dict[str, Any] | None = None,
+        now: str,
+    ) -> list[dict[str, Any]]:
+        clean = [str(k).strip() for k in dedup_keys if str(k).strip()]
+        if not clean:
+            return []
+        st_ph = ",".join("?" for _ in _OPEN_STATUSES)
+        dk_ph = ",".join("?" for _ in clean)
+        rows = self._conn.execute(
+            f"SELECT * FROM ops_tasks WHERE dedup_key IN ({dk_ph}) AND runner_status IN ({st_ph})",
+            (*clean, *_OPEN_STATUSES),
+        ).fetchall()
+        resolved: list[dict[str, Any]] = []
+        for row in rows:
+            resolved.append(
+                self._mark_task_done_locked(
+                    row, verified_by=verified_by, summary=summary, evidence=evidence, now=now
+                )
+            )
+        return resolved
+
+    def auto_resolve_tasks(
+        self,
+        dedup_keys: list[str] | set[str],
+        *,
+        verified_by: str,
+        summary: str,
+        evidence: dict[str, Any] | None = None,
+    ) -> list[dict[str, Any]]:
+        """Auto-close open tasks matching dedup_keys with verification proof metadata."""
+        now = _utc_now()
+        with self._lock:
+            resolved = self._auto_resolve_tasks_locked(
+                dedup_keys, verified_by=verified_by, summary=summary, evidence=evidence, now=now
+            )
+            if resolved:
+                self._conn.commit()
+        return resolved
+
+    def auto_resolve_by_prefix(
+        self,
+        prefix: str,
+        active_keys: set[str],
+        *,
+        verified_by: str,
+        summary: str,
+        only_targets: set[str] | None = None,
+    ) -> list[dict[str, Any]]:
+        """Auto-close open tasks under prefix that are no longer present in active_keys."""
+        now = _utc_now()
+        with self._lock:
+            st_ph = ",".join("?" for _ in _OPEN_STATUSES)
+            rows = self._conn.execute(
+                f"SELECT * FROM ops_tasks WHERE dedup_key LIKE ? AND runner_status IN ({st_ph})",
+                (f"{prefix}%", *_OPEN_STATUSES),
+            ).fetchall()
+            resolved: list[dict[str, Any]] = []
+            for row in rows:
+                dk = str(row["dedup_key"])
+                tgt = str(row["target"])
+                if only_targets is not None and tgt not in only_targets:
+                    continue
+                if dk in active_keys:
+                    continue
+                resolved.append(
+                    self._mark_task_done_locked(
+                        row, verified_by=verified_by, summary=summary, now=now
+                    )
+                )
+            if resolved:
+                self._conn.commit()
+        return resolved
+
+    def auto_resolve_pipeline_tasks(
+        self,
+        full_repo: str,
+        *,
+        max_number: int,
+        verified_by: str = "pipeline_green",
+        summary: str = "",
+    ) -> list[dict[str, Any]]:
+        """Auto-close open pipeline-failure tasks for full_repo superseded by a green run."""
+        now = _utc_now()
+        short = full_repo.split("/")[-1]
+        with self._lock:
+            st_ph = ",".join("?" for _ in _OPEN_STATUSES)
+            rows = self._conn.execute(
+                f"SELECT * FROM ops_tasks WHERE category = 'pipeline-failure' AND runner_status IN ({st_ph})",
+                (*_OPEN_STATUSES,),
+            ).fetchall()
+            resolved: list[dict[str, Any]] = []
+            for row in rows:
+                ev = json.loads(row["evidence_json"] or "{}")
+                pipe = ev.get("pipeline") if isinstance(ev, dict) else {}
+                p_repo = str((pipe or {}).get("repo") or "")
+                p_num = int((pipe or {}).get("number") or 0)
+                dk = str(row["dedup_key"])
+                match_repo = (p_repo == full_repo) or (
+                    not p_repo and (str(row["target"]) == short or dk.startswith(f"pipe-fail:{full_repo}:"))
+                )
+                if match_repo and (p_num <= max_number or max_number == 0):
+                    resolved.append(
+                        self._mark_task_done_locked(
+                            row,
+                            verified_by=verified_by,
+                            summary=summary or f"{full_repo} #{max_number} succeeded",
+                            evidence={"pipeline_repo": full_repo, "green_number": max_number},
+                            now=now,
+                        )
+                    )
+            if resolved:
+                self._conn.commit()
+        return resolved
+
+    def mark_task_healing(
+        self,
+        dedup_key: str,
+        *,
+        action: str,
+        summary: str,
+        target: str = "",
+        title: str = "",
+        priority: str = "P2",
+        evidence: dict[str, Any] | None = None,
+        meta: dict[str, Any] | None = None,
+    ) -> int:
+        """Transition an existing (or new) task into L1 healing status with progress metadata."""
+        now = _utc_now()
+        with self._lock:
+            st_ph = ",".join("?" for _ in _OPEN_STATUSES)
+            existing = self._conn.execute(
+                f"SELECT * FROM ops_tasks WHERE dedup_key = ? AND runner_status IN ({st_ph}) ORDER BY id DESC LIMIT 1",
+                (dedup_key, *_OPEN_STATUSES),
+            ).fetchone()
+            if existing is None:
+                tid = self._upsert_task_locked(
+                    dedup_key=dedup_key,
+                    stage="ops",
+                    category="pipeline-failure",
+                    priority=priority,
+                    autonomy_level="L1_SAFE_HEAL",
+                    target=target or "fleet",
+                    title=title or dedup_key,
+                    detail=summary,
+                    evidence=evidence or {},
+                    now=now,
+                )
+                existing = self._conn.execute("SELECT * FROM ops_tasks WHERE id = ?", (tid,)).fetchone()
+            assert existing is not None
+            tid = int(existing["id"])
+            prev_res = json.loads(existing["resolution_json"] or "{}")
+            if not isinstance(prev_res, dict):
+                prev_res = {}
+            res_obj = {
+                **prev_res,
+                "action": action,
+                "summary": summary[:300],
+                "healing_at": now,
+                "awaiting_verify": True,
+                **(meta or {}),
+            }
+            disp_at = str(existing["dispatched_at"] or "") or now
+            self._conn.execute(
+                "UPDATE ops_tasks SET stage='ops', autonomy_level='L1_SAFE_HEAL', "
+                "runner_status='healing', dispatched_at=?, resolution_json=?, updated_at=?, last_seen_at=? WHERE id=?",
+                (disp_at, json.dumps(res_obj, ensure_ascii=False), now, now, tid),
+            )
+            self._record_event_locked(
+                "task.healing",
+                "ops",
+                f"MO-{tid} healing via {action}: {summary[:120]}",
+                status="warning",
+                meta={"task_id": tid, "action": action},
+                now=now,
+            )
+            self._conn.commit()
+            return tid
+
+    def _auto_resolve_stale_fingerprints_locked(
+        self,
+        active_fps: set[str],
+        *,
+        abs_minutes: int = 20,
+        now: str,
+    ) -> list[dict[str, Any]]:
+        now_dt = datetime.datetime.fromisoformat(now.replace("Z", "+00:00"))
+        cutoff = (now_dt - datetime.timedelta(minutes=max(1, abs_minutes))).isoformat()
+        st_ph = ",".join("?" for _ in _OPEN_STATUSES)
+        rows = self._conn.execute(
+            f"SELECT * FROM ops_tasks WHERE dedup_key LIKE 'fp:%' AND runner_status IN ({st_ph})",
+            (*_OPEN_STATUSES,),
+        ).fetchall()
+        resolved: list[dict[str, Any]] = []
+        for row in rows:
+            fp = str(row["dedup_key"]).removeprefix("fp:")
+            if fp in active_fps:
+                continue
+            if str(row["last_seen_at"]) <= cutoff:
+                resolved.append(
+                    self._mark_task_done_locked(
+                        row,
+                        verified_by="log_fingerprint_cleared",
+                        summary=f"Fingerprint {fp} absent for >{abs_minutes}m",
+                        evidence={"fingerprint": fp, "abs_minutes": abs_minutes},
+                        now=now,
+                    )
+                )
+        return resolved
+
+    def _auto_resolve_recovered_canaries_locked(
+        self,
+        *,
+        fail_count: int,
+        active_fps: set[str],
+        now: str,
+    ) -> list[dict[str, Any]]:
+        if fail_count > 0:
+            return []
+        st_ph = ",".join("?" for _ in _OPEN_STATUSES)
+        rows = self._conn.execute(
+            f"SELECT * FROM ops_tasks WHERE dedup_key LIKE 'canary:%' AND runner_status IN ({st_ph})",
+            (*_OPEN_STATUSES,),
+        ).fetchall()
+        resolved: list[dict[str, Any]] = []
+        for row in rows:
+            ev = json.loads(row["evidence_json"] or "{}")
+            verdict = ev.get("verdict") if isinstance(ev, dict) else {}
+            new_fps = set(str(x) for x in ((verdict or {}).get("new_fingerprints") or []) if x)
+            if new_fps and (new_fps & active_fps):
+                continue
+            resolved.append(
+                self._mark_task_done_locked(
+                    row,
+                    verified_by="canary_recovered",
+                    summary="Subsequent inspection passed with 0 probe failures and no regression fingerprints",
+                    evidence={"fail_count": fail_count},
+                    now=now,
+                )
+            )
+        return resolved
+
     def record_inspection(
         self,
         report: dict[str, Any],
@@ -823,6 +1155,42 @@ class LifecycleStore:
             pass_cnt = int(summary.get("pass", 0))
             fail_cnt = int(summary.get("fail", 0))
             run_status = str(report.get("status") or "pass")
+
+            # Auto-verify & close recovered inspect/availability/canary/stale log tasks.
+            passing_inspect_keys = [
+                f"inspect:{c['id']}"
+                for c in cases
+                if c.get("status") == "pass" and c.get("id")
+            ]
+            passing_avail_keys: list[str] = []
+            for c in cases:
+                if c.get("status") != "pass":
+                    continue
+                cid = str(c.get("id") or "")
+                if cid.startswith("mothowl:probe-"):
+                    passing_avail_keys.append(f"opt:availability:{cid.removeprefix('mothowl:probe-')}")
+                title = str(c.get("title") or "")
+                if title.startswith("Probe "):
+                    passing_avail_keys.append(f"opt:availability:{title.removeprefix('Probe ').strip()}")
+            if passing_inspect_keys or passing_avail_keys:
+                self._auto_resolve_tasks_locked(
+                    set(passing_inspect_keys + passing_avail_keys),
+                    verified_by="probe_verified_pass",
+                    summary=f"Inspection run #{run_id} verified check passing",
+                    evidence={"inspection_run_id": run_id},
+                    now=now,
+                )
+            active_fps = {
+                str(cl.get("fingerprint") or "")
+                for cl in unexpected
+                if isinstance(cl, dict) and cl.get("fingerprint")
+            }
+            if active_fps or findings.get("noise_evaluation"):
+                self._auto_resolve_stale_fingerprints_locked(active_fps, abs_minutes=20, now=now)
+            self._auto_resolve_recovered_canaries_locked(
+                fail_count=fail_cnt, active_fps=active_fps, now=now
+            )
+
             ev_msg = f"{pass_cnt}/{pass_cnt + fail_cnt} checks pass · {len(volumes)} SLS apps"
             if argos_sid:
                 ev_msg += f" · Argos #{argos_sid}"
@@ -896,6 +1264,12 @@ class LifecycleStore:
             return run_id
 
     def _row_to_task(self, row: sqlite3.Row) -> dict[str, Any]:
+        keys = set(row.keys())
+        resolution = json.loads(row["resolution_json"] or "{}") if "resolution_json" in keys else {}
+        if not isinstance(resolution, dict):
+            resolution = {}
+        runner_status = str(row["runner_status"])
+        has_session = bool(str(row["session_id"] or "") or row["acahti_item_id"] is not None)
         return {
             "id": int(row["id"]),
             "ref": f"MO-{row['id']}",
@@ -910,7 +1284,10 @@ class LifecycleStore:
             "evidence": json.loads(row["evidence_json"] or "{}"),
             "hit_count": int(row["hit_count"]),
             "runner_backend": str(row["runner_backend"]),
-            "runner_status": str(row["runner_status"]),
+            "runner_status": runner_status,
+            "loop_stage": _compute_loop_stage(
+                runner_status, has_session=has_session, resolution=resolution
+            ),
             "workspace_id": str(row["workspace_id"]),
             "session_id": str(row["session_id"]),
             "session_title": str(row["session_title"]),
@@ -919,6 +1296,9 @@ class LifecycleStore:
             "last_error": str(row["last_error"]),
             "messages": json.loads(row["transcript_json"] or "[]"),
             "changes": json.loads(row["changes_json"] or "[]"),
+            "dispatched_at": str(row["dispatched_at"]) if "dispatched_at" in keys else "",
+            "resolved_at": str(row["resolved_at"]) if "resolved_at" in keys else "",
+            "resolution": resolution,
             "created_at": str(row["created_at"]),
             "updated_at": str(row["updated_at"]),
             "last_seen_at": str(row["last_seen_at"]),
@@ -937,8 +1317,8 @@ class LifecycleStore:
         sql = (
             f"SELECT * FROM ops_tasks {where} "
             "ORDER BY CASE runner_status "
-            "WHEN 'running' THEN 0 WHEN 'queued' THEN 1 WHEN 'blocked' THEN 2 WHEN 'failed' THEN 3 "
-            "WHEN 'open' THEN 4 WHEN 'idle' THEN 5 ELSE 6 END, "
+            "WHEN 'running' THEN 0 WHEN 'healing' THEN 1 WHEN 'queued' THEN 2 WHEN 'blocked' THEN 3 "
+            "WHEN 'failed' THEN 4 WHEN 'open' THEN 5 WHEN 'idle' THEN 6 ELSE 7 END, "
             "CASE priority WHEN 'P1' THEN 0 WHEN 'P2' THEN 1 ELSE 2 END, "
             "updated_at DESC LIMIT ?"
         )
@@ -996,20 +1376,35 @@ class LifecycleStore:
             "last_error",
             "transcript_json",
             "changes_json",
+            "dispatched_at",
+            "resolved_at",
+            "resolution_json",
         }
+        now = _utc_now()
         updates: dict[str, Any] = {}
         for k, v in fields.items():
             if k == "messages":
                 updates["transcript_json"] = json.dumps(v, ensure_ascii=False)
             elif k == "changes":
                 updates["changes_json"] = json.dumps(v, ensure_ascii=False)
+            elif k == "resolution":
+                updates["resolution_json"] = json.dumps(v, ensure_ascii=False)
             elif k in allowed:
                 updates[k] = v
         if not updates:
             return self.get_task(task_id)
-        updates["updated_at"] = _utc_now()
+        updates["updated_at"] = now
+        if updates.get("runner_status") == "done" and "resolved_at" not in updates:
+            updates["resolved_at"] = now
         set_clause = ", ".join(f"{k} = ?" for k in updates)
         with self._lock:
+            if updates.get("runner_status") in ("running", "queued", "healing") and "dispatched_at" not in updates:
+                existing = self._conn.execute(
+                    "SELECT dispatched_at FROM ops_tasks WHERE id = ?", (task_id,)
+                ).fetchone()
+                if existing is not None and not str(existing["dispatched_at"] or ""):
+                    updates["dispatched_at"] = now
+                    set_clause = ", ".join(f"{k} = ?" for k in updates)
             self._conn.execute(
                 f"UPDATE ops_tasks SET {set_clause} WHERE id = ?",
                 (*updates.values(), task_id),
@@ -1074,7 +1469,7 @@ class LifecycleStore:
             "created_at": str(row["created_at"]),
         }
 
-    def pipeline_metrics(self) -> dict[str, int]:
+    def pipeline_metrics(self) -> dict[str, Any]:
         with self._lock:
             rows = self._conn.execute(
                 "SELECT runner_status, COUNT(*) AS cnt FROM ops_tasks GROUP BY runner_status"
@@ -1088,18 +1483,93 @@ class LifecycleStore:
             stage_rows = self._conn.execute(
                 "SELECT stage, COUNT(*) AS cnt FROM ops_tasks WHERE runner_status NOT IN ('done','archived') GROUP BY stage"
             ).fetchall()
+            all_tasks = self._conn.execute(
+                "SELECT id, title, target, category, priority, autonomy_level, runner_status, "
+                "session_id, acahti_item_id, dispatched_at, resolved_at, updated_at, resolution_json "
+                "FROM ops_tasks ORDER BY CASE WHEN resolved_at != '' THEN resolved_at ELSE updated_at END DESC LIMIT 200"
+            ).fetchall()
         by_status = {str(r["runner_status"]): int(r["cnt"]) for r in rows}
         by_stage = {str(r["stage"]): int(r["cnt"]) for r in stage_rows}
-        active = sum(by_status.get(s, 0) for s in ("queued", "running", "blocked", "idle"))
+        active = sum(by_status.get(s, 0) for s in ("queued", "running", "healing", "blocked", "idle"))
+
+        detected_count = 0
+        fixing_count = 0
+        verifying_count = 0
+        verified_count = 0
+        auto_verified_count = 0
+        l1_healed_count = 0
+        mttr_samples: list[int] = []
+        active_remediations: list[dict[str, Any]] = []
+        recent_proofs: list[dict[str, Any]] = []
+
+        for r in all_tasks:
+            st = str(r["runner_status"])
+            res = json.loads(r["resolution_json"] or "{}")
+            if not isinstance(res, dict):
+                res = {}
+            has_sess = bool(str(r["session_id"] or "") or r["acahti_item_id"] is not None)
+            ls = _compute_loop_stage(st, has_session=has_sess, resolution=res)
+            if ls == "detected":
+                detected_count += 1
+            elif ls == "fixing":
+                fixing_count += 1
+            elif ls == "verifying":
+                verifying_count += 1
+            elif st == "done":
+                verified_count += 1
+                if res.get("auto_closed"):
+                    auto_verified_count += 1
+                if isinstance(res.get("mttr_s"), (int, float)):
+                    mttr_samples.append(int(res["mttr_s"]))
+                if len(recent_proofs) < 8:
+                    recent_proofs.append(
+                        {
+                            "id": int(r["id"]),
+                            "ref": f"MO-{r['id']}",
+                            "title": str(r["title"]),
+                            "target": str(r["target"]),
+                            "category": str(r["category"]),
+                            "autonomy_level": str(r["autonomy_level"]),
+                            "resolved_at": str(r["resolved_at"] or r["updated_at"]),
+                            "resolution": res,
+                        }
+                    )
+            if str(r["autonomy_level"]) == "L1_SAFE_HEAL" and st in ("healing", "done"):
+                l1_healed_count += 1
+            if ls in ("fixing", "verifying") and len(active_remediations) < 6:
+                active_remediations.append(
+                    {
+                        "id": int(r["id"]),
+                        "ref": f"MO-{r['id']}",
+                        "title": str(r["title"]),
+                        "target": str(r["target"]),
+                        "runner_status": st,
+                        "loop_stage": ls,
+                        "autonomy_level": str(r["autonomy_level"]),
+                        "action": str(res.get("action") or ("session" if has_sess else st)),
+                        "summary": str(res.get("summary") or ""),
+                    }
+                )
+
+        avg_mttr = int(round(sum(mttr_samples) / len(mttr_samples))) if mttr_samples else None
         return {
             "inspection_runs": ins_cnt,
             "optimization_runs": opt_cnt,
             "open_tasks": by_status.get("open", 0),
             "active_sessions": active,
-            "running_sessions": by_status.get("running", 0),
+            "running_sessions": by_status.get("running", 0) + by_status.get("healing", 0),
             "failed_tasks": by_status.get("failed", 0),
             "done_tasks": by_status.get("done", 0) + by_status.get("archived", 0),
             "stage_inspect": by_stage.get("inspect", 0),
             "stage_ops": by_stage.get("ops", 0),
             "stage_optimize": by_stage.get("optimize", 0),
+            "detected_count": detected_count,
+            "fixing_count": fixing_count,
+            "verifying_count": verifying_count,
+            "verified_count": verified_count,
+            "auto_verified_count": auto_verified_count,
+            "l1_healed_count": l1_healed_count,
+            "avg_mttr_s": avg_mttr,
+            "active_remediations": active_remediations,
+            "recent_proofs": recent_proofs,
         }

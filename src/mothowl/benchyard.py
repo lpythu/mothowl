@@ -594,6 +594,11 @@ class AcahtiRunnerBridge:
         items = res.get("items") or []
         return items if isinstance(items, list) else []
 
+    def get_work_item(self, item_id: int) -> dict[str, Any]:
+        res = self._request("GET", f"/api/work/items/{int(item_id)}")
+        item = res.get("item")
+        return item if isinstance(item, dict) else res
+
     def comment_item(self, item_id: int, body: str) -> dict[str, Any]:
         return self._request("POST", f"/api/work/items/{item_id}/events", {"body": body})
 
@@ -897,8 +902,39 @@ class MothowlOrchestrator:
                     last_error=raw_err,
                     messages=msgs,
                 )
+                try:
+                    item_info = bridge.get_work_item(int(task["acahti_item_id"]))
+                    ist = str(item_info.get("status") or "").lower()
+                    if ist in ("done", "closed", "verified"):
+                        resolved = self.store.auto_resolve_tasks(
+                            [task["dedup_key"]],
+                            verified_by="acahti_item_done",
+                            summary=f"Acahti I-{task['acahti_item_id']} marked {ist}",
+                            evidence={"item_id": task["acahti_item_id"], "status": ist},
+                        )
+                        if resolved:
+                            return resolved[0]
+                except Exception:
+                    pass
                 return updated or task
         return task
+
+    def sync_active_tasks(self, limit: int = 20) -> list[dict[str, Any]]:
+        """Sync all active dispatched sessions/items so statuses & closures stay fresh."""
+        synced: list[dict[str, Any]] = []
+        active_statuses = {"queued", "running", "healing", "idle", "blocked"}
+        for task in self.store.list_tasks(limit=120):
+            if len(synced) >= limit:
+                break
+            if task.get("runner_status") not in active_statuses:
+                continue
+            if not (task.get("session_id") or task.get("acahti_item_id") is not None):
+                continue
+            try:
+                synced.append(self.sync_task(int(task["id"])))
+            except Exception:
+                continue
+        return synced
 
     def wake_task(self, task_id: int, prompt: str) -> dict[str, Any]:
         task = self.store.get_task(task_id)
