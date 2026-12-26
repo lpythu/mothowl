@@ -1,4 +1,4 @@
-// Builds Mothowl (/motou/) bilingual static site into dist/.
+// Builds Mothowl (/motou/) bilingual standalone Hero + /docs/ static site into dist/.
 import { createHash } from "node:crypto";
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -21,6 +21,12 @@ if (!versionMatch) throw new Error("missing version in pyproject.toml");
 const version = versionMatch[1];
 
 const manifest = [
+  {
+    slug: "overview",
+    group: "",
+    en: { title: "Overview", description: "Entry point to Mothowl (/motou/) architecture, logs, autonomy, and CLI reference." },
+    zh: { title: "文档概览", description: "Mothowl（/motou/ · 捕蛾枭）架构、日志智能、自治门禁与 CLI 入口。" },
+  },
   {
     slug: "architecture",
     group: "guide",
@@ -59,6 +65,8 @@ const manifest = [
   },
 ];
 
+const docPath = (slug) => (slug === "overview" ? "/docs/" : `/docs/${slug}/`);
+
 const stripFrontmatter = (text) => {
   const m = text.match(/^---\n[\s\S]*?\n---\n/);
   return m ? text.slice(m[0].length) : text;
@@ -71,7 +79,7 @@ const docsOf = (lang) =>
     return {
       slug: entry.slug,
       group: entry.group,
-      path: `/${entry.slug}/`,
+      path: docPath(entry.slug),
       title: entry[lang].title,
       description: entry[lang].description,
       raw,
@@ -121,7 +129,7 @@ publish("styles.css", own("src/styles.css").replace(/url\("fonts\/([^"]+)"\)/g, 
 publish("site.js", own("src/site.js"));
 const at = (name) => assets[name];
 
-function render(doc, lang) {
+function render(doc) {
   const ids = [...idsBySlug[doc.slug]];
   const headings = [];
   const marked = new Marked({
@@ -148,15 +156,18 @@ for (const [lang, list] of Object.entries(docsByLang)) {
   write(`${localize("/", lang).slice(1)}index.html`, homePage({ at, version, lang, docs: list }));
   routes.push(localize("/", lang));
   for (const doc of list) {
-    const { html, headings } = render(doc, lang);
+    const { html, headings } = render(doc);
     write(`${localize(doc.path, lang).slice(1)}index.html`, docPage({ at, version, lang, docs: list, doc, html, headings }));
-    write(`${localize(`/${doc.slug}.md`, lang).slice(1)}`, doc.raw);
+    write(`${localize(`/docs/${doc.slug}.md`, lang).slice(1)}`, doc.raw);
     routes.push(localize(doc.path, lang));
   }
+  // Keep /skill.md and /zh/skill.md at root for agent install compatibility.
+  const skillDoc = list.find((d) => d.slug === "skill");
+  if (skillDoc) write(`${localize("/skill.md", lang).slice(1)}`, skillDoc.raw);
 }
 
 write("404.html", notFound({ at, version }));
-const llmsDoc = (lang) => (d) => `- [${d.title}](${site}${localize(`/${d.slug}.md`, lang)}): ${d.description}`;
+const llmsDoc = (lang) => (d) => `- [${d.title}](${site}${localize(`/docs/${d.slug}.md`, lang)}): ${d.description}`;
 write(
   "llms.txt",
   `# Mothowl (/motou/)
@@ -174,24 +185,39 @@ ${docsByLang.en.map(llmsDoc("en")).join("\n")}
 ${docsByLang.zh.map(llmsDoc("zh")).join("\n")}
 `,
 );
-write("llms-full.txt", docsEn.map((d) => `<!-- ${site}/${d.slug}.md -->\n\n${d.raw.trim()}\n`).join("\n\n"));
+write("llms-full.txt", docsEn.map((d) => `<!-- ${site}/docs/${d.slug}.md -->\n\n${d.raw.trim()}\n`).join("\n\n"));
+
+const alternates = (path) =>
+  Object.values(locales)
+    .map((l) => `<xhtml:link rel="alternate" hreflang="${l.html}" href="${site}${l.prefix}${path}"/>`)
+    .join("");
+const unprefixed = (r) =>
+  Object.values(locales).reduce((p, l) => (l.prefix && p.startsWith(`${l.prefix}/`) ? p.slice(l.prefix.length) : p), r);
 write(
   "sitemap.xml",
-  `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${routes
-    .map((r) => `  <url><loc>${site}${r}</loc></url>`)
+  `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">\n${routes
+    .map((r) => `  <url><loc>${site}${r}</loc>${alternates(unprefixed(r))}</url>`)
     .join("\n")}\n</urlset>\n`,
 );
-write("_headers", `/assets/*\n  Cache-Control: public, max-age=31536000, immutable\n/*.md\n  Content-Type: text/markdown; charset=utf-8\n/zh/*.md\n  Content-Type: text/markdown; charset=utf-8\n`);
+write(
+  "_headers",
+  `/assets/*\n  Cache-Control: public, max-age=31536000, immutable\n/*.md\n  Content-Type: text/markdown; charset=utf-8\n/docs/*.md\n  Content-Type: text/markdown; charset=utf-8\n/zh/*.md\n  Content-Type: text/markdown; charset=utf-8\n/zh/docs/*.md\n  Content-Type: text/markdown; charset=utf-8\n`,
+);
 write("robots.txt", `User-agent: *\nAllow: /\nSitemap: ${site}/sitemap.xml\n`);
 
-// Verify internal links and anchors
+// Verify internal links and anchors across every generated HTML page.
 const pages = [...routes.map((r) => `${r}index.html`), "/404.html"];
-const ids = new Map(pages.map((p) => [p, new Set([...readFileSync(join(out, p), "utf8").matchAll(/\sid="([^"]+)"/g)].map((m) => m[1]))]));
+const ids = new Map(
+  pages.map((p) => [p, new Set([...readFileSync(join(out, p), "utf8").matchAll(/\sid="([^"]+)"/g)].map((m) => m[1]))]),
+);
 const broken = [];
 for (const p of pages) {
   for (const [, href] of readFileSync(join(out, p), "utf8").matchAll(/\s(?:href|src)="([^"]*)"/g)) {
     if (/^(https?:|mailto:|#)/.test(href)) continue;
-    if (!href.startsWith("/")) { broken.push(`${p} -> ${href}`); continue; }
+    if (!href.startsWith("/")) {
+      broken.push(`${p} -> ${href}`);
+      continue;
+    }
     const [path, hash] = href.split("#");
     const file = path.endsWith("/") ? `${path}index.html` : path;
     if (!existsSync(join(out, file))) broken.push(`${p} -> ${href}`);

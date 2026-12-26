@@ -1,6 +1,6 @@
 [project]
 name = "mothowl"
-version = "0.1.0"
+version = "0.2.0"
 description = "Mothowl (/motou/) — autonomous inspection, white-box log intelligence, L0-L3 ops guard, and fleet optimization"
 license = "Apache-2.0"
 license-files = ["LICENSE"]
@@ -14,7 +14,7 @@ mothowl = "mothowl.cli:main"
 
 [project.urls]
 Homepage = "https://mothowl.com/"
-Documentation = "https://mothowl.com/"
+Documentation = "https://mothowl.com/docs/"
 Repository = "https://github.com/lpythu/mothowl"
 Issues = "https://github.com/lpythu/mothowl/issues"
 
