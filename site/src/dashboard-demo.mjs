@@ -1,20 +1,20 @@
-// Interactive client-side showcase of the Mothowl (/motou/) v0.7.0 visual Dashboard.
+// Interactive client-side showcase of the Mothowl (/motou/) v0.8.0 visual Dashboard.
 // Uses 100% synthetic tenant-free example data (api.acme.example, billing-worker, MO-101..MO-105).
 
 export function dashboardDemoPage(lang) {
   const isZh = lang === "zh";
   const t = isZh
     ? {
-        eyebrow: "互动沙箱 · mothowl dashboard v0.7",
-        title: "实时心跳 · 自动闭环 · 零文字墙控制台",
-        lead: "所有数据均为虚构样例。支持四段式自治闭环漏斗、L1 瞬断自动重跑、探针/流水线转绿自动核销与 MTTR 实证卡片。",
+        eyebrow: "互动沙箱 · mothowl dashboard v0.8",
+        title: "8 大类型矩阵 · 全自动跟进闭环 · 零文字墙控制台",
+        lead: "所有数据均为虚构样例。清晰展示 8 大巡检与治理类型的自动跟进与核销规则、目标仓自动路由、噪音重分级与 Acahti 双向闭环。",
         cmdLabel: "本地启动真实控制台：",
         openNote: "点击任意 MO-N 任务行展开图形执行抽屉，体验 4 步门禁进度条、Diff 比例条与 Steer 追问。",
       }
     : {
-        eyebrow: "Interactive Sandbox · mothowl dashboard v0.7",
-        title: "Live Heartbeat · Closed-Loop Proofs · Zero Text Blocks",
-        lead: "Simulated data only. Displays the 4-stage closed-loop funnel, L1 transient CI auto-reruns, automatic probe/pipeline closure, and MTTR verification proofs.",
+        eyebrow: "Interactive Sandbox · mothowl dashboard v0.8",
+        title: "8-Type Matrix · Autonomous Follow-Up · Zero Text Blocks",
+        lead: "Simulated data only. Shows all 8 inspection & governance types with automated follow-up, target-to-repo routing, noise reclassification, and bilateral Acahti closure.",
         cmdLabel: "Run locally against your fleet:",
         openNote: "Click any MO-N task row to open the graphical Execution Drawer with a 4-step guard stepper and visual diff bars.",
       };

@@ -465,7 +465,7 @@ tbody tr:last-child td {{ border-bottom:0; }}
 .chk-row {{ display:flex; align-items:center; gap:8px; font-size:12.5px; color:var(--fg); padding:6px 0; }}
 .chk-row input {{ width:16px; height:16px; accent-color:var(--primary); }}
 /* Core Managed Instances Matrix */
-.inst-grid {{ display:grid; grid-template-columns:repeat(auto-fit, minmax(210px, 1fr)); gap:10px; }}
+.inst-grid {{ display:grid; grid-template-columns:repeat(auto-fit, minmax(185px, 1fr)); gap:10px; }}
 .inst-card {{
   border:1px solid var(--border); border-radius:12px; background:var(--card); padding:12px;
   display:grid; gap:7px; min-width:0; border-top:3px solid var(--primary);
@@ -531,6 +531,25 @@ tbody tr:last-child td {{ border-bottom:0; }}
 .q-tabs {{ display:flex; gap:5px; flex-wrap:wrap; align-items:center; }}
 @media (max-width: 960px) {{ .loop-funnel {{ grid-template-columns:repeat(2, minmax(0, 1fr)); }} }}
 @media (max-width: 640px) {{ .loop-funnel {{ grid-template-columns:repeat(2, minmax(0, 1fr)); gap:8px; }} .funnel-val {{ font-size:18px; }} }}
+/* 8-Type Taxonomy & Auto Follow-Up Matrix */
+.type-grid {{ display:grid; grid-template-columns:repeat(4, minmax(0, 1fr)); gap:9px; }}
+.type-card {{
+  border:1px solid var(--border); border-radius:11px; background:var(--card); padding:10px 11px;
+  cursor:pointer; text-align:left; display:grid; gap:6px; min-width:0; transition:border-color .15s, transform .15s;
+}}
+.type-card:hover {{ border-color:var(--primary); transform:translateY(-1px); }}
+.type-card.active {{ border-color:var(--primary); background:var(--primary-soft); }}
+.type-head {{ display:flex; align-items:center; justify-content:space-between; gap:6px; min-width:0; }}
+.type-name {{ font-weight:700; font-size:12.5px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }}
+.type-desc {{ font-size:11px; line-height:1.4; color:var(--fg-dim); }}
+.type-counts {{ display:flex; flex-wrap:wrap; gap:4px; font:600 10.5px var(--mono); }}
+.tc-pill {{ padding:1px 6px; border-radius:999px; border:1px solid var(--border); background:var(--surface); color:var(--fg-dim); }}
+.tc-pill.bad {{ color:var(--bad); border-color:rgba(248,113,113,.35); background:var(--bad-soft); }}
+.tc-pill.info {{ color:var(--primary); border-color:rgba(56,189,248,.35); background:var(--primary-soft); }}
+.tc-pill.warn {{ color:var(--amber); border-color:rgba(245,158,11,.35); background:var(--amber-soft); }}
+.tc-pill.good {{ color:var(--good); border-color:rgba(52,211,153,.35); background:var(--good-soft); }}
+@media (max-width: 1120px) {{ .type-grid {{ grid-template-columns:repeat(2, minmax(0, 1fr)); }} }}
+@media (max-width: 640px) {{ .type-grid {{ grid-template-columns:minmax(0, 1fr); }} }}
 </style>
 </head>
 <body>
@@ -589,6 +608,8 @@ const I18N = {{
     tabVerified: "已复验闭环",
     proofTitle: "自动复验闭环实证",
     healingTitle: "L1 自愈执行中",
+    typeMatrixTitle: "8 大巡检与治理类型 · 自动跟进与核销矩阵（点击筛选队列）",
+    clearTypeFilter: "清除类型筛选",
   }},
   en: {{
     liveIdle: "Night-Watch Active",
@@ -640,6 +661,8 @@ const I18N = {{
     tabVerified: "Verified",
     proofTitle: "Closed-Loop Resolution Proof",
     healingTitle: "L1 Self-Healing Active",
+    typeMatrixTitle: "8-Type Taxonomy · Auto Follow-Up & Verification Matrix",
+    clearTypeFilter: "Clear filter",
   }},
 }};
 
@@ -665,6 +688,7 @@ const state = {{
   user: null,
   filterStatus: "",
   taskFilter: "all",
+  typeFilter: "",
 }};
 document.documentElement.dataset.theme = state.theme;
 
@@ -1213,6 +1237,11 @@ function proofLabel(vb) {{
     pipeline_green: zh ? "流水线转绿" : "CI green",
     canary_recovered: zh ? "金丝雀恢复" : "canary ok",
     log_fingerprint_cleared: zh ? "日志指纹清零" : "fp cleared",
+    noise_reclassified: zh ? "噪音重分级" : "noise filtered",
+    tls_renewed: zh ? "证书已续期" : "TLS renewed",
+    log_volume_normalized: zh ? "日志量回落" : "volume ok",
+    argos_green: zh ? "Argos 转绿" : "Argos pass",
+    metric_recovered: zh ? "度量已恢复" : "metric ok",
     policy_clean: zh ? "策略合规" : "policy clean",
     acahti_item_done: zh ? "Acahti 事项完成" : "item done",
     l1_auto_rerun: zh ? "L1 自动重跑" : "L1 rerun",
@@ -1220,25 +1249,57 @@ function proofLabel(vb) {{
   return m[vb] || vb || "";
 }}
 
+function followupLabel(fs) {{
+  const zh = state.lang === "zh";
+  const m = {{
+    confirming_hit_1: [zh ? "观察确认 (1/2)" : "confirming (1/2)", "pill-muted"],
+    queued_for_governor: [zh ? "待自动派发 (排队)" : "queued for auto", "pill-amber"],
+    active_session: [zh ? "自动修复中" : "remediating", "pill-info"],
+    l1_healing: [zh ? "L1 自愈中" : "L1 healing", "pill-amber"],
+    awaiting_verify: [zh ? "待复验" : "verifying", "pill-amber"],
+    blocked: [zh ? "需人工介入" : "blocked", "pill-bad"],
+    manual_only: [zh ? "待手动派发" : "manual dispatch", "pill-muted"],
+    verified: [zh ? "已复验闭环" : "verified", "pill-good"],
+    muted: [zh ? "已静默" : "muted", "pill-muted"],
+  }};
+  return m[fs] || [fs || "open", "pill-muted"];
+}}
+
 function renderTaskQueue(tasks) {{
   if (!tasks.length) return `<div class="card-body"><p class="notice">${{esc(tr("emptyTasks"))}}</p></div>`;
+  const acUrl = (state.data?.runner || {{}}).acahti_url || "";
   return `<div class="q-list">${{tasks.map((t) => {{
     const ls = t.loop_stage || (t.runner_status === "done" ? "verified" : "detected");
     const res = t.resolution || {{}};
-    const badgeTxt = res.verified_by
-      ? proofLabel(res.verified_by)
-      : (t.runner_status === "healing" ? (proofLabel(res.action) || "healing") : t.runner_status);
-    const badgeTone = res.verified_by ? "pill-good" : statusTone(t.runner_status);
+    let badgeTxt = t.runner_status;
+    let badgeTone = statusTone(t.runner_status);
+    if (res.verified_by) {{
+      badgeTxt = proofLabel(res.verified_by);
+      badgeTone = "pill-good";
+    }} else if (t.runner_status === "healing") {{
+      badgeTxt = proofLabel(res.action) || (state.lang === "zh" ? "L1 自愈中" : "healing");
+      badgeTone = "pill-amber";
+    }} else if (t.auto_followup_state) {{
+      const pair = followupLabel(t.auto_followup_state);
+      badgeTxt = pair[0];
+      badgeTone = pair[1];
+    }}
     const mttrTxt = res.mttr_s != null ? `MTTR ${{fmtDur(res.mttr_s)}}` : `×${{t.hit_count}}`;
+    const routeTxt = (t.resolved_repo && t.resolved_repo !== t.target) ? `${{t.target}} → ${{t.resolved_repo}}` : t.target;
+    const itemPill = t.acahti_item_id
+      ? (acUrl
+          ? `<a class="pill pill-info" href="${{esc(acUrl)}}/items?item=${{t.acahti_item_id}}" target="_blank" rel="noopener" onclick="event.stopPropagation()">I-${{t.acahti_item_id}} ↗</a>`
+          : `<span class="pill pill-info">I-${{t.acahti_item_id}}</span>`)
+      : "";
     return `<div class="q-row" data-task="${{t.id}}" role="button" tabindex="0">
       <div class="q-rail ${{ls === "verified" ? "P3" : esc(t.priority)}}" style="${{ls === "verified" ? "background:var(--good)" : ""}}"></div>
       <div class="q-main">
         <div class="q-title">${{esc(t.title)}}</div>
         <div class="q-meta">
           <code>${{esc(t.ref)}}</code>
-          <span class="pill pill-muted">${{esc(t.stage)}}</span>
-          <code>${{esc(t.target)}}</code>
-          <span class="pill ${{statusTone(t.autonomy_level)}}">${{esc(t.autonomy_level)}}</span>
+          ${{t.type_key ? `<span class="pill pill-muted">${{esc(t.type_key)}}</span>` : `<span class="pill pill-muted">${{esc(t.stage)}}</span>`}}
+          <code title="${{esc(t.resolved_project ? "project: " + t.resolved_project : "")}}">${{esc(routeTxt)}}</code>
+          ${{itemPill}}
           ${{miniProgressTrack(ls)}}
         </div>
       </div>
@@ -1336,6 +1397,34 @@ function renderRecentProofs(d) {{
   </div></div></section>`;
 }}
 
+function renderTypeMatrix(d) {{
+  const list = (d.pipeline || {{}}).type_matrix || [];
+  if (!list.length) return "";
+  const zh = state.lang === "zh";
+  return `<section class="card" style="margin-bottom:14px"><div class="card-head">
+    <h2>${{tr("typeMatrixTitle")}}</h2>
+    <div style="display:flex;gap:6px;align-items:center">
+      ${{state.typeFilter ? `<button type="button" class="btn btn-sm" data-typefilter="">${{tr("clearTypeFilter")}}</button>` : ""}}
+      <span class="pill pill-info">${{list.length}} types</span>
+    </div>
+  </div><div class="card-body"><div class="type-grid">
+    ${{list.map((it) => `<button type="button" class="type-card${{state.typeFilter === it.type_key ? " active" : ""}}" data-typefilter="${{esc(it.type_key)}}">
+      <div class="type-head">
+        <span class="type-name" title="${{esc(zh ? it.zh_name : it.en_name)}}">${{esc(zh ? it.zh_name : it.en_name)}}</span>
+        <span class="pill pill-muted">${{it.total || 0}}</span>
+      </div>
+      <div class="type-desc">${{esc(zh ? "跟进：" + it.zh_followup : it.en_followup)}}</div>
+      <div class="type-desc" style="color:var(--good)">${{esc(zh ? "核销：" + it.zh_verify : "Verify: " + it.en_verify)}}</div>
+      <div class="type-counts">
+        <span class="tc-pill${{it.detected ? " bad" : ""}}">${{zh ? "待" : "open"}} ${{it.detected || 0}}</span>
+        <span class="tc-pill${{it.fixing ? " info" : ""}}">${{zh ? "修" : "fix"}} ${{it.fixing || 0}}</span>
+        <span class="tc-pill${{it.verifying ? " warn" : ""}}">${{zh ? "验" : "ver"}} ${{it.verifying || 0}}</span>
+        <span class="tc-pill${{it.verified ? " good" : ""}}">${{zh ? "闭" : "done"}} ${{it.verified || 0}}</span>
+      </div>
+    </button>`).join("")}}
+  </div></div></section>`;
+}}
+
 function renderOverview(d) {{
   const cases = (d.latest_inspection?.report?.cases || []).filter((c) => c.group !== "logs" && c.group !== "compute" && c.group !== "k8s");
   const tlsItems = cases
@@ -1347,6 +1436,7 @@ function renderOverview(d) {{
     .slice(0, 6);
   const allTasks = d.tasks || [];
   const filteredTasks = allTasks.filter((t) => {{
+    if (state.typeFilter && t.type_key !== state.typeFilter) return false;
     const ls = t.loop_stage || (t.runner_status === "done" ? "verified" : "detected");
     if (state.taskFilter === "fixing") return ls === "fixing" || ls === "verifying";
     if (state.taskFilter === "verifying") return ls === "verifying";
@@ -1363,6 +1453,7 @@ function renderOverview(d) {{
   return `
   ${{renderTopology(d)}}
   ${{renderClosedLoopFunnel(d)}}
+  ${{renderTypeMatrix(d)}}
   ${{renderActiveRemediations(d)}}
   ${{renderInstances(d)}}
   ${{renderRecentProofs(d)}}
@@ -1370,9 +1461,9 @@ function renderOverview(d) {{
   <div class="grid-2">
     <section class="card"><div class="card-head">
       <h2>${{tr("queueTitle")}}</h2>
-      <div class="q-tabs">${{tabs.map(([k, l]) => `<button type="button" class="btn btn-sm${{state.taskFilter === k ? " btn-primary" : ""}}" data-tfilter="${{k}}">${{esc(l)}}</button>`).join("")}}<span class="pill pill-info">${{filteredTasks.length}}</span></div>
+      <div class="q-tabs">${{state.typeFilter ? `<span class="pill pill-info">${{esc(state.typeFilter)}}</span>` : ""}}${{tabs.map(([k, l]) => `<button type="button" class="btn btn-sm${{state.taskFilter === k ? " btn-primary" : ""}}" data-tfilter="${{k}}">${{esc(l)}}</button>`).join("")}}<span class="pill pill-info">${{filteredTasks.length}}</span></div>
     </div>
-      ${{renderTaskQueue(filteredTasks.slice(0, 12))}}
+      ${{renderTaskQueue(filteredTasks.slice(0, 14))}}
     </section>
     <div style="display:grid;gap:14px">
       <section class="card" style="margin:0"><div class="card-head"><h2>${{tr("tlsTitle")}}</h2></div><div class="card-body">
@@ -1849,6 +1940,11 @@ function render() {{
   root.querySelectorAll("[data-task]").forEach((el) => el.addEventListener("click", () => openTask(Number(el.dataset.task))));
   root.querySelectorAll("[data-filter]").forEach((el) => el.addEventListener("click", () => {{ state.filterStatus = el.dataset.filter; render(); }}));
   root.querySelectorAll("[data-tfilter]").forEach((el) => el.addEventListener("click", () => {{ state.taskFilter = el.dataset.tfilter; render(); }}));
+  root.querySelectorAll("[data-typefilter]").forEach((el) => el.addEventListener("click", () => {{
+    const next = el.dataset.typefilter;
+    state.typeFilter = (!next || state.typeFilter === next) ? "" : next;
+    render();
+  }}));
   root.querySelectorAll("[data-drill]").forEach((el) => el.addEventListener("click", () => runDrilldown(el.dataset.drill)));
   root.querySelectorAll("[data-dispatch]").forEach((el) => el.addEventListener("click", () => dispatchTask(Number(el.dataset.dispatch))));
   root.querySelectorAll("[data-wake]").forEach((el) => el.addEventListener("click", () => wakeTask(Number(el.dataset.wake))));

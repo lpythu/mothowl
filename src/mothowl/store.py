@@ -2,10 +2,16 @@
 
 import datetime
 import json
+import re
 import sqlite3
 import threading
 from pathlib import Path
 from typing import Any
+
+from mothowl.fingerprint import is_benign_log_noise, structured_level_if_present
+from mothowl.taxonomy import TYPE_CATALOG, category_to_type_key
+
+_SEEN_PREFIX_RE = re.compile(r"^Seen\s+\d+x:\s*", re.IGNORECASE)
 
 
 def _utc_now() -> str:
@@ -202,6 +208,7 @@ class LifecycleStore:
         self.db_path = Path(db_path).expanduser()
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         self._lock = threading.Lock()
+        self._pending_resolved_items: list[dict[str, Any]] = []
         self._conn = sqlite3.connect(str(self.db_path), check_same_thread=False)
         self._conn.row_factory = sqlite3.Row
         with self._lock:
@@ -785,7 +792,17 @@ class LifecycleStore:
         )
         updated = self._conn.execute("SELECT * FROM ops_tasks WHERE id = ?", (tid,)).fetchone()
         assert updated is not None
-        return self._row_to_task(updated)
+        task_dict = self._row_to_task(updated)
+        if task_dict.get("acahti_item_id") is not None:
+            self._pending_resolved_items.append(task_dict)
+        return task_dict
+
+    def drain_resolved_linked_items(self) -> list[dict[str, Any]]:
+        """Pop auto-resolved tasks linked to Acahti items for bilateral item closure."""
+        with self._lock:
+            out = list(self._pending_resolved_items)
+            self._pending_resolved_items.clear()
+        return out
 
     def _auto_resolve_tasks_locked(
         self,
@@ -1034,6 +1051,102 @@ class LifecycleStore:
             )
         return resolved
 
+    def _auto_resolve_noise_fingerprints_locked(self, *, now: str) -> list[dict[str, Any]]:
+        st_ph = ",".join("?" for _ in _OPEN_STATUSES)
+        rows = self._conn.execute(
+            f"SELECT * FROM ops_tasks WHERE dedup_key LIKE 'fp:%' AND runner_status IN ({st_ph})",
+            (*_OPEN_STATUSES,),
+        ).fetchall()
+        resolved: list[dict[str, Any]] = []
+        for row in rows:
+            ev = json.loads(row["evidence_json"] or "{}")
+            cl = ev.get("cluster") if isinstance(ev, dict) else {}
+            sample = str((cl or {}).get("sample_redacted") or "").strip()
+            sig = str((cl or {}).get("signature") or "").strip()
+            detail = _SEEN_PREFIX_RE.sub("", str(row["detail"] or "")).strip()
+            candidate = sample or sig or detail
+            if is_benign_log_noise(sample) or is_benign_log_noise(sig) or is_benign_log_noise(detail):
+                resolved.append(
+                    self._mark_task_done_locked(
+                        row,
+                        verified_by="noise_reclassified",
+                        summary="Log line reclassified as benign access/traceback/SSH probe noise",
+                        evidence={"reason": "benign_noise"},
+                        now=now,
+                    )
+                )
+                continue
+            lvl = structured_level_if_present(candidate)
+            if lvl is not None and lvl not in ("fatal", "panic", "critical", "error"):
+                resolved.append(
+                    self._mark_task_done_locked(
+                        row,
+                        verified_by="noise_reclassified",
+                        summary=f"Structured log level reclassified to {lvl}",
+                        evidence={"reclassified_level": lvl},
+                        now=now,
+                    )
+                )
+        return resolved
+
+    def _auto_resolve_tls_and_volume_locked(
+        self,
+        *,
+        cases: list[dict[str, Any]],
+        volumes: list[dict[str, Any]],
+        tls_warn_days: int,
+        optimize_volume_threshold: int,
+        now: str,
+    ) -> list[dict[str, Any]]:
+        resolved: list[dict[str, Any]] = []
+        healthy_tls_keys: list[str] = []
+        for c in cases:
+            if c.get("status") != "pass":
+                continue
+            m = c.get("metrics") if isinstance(c.get("metrics"), dict) else {}
+            days = m.get("tls_days_remaining")
+            if days is not None and int(days) >= int(tls_warn_days):
+                cid = str(c.get("id") or "")
+                if cid.startswith("mothowl:probe-"):
+                    healthy_tls_keys.append(f"opt:tls:{cid.removeprefix('mothowl:probe-')}")
+                title = str(c.get("title") or "")
+                if title.startswith("Probe "):
+                    healthy_tls_keys.append(f"opt:tls:{title.removeprefix('Probe ').strip()}")
+        if healthy_tls_keys:
+            resolved.extend(
+                self._auto_resolve_tasks_locked(
+                    set(healthy_tls_keys),
+                    verified_by="tls_renewed",
+                    summary=f"TLS certificate renewed (>= {tls_warn_days}d remaining)",
+                    evidence={"tls_warn_days": tls_warn_days},
+                    now=now,
+                )
+            )
+        if volumes:
+            vol_map = {
+                str(v.get("app") or ""): int(v.get("count") or 0)
+                for v in volumes
+                if isinstance(v, dict) and v.get("app")
+            }
+            st_ph = ",".join("?" for _ in _OPEN_STATUSES)
+            rows = self._conn.execute(
+                f"SELECT * FROM ops_tasks WHERE dedup_key LIKE 'opt:log-volume:%' AND runner_status IN ({st_ph})",
+                (*_OPEN_STATUSES,),
+            ).fetchall()
+            for row in rows:
+                app = str(row["target"] or "")
+                if app in vol_map and vol_map[app] < int(optimize_volume_threshold):
+                    resolved.append(
+                        self._mark_task_done_locked(
+                            row,
+                            verified_by="log_volume_normalized",
+                            summary=f"{app} dropped to {vol_map[app]} lines/15m (< {optimize_volume_threshold})",
+                            evidence={"count": vol_map[app], "threshold": optimize_volume_threshold},
+                            now=now,
+                        )
+                    )
+        return resolved
+
     def record_inspection(
         self,
         report: dict[str, Any],
@@ -1042,6 +1155,8 @@ class LifecycleStore:
         stamp: str,
         argos_sid: str = "",
         argos_url: str = "",
+        tls_warn_days: int = 30,
+        optimize_volume_threshold: int = 50000,
     ) -> int:
         """Persist an inspection report and auto-upsert actionable findings into ops_tasks."""
         now = _utc_now()
@@ -1187,6 +1302,14 @@ class LifecycleStore:
             }
             if active_fps or findings.get("noise_evaluation"):
                 self._auto_resolve_stale_fingerprints_locked(active_fps, abs_minutes=20, now=now)
+            self._auto_resolve_noise_fingerprints_locked(now=now)
+            self._auto_resolve_tls_and_volume_locked(
+                cases=cases,
+                volumes=volumes,
+                tls_warn_days=tls_warn_days,
+                optimize_volume_threshold=optimize_volume_threshold,
+                now=now,
+            )
             self._auto_resolve_recovered_canaries_locked(
                 fail_count=fail_cnt, active_fps=active_fps, now=now
             )
@@ -1276,6 +1399,7 @@ class LifecycleStore:
             "dedup_key": str(row["dedup_key"]),
             "stage": str(row["stage"]),
             "category": str(row["category"]),
+            "type_key": category_to_type_key(str(row["category"])),
             "priority": str(row["priority"]),
             "autonomy_level": str(row["autonomy_level"]),
             "target": str(row["target"]),
@@ -1552,6 +1676,39 @@ class LifecycleStore:
                 )
 
         avg_mttr = int(round(sum(mttr_samples) / len(mttr_samples))) if mttr_samples else None
+        type_buckets: dict[str, dict[str, int]] = {
+            str(entry["type_key"]): {"total": 0, "detected": 0, "fixing": 0, "verifying": 0, "verified": 0}
+            for entry in TYPE_CATALOG
+        }
+        for r in all_tasks:
+            st = str(r["runner_status"])
+            res = json.loads(r["resolution_json"] or "{}")
+            if not isinstance(res, dict):
+                res = {}
+            has_sess = bool(str(r["session_id"] or "") or r["acahti_item_id"] is not None)
+            ls = _compute_loop_stage(st, has_session=has_sess, resolution=res)
+            tk = category_to_type_key(str(r["category"]))
+            b = type_buckets[tk]
+            if st == "archived" and not res.get("verified_by"):
+                continue
+            b["total"] += 1
+            if ls in ("detected", "fixing", "verifying", "verified"):
+                b[ls] += 1
+        type_matrix = [
+            {
+                "type_key": entry["type_key"],
+                "order": entry["order"],
+                "zh_name": entry["zh_name"],
+                "en_name": entry["en_name"],
+                "default_level": entry["default_level"],
+                "zh_followup": entry["zh_followup"],
+                "en_followup": entry["en_followup"],
+                "zh_verify": entry["zh_verify"],
+                "en_verify": entry["en_verify"],
+                **type_buckets[str(entry["type_key"])],
+            }
+            for entry in TYPE_CATALOG
+        ]
         return {
             "inspection_runs": ins_cnt,
             "optimization_runs": opt_cnt,
@@ -1572,4 +1729,5 @@ class LifecycleStore:
             "avg_mttr_s": avg_mttr,
             "active_remediations": active_remediations,
             "recent_proofs": recent_proofs,
+            "type_matrix": type_matrix,
         }

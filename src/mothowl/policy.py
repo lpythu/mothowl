@@ -413,13 +413,14 @@ def scan_fleet_policies(
             "rungent_version": r["rungent_version"],
             "ejp_version": r["ejp_version"],
         }
-        if r["findings"]:
+        remote_findings = [f for f in r["findings"] if f.get("rule") != "branch-hygiene"]
+        if remote_findings:
             top_prio = (
                 "P1"
-                if any(f["priority"] == "P1" for f in r["findings"])
-                else ("P2" if any(f["priority"] == "P2" for f in r["findings"]) else "P3")
+                if any(f["priority"] == "P1" for f in remote_findings)
+                else ("P2" if any(f["priority"] == "P2" for f in remote_findings) else "P3")
             )
-            detail_lines = [f"[{f['rule']}] {f['detail']}" for f in r["findings"][:6]]
+            detail_lines = [f"[{f['rule']}] {f['detail']}" for f in remote_findings[:6]]
             bundles.append(
                 {
                     "dedup_key": f"opt:policy-bundle:{r['repo']}",
@@ -427,10 +428,10 @@ def scan_fleet_policies(
                     "priority": top_prio,
                     "level": "L2_GITOPS_PR",
                     "target": r["repo"],
-                    "title": f"policy-bundle: {r['repo']} ({len(r['findings'])} checks)",
+                    "title": f"policy-bundle: {r['repo']} ({len(remote_findings)} checks)",
                     "detail": "; ".join(detail_lines),
                     "health_score": r["health_score"],
-                    "issues": r["findings"],
+                    "issues": remote_findings,
                 }
             )
 
