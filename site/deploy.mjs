@@ -20,6 +20,7 @@ const mimeMap = {
   ".css": "text/css; charset=utf-8",
   ".js": "text/javascript; charset=utf-8",
   ".svg": "image/svg+xml",
+  ".png": "image/png",
   ".md": "text/markdown; charset=utf-8",
   ".txt": "text/plain; charset=utf-8",
   ".xml": "application/xml; charset=utf-8",
@@ -47,6 +48,7 @@ function walk(dir) {
 walk(dist);
 
 const workerSource = `const FILES = ${JSON.stringify(files)};
+const LEGACY_SLUGS = new Set(["architecture", "log-intelligence", "autonomy", "optimization", "cli", "skill"]);
 function decodeBase64(b64) {
   const bin = atob(b64);
   const bytes = new Uint8Array(bin.length);
@@ -61,6 +63,16 @@ export default {
       return Response.redirect(url.toString(), 301);
     }
     const path = url.pathname;
+    const legacyEn = path.match(/^\\/([a-z-]+)\\/?$/);
+    if (legacyEn && LEGACY_SLUGS.has(legacyEn[1])) {
+      url.pathname = "/docs/" + legacyEn[1] + "/";
+      return Response.redirect(url.toString(), 301);
+    }
+    const legacyZh = path.match(/^\\/zh\\/([a-z-]+)\\/?$/);
+    if (legacyZh && LEGACY_SLUGS.has(legacyZh[1])) {
+      url.pathname = "/zh/docs/" + legacyZh[1] + "/";
+      return Response.redirect(url.toString(), 301);
+    }
     let entry = FILES[path];
     if (!entry && path.endsWith("/")) entry = FILES[path + "index.html"];
     if (!entry && FILES[path + "/index.html"]) entry = FILES[path + "/index.html"];

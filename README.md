@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="brand/mothowl-mark.svg" width="96" height="96" alt="Mothowl owl catching a glowing golden moth" />
+  <img src="brand/mothowl-mark.svg" width="96" height="96" alt="Mothowl logo: geometric owl catching a golden moth" />
 </p>
 
 <h1 align="center">Mothowl <code>/motou/</code></h1>
@@ -39,8 +39,9 @@ mothowl guard --action prod_deploy
 
 ## Documentation
 
-- English: https://mothowl.com/
-- 中文: https://mothowl.com/zh/
+- Product Home: https://mothowl.com/
+- Documentation (EN): https://mothowl.com/docs/
+- 文档（中文）: https://mothowl.com/zh/docs/
 - Agent Skill: https://mothowl.com/skill.md
 
 ## License
