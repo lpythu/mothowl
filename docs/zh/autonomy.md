@@ -21,4 +21,4 @@ Mothowl 通过默认封闭（fail-closed）的策略引擎（`mothowl.guard`）�
 
 ## 签名 Webhook 与冷却去重
 
-`verify_hmac_webhook` 对 `sha256=<hex>` 请求头（兼容 `X-Acahti-Signature`）执行恒定时间 HMAC-SHA256 验签。`TriggerDeduplicator` 维护 `dedup_key` 时间窗，防止告警风暴在冷却期内重复拉起 Agent 会话。
+`verify_hmac_webhook` 对 `sha256=<hex>` 请求头（兼容 `X-Acahti-Signature` 与 `X-Hub-Signature-256`）执行恒定时间 HMAC-SHA256 验签。`TriggerDeduplicator` 维护 `dedup_key` 时间窗，防止告警风暴在冷却期内重复拉起 Agent 会话。在 `mothowl dashboard` 中，Omni-Watch 四道防风暴门禁进一步强制每仓 `≤ 1` 张在途自动 PR、单日派发预算、14 天静默锁（`POST /api/tasks/{id}/mute`）与 `P1` 优先级抢占。

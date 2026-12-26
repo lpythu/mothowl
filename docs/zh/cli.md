@@ -15,7 +15,8 @@ mothowl inspect --manifest ~/.config/mothowl/fleet.yaml [--window 15m] [--out ou
 mothowl logs --manifest ~/.config/mothowl/fleet.yaml [--window 15m] [--drilldown-app app --around-ts 1766718000]
 mothowl repos --root ~/workspace [--manifest ~/.config/mothowl/fleet.yaml] [--json]
 mothowl optimize --manifest ~/.config/mothowl/fleet.yaml [--root ~/workspace]
-mothowl dashboard --manifest ~/.config/mothowl/fleet.yaml [--root ~/workspace] [--port 7420] [--sync-on-start]
+mothowl omni --manifest ~/.config/mothowl/fleet.yaml [--root ~/workspace] [--state-db ~/.local/state/mothowl/state.db] [--json]
+mothowl dashboard --manifest ~/.config/mothowl/fleet.yaml [--root ~/workspace] [--port 7420] [--interval 600] [--sync-on-start]
 mothowl guard --action prod_deploy
 mothowl guard --verify-webhook --signature "sha256=..." --secret "$SECRET" --body '{"ok":true}'
 ```
@@ -68,6 +69,19 @@ benchyard:
   folder: mothowl
   max_concurrent: 3
   acahti_project: platform
+policy:
+  allowed_base_registries: []
+omni:
+  enabled: true
+  sse_enabled: true
+  canary_window_s: 300
+  per_repo_open_pr_cap: 1
+  daily_dispatch_budget: 3
+  dismiss_cooldown_days: 14
+  auto_heal_l1: true
+  auto_dispatch_l2: false
+  allowlist_repos: []
+  webhook_secret_env: MOTHOWL_WEBHOOK_SECRET
 ```
 
 ## 全流程控制台与 Benchyard 执行面

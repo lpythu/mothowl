@@ -130,9 +130,10 @@ export function dashboardDemoPage(lang) {
     const active = state.tasks.filter((t) => t.status === "running" || t.status === "queued").length;
     const nav = [
       ["overview", zh ? "全景闭环" : "Overview"],
+      ["events", zh ? "全域事件" : "Omni Events"],
+      ["matrix", zh ? "仓群矩阵" : "Repo Matrix"],
       ["probes", zh ? "探针标尺" : "Probes"],
-      ["logs", zh ? "日志时间线" : "Log timeline"],
-      ["ops", zh ? "运维队列" : "Benchyard Ops"]
+      ["logs", zh ? "日志时间线" : "Log timeline"]
     ];
     const m = Math.floor(state.tick / 60), s = state.tick % 60;
     const hb = '<div class="dm-hb"><div class="dm-hb-left"><i class="dm-dot"></i><strong>' + (zh ? "LIVE · 实时值守中" : "LIVE · Night-Watch Active") + '</strong></div><div class="dm-hb-right"><span>' + (zh ? "下次巡航" : "Next patrol") + ' <code id="dm-cd">' + m + 'm ' + s + 's</code></span><span class="dm-pill is-good">TLS 43d</span></div></div>';
@@ -149,6 +150,33 @@ export function dashboardDemoPage(lang) {
         + '<div class="dm-strip-wrap"><div class="dm-bars">' + state.timeline.map((b, i) => '<button type="button" class="dm-bar is-' + b.status + (i === state.selectedSlot ? ' is-sel' : '') + '" data-dm-slot="' + i + '" title="' + esc(b.at + ' · ' + b.detail) + '"></button>').join("") + '</div><div class="dm-slot-meta"><span class="dm-pill ' + tone(slot.status) + '">' + esc(slot.status) + '</span><code>' + esc(slot.at) + '</code><span>' + esc(slot.detail) + '</span></div></div>'
         + '<div class="dm-queue">' + state.tasks.map((t) => '<div class="dm-qrow' + (state.selectedId===t.id?' is-sel':'') + '" data-dm-open="' + t.id + '"><i class="dm-rail is-' + esc(t.priority) + '"></i><div><strong>' + esc(t.target) + '</strong><small><code>' + esc(t.ref) + '</code> · ' + esc(t.detail) + '</small></div><span class="dm-pill ' + tone(t.status) + '">' + esc(t.status) + '</span></div>').join("") + '</div>'
         + renderDrawer();
+    } else if (state.view === "events") {
+      const doms = [
+        [zh ? "代码发版" : "Code", 12],
+        [zh ? "流水线" : "Pipeline", 4],
+        [zh ? "事项" : "Work", 9],
+        ["Argos", 3],
+        [zh ? "审批" : "Approval", 2],
+        [zh ? "度量" : "Metrics", 1],
+        [zh ? "对话" : "Chat", 2]
+      ];
+      body = hb
+        + '<div class="dm-doms">' + doms.map(([l, c]) => '<div class="dm-dom"><small>' + l + '</small><strong>' + c + '</strong></div>').join("") + '</div>'
+        + '<div class="dm-log-tl">'
+        + '<div class="dm-log is-info"><span class="dm-pill is-good">CODE</span><span>api.acme.example v2.4.0 tagged → 5m canary verified_pass</span></div>'
+        + '<div class="dm-log is-amber"><span class="dm-pill is-amber">PIPE</span><span>billing-worker #118 transient 502 → L1 auto-rerun triggered once</span></div>'
+        + '<div class="dm-log is-error"><span class="dm-pill is-bad">ARGOS</span><span>smoke pack fail correlated with search-indexer commit a4f1c09</span></div>'
+        + '<div class="dm-log is-info"><span class="dm-pill is-info">APPROVAL</span><span>I-412 outbound pre-check clean (sign-off stays L3 human)</span></div>'
+        + '</div>';
+    } else if (state.view === "matrix") {
+      const repos = [
+        ["api-acme", 100, "GitHub", "v2.4.0", ["pass","pass","pass","na","pass","pass","pass"]],
+        ["billing-worker", 82, "Acahti", "v1.9.2", ["pass","warn","pass","na","pass","pass","warn"]],
+        ["web-console", 94, "GitHub", "v3.1.0", ["pass","pass","na","warn","pass","pass","pass"]],
+        ["gateway-fork", 88, "GitHub", "", ["pass","pass","na","na","pass","warn","pass"]]
+      ];
+      const codes = ["CI","DK","AL","I1","SK","DR","BR"];
+      body = hb + '<div class="dm-matrix">' + repos.map(([n, sc, h, tg, rs]) => '<div class="dm-rcard"><div class="dm-rtop"><code>' + n + '</code><span class="dm-pill ' + (sc>=90?"is-good":"is-amber") + '">' + sc + '</span></div><div style="display:flex;gap:4px;flex-wrap:wrap"><span class="dm-pill is-info">' + h + '</span>' + (tg ? '<span class="dm-pill is-good">' + tg + '</span>' : '') + '</div><div class="dm-rdots">' + rs.map((st, idx) => '<i class="dm-rdot is-' + st + '">' + codes[idx] + '</i>').join("") + '</div></div>').join("") + '</div>';
     } else if (state.view === "probes") {
       const items = [
         ["api.acme.example", 48, 19, "is-amber"],

@@ -28,6 +28,9 @@ mothowl repos --root ~/workspace --manifest ~/.config/mothowl/fleet.yaml --json
 
 # Ranked optimization proposals (TLS horizon, log storms, version skew)
 mothowl optimize --manifest ~/.config/mothowl/fleet.yaml --root ~/workspace
+
+# 7-domain Omni-Watch sync, 54-repo policy matrix, release canaries & PR governor
+mothowl omni --manifest ~/.config/mothowl/fleet.yaml --root ~/workspace --json
 ```
 
 ## Safety rules

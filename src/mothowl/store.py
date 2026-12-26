@@ -81,7 +81,83 @@ CREATE TABLE IF NOT EXISTS activity_events (
     meta_json TEXT NOT NULL DEFAULT '{}',
     created_at TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS kv_meta (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS omni_events (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    dedup_key TEXT NOT NULL DEFAULT '',
+    domain TEXT NOT NULL,
+    source TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    severity TEXT NOT NULL DEFAULT 'info',
+    repo TEXT NOT NULL DEFAULT '',
+    item_id INTEGER,
+    ref_sha TEXT NOT NULL DEFAULT '',
+    actor TEXT NOT NULL DEFAULT '',
+    title TEXT NOT NULL,
+    summary TEXT NOT NULL DEFAULT '',
+    causal_group TEXT NOT NULL DEFAULT '',
+    payload_json TEXT NOT NULL DEFAULT '{}',
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_omni_events_domain ON omni_events(domain, id DESC);
+CREATE INDEX IF NOT EXISTS idx_omni_events_repo ON omni_events(repo, id DESC);
+CREATE INDEX IF NOT EXISTS idx_omni_events_dedup ON omni_events(dedup_key, id DESC);
+
+CREATE TABLE IF NOT EXISTS repo_snapshots (
+    repo TEXT PRIMARY KEY,
+    path TEXT NOT NULL,
+    remote_host TEXT NOT NULL,
+    branch TEXT NOT NULL,
+    head_sha TEXT NOT NULL,
+    head_subject TEXT NOT NULL DEFAULT '',
+    head_ts INTEGER NOT NULL DEFAULT 0,
+    latest_tag TEXT NOT NULL DEFAULT '',
+    commits_7d INTEGER NOT NULL DEFAULT 0,
+    dirty_count INTEGER NOT NULL DEFAULT 0,
+    worktrees INTEGER NOT NULL DEFAULT 1,
+    ci_platforms_json TEXT NOT NULL DEFAULT '[]',
+    health_score INTEGER NOT NULL DEFAULT 100,
+    findings_json TEXT NOT NULL DEFAULT '[]',
+    updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS release_canaries (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    dedup_key TEXT NOT NULL UNIQUE,
+    repo TEXT NOT NULL,
+    tag_or_sha TEXT NOT NULL,
+    released_at TEXT NOT NULL,
+    check_after TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'watching',
+    baseline_json TEXT NOT NULL DEFAULT '{}',
+    verdict_json TEXT NOT NULL DEFAULT '{}',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS dismissed_locks (
+    dedup_key TEXT PRIMARY KEY,
+    reason TEXT NOT NULL DEFAULT '',
+    expires_at TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
 """
+
+OMNI_DOMAINS = (
+    "code",
+    "pipeline",
+    "work",
+    "argos",
+    "approval_docs",
+    "metrics_cost",
+    "chat",
+)
 
 _OPEN_STATUSES = ("open", "queued", "running", "idle", "blocked", "failed")
 
@@ -172,6 +248,393 @@ class LifecycleStore:
                 "argos_sid, argos_url, created_at FROM inspection_runs ORDER BY id DESC LIMIT 1"
             ).fetchone()
         return dict(row) if row is not None else None
+
+    def _is_muted_locked(self, dedup_key: str, now: str) -> bool:
+        if not dedup_key:
+            return False
+        self._conn.execute("DELETE FROM dismissed_locks WHERE expires_at <= ?", (now,))
+        row = self._conn.execute(
+            "SELECT 1 FROM dismissed_locks WHERE dedup_key = ? AND expires_at > ?",
+            (dedup_key, now),
+        ).fetchone()
+        return row is not None
+
+    def is_muted(self, dedup_key: str) -> bool:
+        """Return True if dedup_key currently has an active dismissal cooldown lock."""
+        now = _utc_now()
+        with self._lock:
+            muted = self._is_muted_locked(dedup_key, now)
+            self._conn.commit()
+            return muted
+
+    def mute_dedup_key(
+        self,
+        dedup_key: str,
+        *,
+        days: int = 14,
+        reason: str = "operator_muted",
+    ) -> str:
+        """Lock a dedup_key against re-opening for N days."""
+        now_dt = datetime.datetime.now(tz=datetime.timezone.utc).replace(microsecond=0)
+        exp_dt = now_dt + datetime.timedelta(days=max(1, int(days)))
+        exp_iso = exp_dt.isoformat()
+        with self._lock:
+            self._conn.execute(
+                "INSERT INTO dismissed_locks (dedup_key, reason, expires_at, created_at) "
+                "VALUES (?, ?, ?, ?) ON CONFLICT(dedup_key) DO UPDATE SET "
+                "reason=excluded.reason, expires_at=excluded.expires_at, created_at=excluded.created_at",
+                (dedup_key, reason[:120], exp_iso, now_dt.isoformat()),
+            )
+            self._conn.commit()
+        return exp_iso
+
+    def mute_task(
+        self,
+        task_id: int,
+        *,
+        days: int = 14,
+        reason: str = "operator_muted",
+    ) -> dict[str, Any] | None:
+        """Archive a task and silence its dedup_key for the cooldown window."""
+        task = self.get_task(task_id)
+        if task is None:
+            return None
+        exp_iso = self.mute_dedup_key(task["dedup_key"], days=days, reason=reason)
+        updated = self.update_task(task_id, runner_status="archived")
+        self.record_event(
+            "task.muted",
+            "ops",
+            f"{task['ref']} muted for {days}d",
+            status="info",
+            meta={"task_id": task_id, "expires_at": exp_iso},
+        )
+        return updated
+
+    def get_meta(self, key: str, default: str = "") -> str:
+        with self._lock:
+            row = self._conn.execute("SELECT value FROM kv_meta WHERE key = ?", (key,)).fetchone()
+        return str(row["value"]) if row is not None else default
+
+    def set_meta(self, key: str, value: str) -> None:
+        now = _utc_now()
+        with self._lock:
+            self._conn.execute(
+                "INSERT INTO kv_meta (key, value, updated_at) VALUES (?, ?, ?) "
+                "ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at",
+                (key, value, now),
+            )
+            self._conn.commit()
+
+    def record_omni_event(
+        self,
+        *,
+        domain: str,
+        source: str,
+        kind: str,
+        title: str,
+        summary: str = "",
+        severity: str = "info",
+        repo: str = "",
+        item_id: int | None = None,
+        ref_sha: str = "",
+        actor: str = "",
+        causal_group: str = "",
+        dedup_key: str = "",
+        dedup_window_s: int = 600,
+        payload: dict[str, Any] | None = None,
+    ) -> int:
+        """Persist a 7-domain Omni-Watch event (deduping identical keys within dedup_window_s)."""
+        now_dt = datetime.datetime.now(tz=datetime.timezone.utc).replace(microsecond=0)
+        now = now_dt.isoformat()
+        norm_domain = domain if domain in OMNI_DOMAINS else "work"
+        with self._lock:
+            if dedup_key:
+                cutoff = (now_dt - datetime.timedelta(seconds=max(10, int(dedup_window_s)))).isoformat()
+                dup = self._conn.execute(
+                    "SELECT id FROM omni_events WHERE dedup_key = ? AND created_at >= ? ORDER BY id DESC LIMIT 1",
+                    (dedup_key, cutoff),
+                ).fetchone()
+                if dup is not None:
+                    return int(dup["id"])
+            cur = self._conn.execute(
+                "INSERT INTO omni_events ("
+                "dedup_key, domain, source, kind, severity, repo, item_id, ref_sha, actor, "
+                "title, summary, causal_group, payload_json, created_at"
+                ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    dedup_key[:180],
+                    norm_domain,
+                    source[:40],
+                    kind[:80],
+                    severity[:20],
+                    repo[:120],
+                    item_id,
+                    ref_sha[:48],
+                    actor[:64],
+                    title[:200],
+                    summary[:400],
+                    causal_group[:120],
+                    json.dumps(payload or {}, ensure_ascii=False),
+                    now,
+                ),
+            )
+            self._conn.execute(
+                "DELETE FROM omni_events WHERE id NOT IN "
+                "(SELECT id FROM omni_events ORDER BY id DESC LIMIT 1000)"
+            )
+            self._conn.commit()
+            return int(cur.lastrowid or 0)
+
+    def list_omni_events(
+        self,
+        *,
+        domain: str = "",
+        repo: str = "",
+        limit: int = 80,
+    ) -> list[dict[str, Any]]:
+        clauses: list[str] = []
+        params: list[Any] = []
+        if domain:
+            clauses.append("domain = ?")
+            params.append(domain)
+        if repo:
+            clauses.append("repo = ?")
+            params.append(repo)
+        where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+        params.append(limit)
+        with self._lock:
+            rows = self._conn.execute(
+                f"SELECT id, dedup_key, domain, source, kind, severity, repo, item_id, ref_sha, "
+                f"actor, title, summary, causal_group, payload_json, created_at "
+                f"FROM omni_events {where} ORDER BY id DESC LIMIT ?",
+                params,
+            ).fetchall()
+        return [
+            {
+                "id": int(r["id"]),
+                "dedup_key": str(r["dedup_key"]),
+                "domain": str(r["domain"]),
+                "source": str(r["source"]),
+                "kind": str(r["kind"]),
+                "severity": str(r["severity"]),
+                "repo": str(r["repo"]),
+                "item_id": int(r["item_id"]) if r["item_id"] is not None else None,
+                "ref_sha": str(r["ref_sha"]),
+                "actor": str(r["actor"]),
+                "title": str(r["title"]),
+                "summary": str(r["summary"]),
+                "causal_group": str(r["causal_group"]),
+                "payload": json.loads(r["payload_json"] or "{}"),
+                "created_at": str(r["created_at"]),
+            }
+            for r in rows
+        ]
+
+    def omni_domain_counts(self) -> dict[str, int]:
+        counts = {d: 0 for d in OMNI_DOMAINS}
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT domain, COUNT(*) AS cnt FROM omni_events GROUP BY domain"
+            ).fetchall()
+        for r in rows:
+            key = str(r["domain"])
+            if key in counts:
+                counts[key] = int(r["cnt"])
+        return counts
+
+    def upsert_repo_snapshot(self, snap: dict[str, Any]) -> dict[str, str]:
+        """Store latest repo telemetry and return previous head_sha and latest_tag."""
+        repo = str(snap["repo"])
+        now = _utc_now()
+        with self._lock:
+            prev = self._conn.execute(
+                "SELECT head_sha, latest_tag FROM repo_snapshots WHERE repo = ?", (repo,)
+            ).fetchone()
+            prev_sha = str(prev["head_sha"]) if prev is not None else ""
+            prev_tag = str(prev["latest_tag"]) if prev is not None else ""
+            self._conn.execute(
+                "INSERT INTO repo_snapshots ("
+                "repo, path, remote_host, branch, head_sha, head_subject, head_ts, latest_tag, "
+                "commits_7d, dirty_count, worktrees, ci_platforms_json, health_score, findings_json, updated_at"
+                ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
+                "ON CONFLICT(repo) DO UPDATE SET "
+                "path=excluded.path, remote_host=excluded.remote_host, branch=excluded.branch, "
+                "head_sha=excluded.head_sha, head_subject=excluded.head_subject, head_ts=excluded.head_ts, "
+                "latest_tag=excluded.latest_tag, commits_7d=excluded.commits_7d, dirty_count=excluded.dirty_count, "
+                "worktrees=excluded.worktrees, ci_platforms_json=excluded.ci_platforms_json, "
+                "health_score=excluded.health_score, findings_json=excluded.findings_json, updated_at=excluded.updated_at",
+                (
+                    repo,
+                    str(snap.get("path") or ""),
+                    str(snap.get("remote_host") or "none"),
+                    str(snap.get("branch") or ""),
+                    str(snap.get("head_sha") or ""),
+                    str(snap.get("head_subject") or "")[:200],
+                    int(snap.get("head_ts") or 0),
+                    str(snap.get("latest_tag") or ""),
+                    int(snap.get("commits_7d") or 0),
+                    int(snap.get("dirty_count") or 0),
+                    int(snap.get("worktrees") or 1),
+                    json.dumps(snap.get("ci_platforms") or [], ensure_ascii=False),
+                    int(snap.get("health_score") or 100),
+                    json.dumps(snap.get("findings") or {}, ensure_ascii=False),
+                    now,
+                ),
+            )
+            self._conn.commit()
+        return {"prev_sha": prev_sha, "prev_tag": prev_tag}
+
+    def list_repo_snapshots(self) -> list[dict[str, Any]]:
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT * FROM repo_snapshots ORDER BY health_score ASC, commits_7d DESC, repo ASC"
+            ).fetchall()
+        out: list[dict[str, Any]] = []
+        for r in rows:
+            out.append(
+                {
+                    "repo": str(r["repo"]),
+                    "path": str(r["path"]),
+                    "remote_host": str(r["remote_host"]),
+                    "branch": str(r["branch"]),
+                    "head_sha": str(r["head_sha"]),
+                    "head_subject": str(r["head_subject"]),
+                    "head_ts": int(r["head_ts"]),
+                    "latest_tag": str(r["latest_tag"]),
+                    "commits_7d": int(r["commits_7d"]),
+                    "dirty_count": int(r["dirty_count"]),
+                    "worktrees": int(r["worktrees"]),
+                    "ci_platforms": json.loads(r["ci_platforms_json"] or "[]"),
+                    "health_score": int(r["health_score"]),
+                    "policy": json.loads(r["findings_json"] or "{}"),
+                    "updated_at": str(r["updated_at"]),
+                }
+            )
+        return out
+
+    def upsert_release_canary(
+        self,
+        *,
+        dedup_key: str,
+        repo: str,
+        tag_or_sha: str,
+        check_after: str,
+        baseline: dict[str, Any],
+    ) -> int:
+        now = _utc_now()
+        with self._lock:
+            existing = self._conn.execute(
+                "SELECT id FROM release_canaries WHERE dedup_key = ?", (dedup_key,)
+            ).fetchone()
+            if existing is not None:
+                return int(existing["id"])
+            cur = self._conn.execute(
+                "INSERT INTO release_canaries ("
+                "dedup_key, repo, tag_or_sha, released_at, check_after, status, baseline_json, created_at, updated_at"
+                ") VALUES (?, ?, ?, ?, ?, 'watching', ?, ?, ?)",
+                (
+                    dedup_key,
+                    repo,
+                    tag_or_sha,
+                    now,
+                    check_after,
+                    json.dumps(baseline, ensure_ascii=False),
+                    now,
+                    now,
+                ),
+            )
+            self._conn.commit()
+            return int(cur.lastrowid or 0)
+
+    def list_release_canaries(self, limit: int = 16) -> list[dict[str, Any]]:
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT * FROM release_canaries ORDER BY id DESC LIMIT ?", (limit,)
+            ).fetchall()
+        return [
+            {
+                "id": int(r["id"]),
+                "dedup_key": str(r["dedup_key"]),
+                "repo": str(r["repo"]),
+                "tag_or_sha": str(r["tag_or_sha"]),
+                "released_at": str(r["released_at"]),
+                "check_after": str(r["check_after"]),
+                "status": str(r["status"]),
+                "baseline": json.loads(r["baseline_json"] or "{}"),
+                "verdict": json.loads(r["verdict_json"] or "{}"),
+                "created_at": str(r["created_at"]),
+                "updated_at": str(r["updated_at"]),
+            }
+            for r in rows
+        ]
+
+    def resolve_release_canary(
+        self, canary_id: int, status: str, verdict: dict[str, Any]
+    ) -> None:
+        now = _utc_now()
+        with self._lock:
+            self._conn.execute(
+                "UPDATE release_canaries SET status=?, verdict_json=?, updated_at=? WHERE id=?",
+                (status, json.dumps(verdict, ensure_ascii=False), now, canary_id),
+            )
+            self._conn.commit()
+
+    def repo_has_active_pr_task(self, target: str) -> bool:
+        """Return True if target already holds an active dispatched Benchyard PR session."""
+        norm = target.strip().lower()
+        if not norm:
+            return False
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT target FROM ops_tasks WHERE runner_status IN ('queued','running','idle','blocked') "
+                "AND (session_id != '' OR acahti_item_id IS NOT NULL)"
+            ).fetchall()
+        return any(str(r["target"]).strip().lower() == norm for r in rows)
+
+    def count_dispatched_since(self, since_iso: str) -> int:
+        """Count distinct dispatched sessions updated since since_iso (daily PR budget valve)."""
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT COUNT(*) FROM ops_tasks "
+                "WHERE (session_id != '' OR acahti_item_id IS NOT NULL) AND updated_at >= ?",
+                (since_iso,),
+            ).fetchone()
+        return int(row[0]) if row is not None else 0
+
+    def upsert_governed_task(
+        self,
+        *,
+        dedup_key: str,
+        stage: str,
+        category: str,
+        priority: str,
+        autonomy_level: str,
+        target: str,
+        title: str,
+        detail: str,
+        evidence: dict[str, Any] | None = None,
+        argos_sid: str = "",
+    ) -> int:
+        """Public wrapper for deduplicated, mute-respecting task upserts from OmniEngine."""
+        now = _utc_now()
+        with self._lock:
+            if (stage != "inspect" or priority != "P1") and self._is_muted_locked(dedup_key, now):
+                return 0
+            tid = self._upsert_task_locked(
+                dedup_key=dedup_key,
+                stage=stage,
+                category=category,
+                priority=priority,
+                autonomy_level=autonomy_level,
+                target=target,
+                title=title,
+                detail=detail,
+                evidence=evidence or {},
+                argos_sid=argos_sid,
+                now=now,
+            )
+            self._conn.commit()
+            return tid
 
     def _upsert_task_locked(
         self,
@@ -406,8 +869,11 @@ class LifecycleStore:
                 detail = str(rec.get("detail") or "")
                 prio = str(rec.get("priority") or "P3")
                 level = str(rec.get("level") or "L2_GITOPS_PR")
+                dk = f"opt:{cat}:{target}"
+                if self._is_muted_locked(dk, now):
+                    continue
                 self._upsert_task_locked(
-                    dedup_key=f"opt:{cat}:{target}",
+                    dedup_key=dk,
                     stage="optimize",
                     category=cat,
                     priority=prio,

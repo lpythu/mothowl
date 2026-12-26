@@ -186,42 +186,81 @@ def _check_upstream_pair(root: Path, upstream_name: str, downstream_name: str) -
     )
 
 
+_SKIP_DIRS = {
+    ".git",
+    "node_modules",
+    ".venv",
+    "venv",
+    "vendor",
+    "dist",
+    "build",
+    "target",
+    "__pycache__",
+    "out",
+}
+
+
+def discover_git_repos(root_path: Path, max_depth: int = 2) -> list[Path]:
+    """Discover git repositories up to max_depth (direct children and 1-level nested groups)."""
+    if not root_path.is_dir():
+        return []
+    found: list[Path] = []
+    seen: set[Path] = set()
+
+    def _walk(directory: Path, depth: int) -> None:
+        if depth > max_depth:
+            return
+        try:
+            children = sorted(directory.iterdir())
+        except OSError:
+            return
+        for child in children:
+            if not child.is_dir() or child.name.startswith(".") or child.name in _SKIP_DIRS:
+                continue
+            if (child / ".git").is_dir() or (child / ".git").is_file():
+                resolved = child.resolve()
+                if resolved not in seen:
+                    seen.add(resolved)
+                    found.append(child)
+                continue
+            if depth < max_depth:
+                _walk(child, depth + 1)
+
+    _walk(root_path, 1)
+    return found
+
+
 def scan_workspace_repos(
     root: str | Path,
     upstream_pairs: list[tuple[str, str]] | None = None,
 ) -> FleetRepoReport:
-    """Scan all git repositories directly under root for governance and version drift."""
+    """Scan git repositories under root (top-level + 1-level nested) for governance and drift."""
     root_path = Path(root).expanduser().resolve()
     repos: list[RepoStatus] = []
-    if root_path.is_dir():
-        for child in sorted(root_path.iterdir()):
-            if not child.is_dir() or child.name.startswith("."):
-                continue
-            if not ((child / ".git").is_dir() or (child / ".git").is_file()):
-                continue
-            url = _git(child, "remote", "get-url", "origin")
-            branch = _git(child, "branch", "--show-current") or "DETACHED"
-            head_sha = _git(child, "rev-parse", "--short", "HEAD")
-            porcelain = _git(child, "status", "--porcelain")
-            dirty_count = len([ln for ln in porcelain.splitlines() if ln.strip()])
-            wt_out = _git(child, "worktree", "list", "--porcelain")
-            wt_count = sum(1 for ln in wt_out.splitlines() if ln.startswith("worktree "))
-            ci_platforms = _detect_ci(child)
-            rungent_ver, ejp_ver = _detect_versions(child)
-            repos.append(
-                RepoStatus(
-                    name=child.name,
-                    path=str(child),
-                    remote_host=_remote_host(url),
-                    branch=branch,
-                    dirty_count=dirty_count,
-                    worktrees=wt_count or 1,
-                    ci_platforms=ci_platforms,
-                    rungent_version=rungent_ver,
-                    ejp_version=ejp_ver,
-                    head_sha=head_sha,
-                )
+    for child in discover_git_repos(root_path, max_depth=2):
+        url = _git(child, "remote", "get-url", "origin")
+        branch = _git(child, "branch", "--show-current") or "DETACHED"
+        head_sha = _git(child, "rev-parse", "--short", "HEAD")
+        porcelain = _git(child, "status", "--porcelain")
+        dirty_count = len([ln for ln in porcelain.splitlines() if ln.strip()])
+        wt_out = _git(child, "worktree", "list", "--porcelain")
+        wt_count = sum(1 for ln in wt_out.splitlines() if ln.startswith("worktree "))
+        ci_platforms = _detect_ci(child)
+        rungent_ver, ejp_ver = _detect_versions(child)
+        repos.append(
+            RepoStatus(
+                name=child.name,
+                path=str(child),
+                remote_host=_remote_host(url),
+                branch=branch,
+                dirty_count=dirty_count,
+                worktrees=wt_count or 1,
+                ci_platforms=ci_platforms,
+                rungent_version=rungent_ver,
+                ejp_version=ejp_ver,
+                head_sha=head_sha,
             )
+        )
 
     drifts = [
         _check_upstream_pair(root_path, up_name, down_name)

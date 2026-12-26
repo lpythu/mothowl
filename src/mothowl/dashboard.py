@@ -25,6 +25,7 @@ from mothowl.compute import run_compute_checks
 from mothowl.config import load_config
 from mothowl.dashboard_ui import LOGO_SVG, render_dashboard_html
 from mothowl.noise import evaluate_clusters, load_noise_rules
+from mothowl.omni import OmniEngine, save_omni_settings
 from mothowl.probes import run_probes, targets_from_manifest
 from mothowl.report import build_argos_report, stream_to_acahti, write_evidence_bundle
 from mothowl.repos import scan_workspace_repos
@@ -165,6 +166,11 @@ def build_openapi_spec() -> dict[str, Any]:
         "paths": {
             "/api/heartbeat": {"get": op("Get live daemon heartbeat, countdown, active scan phase, and recent events", "GET", "overview")},
             "/api/overview": {"get": op("Get lifecycle pipeline overview, probes, logs, tasks, schedules, and Argos runs", "GET", "overview")},
+            "/api/omni": {"get": op("Get 7-domain Omni-Watch events, 54-repo policy matrix, release canaries, and quota usage", "GET", "omni")},
+            "/api/omni/settings": {"put": op("Update Omni-Watch governance & PR quota settings (mode 0600)", "PUT", "omni")},
+            "/api/omni/sync": {"post": op("Run an immediate 7-domain Omni-Watch sync + policy scan + canary evaluation", "POST", "omni")},
+            "/api/webhooks/acahti": {"post": op("Receive HMAC-signed Acahti report/alert/chat webhooks", "POST", "webhooks")},
+            "/api/webhooks/github": {"post": op("Receive HMAC-signed GitHub push/release/workflow webhooks", "POST", "webhooks")},
             "/api/inspect/run": {"post": op("Run dual-track HTTP/TLS + SLS SQL inspection cycle", "POST", "inspect")},
             "/api/optimize/run": {"post": op("Run fleet TLS, log-volume, and multi-repo drift optimization scan", "POST", "optimize")},
             "/api/logs/drilldown": {"post": op("Fetch redacted +-2m SLS log context for an app and timestamp", "POST", "logs")},
@@ -172,6 +178,7 @@ def build_openapi_spec() -> dict[str, Any]:
             "/api/tasks/{id}/dispatch": {"post": op("Dispatch an ops/optimize task to benchyard-cn MCP or Acahti runner", "POST", "ops")},
             "/api/tasks/{id}/wake": {"post": op("Send a steering/follow-up prompt to a task's Benchyard session", "POST", "ops")},
             "/api/tasks/{id}/status": {"post": op("Update task status (open, done, archived) and archive remote session when closed", "POST", "ops")},
+            "/api/tasks/{id}/mute": {"post": op("Archive a task and apply a dismissal cooldown lock (default 14 days)", "POST", "ops")},
             "/api/runner": {
                 "get": op("Read Benchyard runner settings (tokens are write-only and masked)", "GET", "runner"),
                 "put": op("Update Benchyard runner settings (persisted mode 0600)", "PUT", "runner"),
@@ -487,6 +494,7 @@ class DashboardApp:
         require_auth: bool = False,
         auth_token: str = "",
         patrol_interval_s: int = 600,
+        enable_background_workers: bool = False,
         orchestrator: MothowlOrchestrator | None = None,
     ) -> None:
         self.manifest_path = Path(manifest_path).expanduser()
@@ -498,6 +506,14 @@ class DashboardApp:
         self.orchestrator = orchestrator or MothowlOrchestrator(
             self.store, self.manifest, self.runner_config_path
         )
+        self.omni = OmniEngine(
+            self.store,
+            self.orchestrator,
+            self.manifest,
+            workspace_root=self.workspace_root,
+            runner_config_path=self.runner_config_path,
+        )
+        self.enable_background_workers = enable_background_workers
         self.require_auth = require_auth
         self.auth_token = auth_token
         self._busy_lock = threading.Lock()
@@ -530,6 +546,7 @@ class DashboardApp:
         latest_meta = self.store.latest_inspection_meta()
         if latest_meta and latest_meta.get("created_at"):
             self.last_patrol_at = str(latest_meta["created_at"])
+        omni_sum = self.omni.summary()
         return {
             "alive": True,
             "version": __version__,
@@ -543,6 +560,9 @@ class DashboardApp:
             "last_patrol_at": self.last_patrol_at,
             "next_patrol_at": self.next_patrol_at,
             "patrol_cycles": self.patrol_cycles,
+            "sse_connected": bool(omni_sum["sse"]["connected"]),
+            "sse_events": int(omni_sum["sse"]["events_received"]),
+            "sse_cursor": str(omni_sum["sse"]["cursor"]),
             "latest_run": latest_meta,
             "events": self.store.list_events(limit=16),
         }
@@ -550,6 +570,7 @@ class DashboardApp:
     def reload_manifest(self) -> None:
         self.manifest = load_config(self.manifest_path)
         self.orchestrator.manifest = self.manifest
+        self.omni.manifest = self.manifest
 
     def overview(self) -> dict[str, Any]:
         runner = self.orchestrator.runner_status()
@@ -560,6 +581,7 @@ class DashboardApp:
             "version": __version__,
             "busy_op": self.busy_op,
             "heartbeat": self.heartbeat(),
+            "omni_summary": self.omni.summary(),
             "patrol_timeline": _build_patrol_timeline(history, argos_runs, limit=24),
             "pipeline": self.store.pipeline_metrics(),
             "latest_inspection": self.store.latest_inspection(),
@@ -702,6 +724,12 @@ def _make_handler(app: DashboardApp) -> type[http.server.BaseHTTPRequestHandler]
                 if path == "/api/overview":
                     self._send_json(200, app.overview())
                     return
+                if path == "/api/omni":
+                    qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+                    dom = (qs.get("domain") or [""])[0]
+                    rep = (qs.get("repo") or [""])[0]
+                    self._send_json(200, app.omni.snapshot(domain=dom, repo=rep))
+                    return
                 if path == "/api/runner":
                     self._send_json(200, app.orchestrator.runner_status())
                     return
@@ -736,12 +764,35 @@ def _make_handler(app: DashboardApp) -> type[http.server.BaseHTTPRequestHandler]
                 self._send_json(401, {"error": "invalid token"})
                 return
 
+            if path in ("/api/webhooks/acahti", "/api/webhooks/github"):
+                try:
+                    length = int(self.headers.get("Content-Length") or 0)
+                    if length > 2 * 1024 * 1024:
+                        self._send_json(400, {"error": "webhook body too large"})
+                        return
+                    raw_body = self.rfile.read(length) if length > 0 else b""
+                    if path == "/api/webhooks/acahti":
+                        sig = self.headers.get("X-Acahti-Signature", "")
+                        ev = self.headers.get("X-Acahti-Event", "")
+                        ok, res = app.omni.ingest_acahti_webhook(raw_body, sig, ev)
+                    else:
+                        sig = self.headers.get("X-Hub-Signature-256", "")
+                        ev = self.headers.get("X-GitHub-Event", "")
+                        ok, res = app.omni.ingest_github_webhook(raw_body, sig, ev)
+                    self._send_json(200 if ok else 401, res)
+                except Exception as exc:
+                    self._send_json(400, {"error": sanitize_runner_text(str(exc), 200)})
+                return
+
             if not self._authorized():
                 self._send_json(401, {"error": "unauthorized"})
                 return
 
             try:
                 body = self._read_json()
+                if path == "/api/omni/sync":
+                    self._send_json(200, app.omni.run_cycle())
+                    return
                 if path == "/api/inspect/run":
                     res = app.run_inspect_now(push_dash=bool(body.get("dash", True)))
                     self._send_json(200, res)
@@ -817,6 +868,13 @@ def _make_handler(app: DashboardApp) -> type[http.server.BaseHTTPRequestHandler]
                             )
                             self._send_json(200, {"task": task})
                             return
+                        if action == "mute":
+                            days = int(body.get("days") or app.omni.settings().dismiss_cooldown_days)
+                            task = app.store.mute_task(task_id, days=days)
+                            if task is None:
+                                raise KeyError(f"Task {task_id} not found")
+                            self._send_json(200, {"task": task, "muted_days": days})
+                            return
                 self._send_json(404, {"error": "not found"})
             except PermissionError as exc:
                 self._send_json(403, {"error": str(exc)})
@@ -837,6 +895,15 @@ def _make_handler(app: DashboardApp) -> type[http.server.BaseHTTPRequestHandler]
                 if path == "/api/runner":
                     save_runner_overrides(app.runner_config_path, body)
                     self._send_json(200, app.orchestrator.runner_status())
+                    return
+                if path == "/api/omni/settings":
+                    save_omni_settings(app.runner_config_path, body)
+                    if app.enable_background_workers:
+                        if app.omni.settings().sse_enabled:
+                            app.omni.start_sse()
+                        else:
+                            app.omni.stop_sse()
+                    self._send_json(200, app.omni.settings().to_dict())
                     return
                 self._send_json(404, {"error": "not found"})
             except ValueError as exc:
@@ -884,9 +951,11 @@ def serve_dashboard(
         require_auth=require_auth,
         auth_token=token,
         patrol_interval_s=patrol_interval_s,
+        enable_background_workers=True,
     )
     server = create_server(app, host=host, port=port)
     stop_event = threading.Event()
+    app.omni.start_sse()
 
     if sync_on_start:
         def _warmup() -> None:
@@ -896,6 +965,10 @@ def serve_dashboard(
                 pass
             try:
                 app.run_optimize_now()
+            except Exception:
+                pass
+            try:
+                app.omni.run_cycle()
             except Exception:
                 pass
 
@@ -924,12 +997,21 @@ def serve_dashboard(
                         f"Auto-patrol failed: {sanitize_runner_text(str(exc), 180)}",
                         status="fail",
                     )
+                try:
+                    app.omni.run_cycle()
+                except Exception as exc:
+                    app.store.record_event(
+                        "omni.error",
+                        "system",
+                        f"Omni sync failed: {sanitize_runner_text(str(exc), 180)}",
+                        status="fail",
+                    )
 
         threading.Thread(target=_auto_patrol, daemon=True).start()
 
     print(
         f"Mothowl (/motou/) dashboard v{__version__} listening on http://{host}:{port}/ "
-        f"(interval={app.patrol_interval_s}s)",
+        f"(interval={app.patrol_interval_s}s, sse={'on' if app.omni.settings().sse_enabled else 'off'})",
         flush=True,
     )
     try:
@@ -938,6 +1020,7 @@ def serve_dashboard(
         pass
     finally:
         stop_event.set()
+        app.omni.stop_sse()
         server.server_close()
         app.store.close()
     return 0

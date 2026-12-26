@@ -15,7 +15,7 @@ Mothowl（读音 `/motou/`，中文：**捕蛾枭**）将零 Token 确定性感�
 
 ## 复用 benchyard-cn 与 rungent 的边界
 
-Mothowl 直接复用 `benchyard-cn` 作为持久化执行、定时调度与修复底座，因为真实运维必须依赖隔离 Linux 工作区、`git worktree` PR 闭环、私有网络可达性与手机端 `ask_person` 审批。目标产品的 `rungent` MCP/CLI 接口由被派发的会话按只读方式调用；`mothowl dashboard` 本身提供 `GET /openapi.json` 以保持协议开放，但不内嵌额外的 `rungent-server` 进程。
+Mothowl 直接复用 `benchyard-cn` 作为持久化执行、定时调度与修复底座，因为真实运维必须依赖隔离 Linux 工作区、`git worktree` PR 闭环、私有网络可达性与手机端 `ask_person` 审批。目标产品的 `rungent` MCP/CLI 接口由被派发的会话按只读方式调用；`mothowl dashboard` 本身提供 `GET /openapi.json` 以保持协议开放，但不内嵌额外的 `rungent-server` 进程。Omni-Watch 同时订阅 Acahti 原生 `GET /api/events` SSE 流（`Last-Event-ID` 断点续传）与签名 Webhook，覆盖 7 大事件域（代码发版、流水线、事项跟踪、Argos、知识审批、度量成本、对话指令），配合发版后 5m 金丝雀回测与四道防风暴配额门禁（每仓 `≤1` 在途 PR、日预算、14 天静默锁及分层模型池调度）。
 
 ## 通用底座与私有配置边界
 

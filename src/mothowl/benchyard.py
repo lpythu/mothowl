@@ -59,7 +59,52 @@ def format_session_title(task: dict[str, Any]) -> str:
     return raw[:72] + "…" if len(raw) > 73 else raw
 
 
-def build_task_prompt(task: dict[str, Any], project_root: str = "") -> str:
+_QUOTA_ERR_RE = re.compile(
+    r"(?:Upgrade your plan to continue|Add a payment method to continue|usage limit|rate limit exceeded|quota exceeded)",
+    re.IGNORECASE,
+)
+
+
+def select_model_tier(task: dict[str, Any], settings: "RunnerSettings | None" = None) -> dict[str, str]:
+    """Select cost-optimal model pool and review gate based on task category and priority."""
+    if settings and (settings.agent or settings.model):
+        return {
+            "tier": "pinned",
+            "recommended_agent": settings.agent or "auto",
+            "recommended_model": settings.model,
+            "review_gate": "ci_green",
+        }
+    cat = str(task.get("category") or "").lower()
+    prio = str(task.get("priority") or "P2").upper()
+    hygiene_cats = {
+        "policy-bundle",
+        "dockerfile-base",
+        "frontend-i18n",
+        "log-volume",
+        "tls",
+        "dependency-skew",
+        "branch-hygiene",
+    }
+    if cat in hygiene_cats and prio != "P1":
+        return {
+            "tier": "cursor_free_pool",
+            "recommended_agent": "cursor",
+            "recommended_model": "composer-2.5",
+            "review_gate": "ci_green",
+        }
+    return {
+        "tier": "reasoning_with_codex_review",
+        "recommended_agent": "codex",
+        "recommended_model": "",
+        "review_gate": "cross_vendor_codex_review",
+    }
+
+
+def build_task_prompt(
+    task: dict[str, Any],
+    project_root: str = "",
+    settings: "RunnerSettings | None" = None,
+) -> str:
     """Build a self-contained L0-L3 guarded brief for a benchyard-cn coding session."""
     ref = str(task.get("ref") or f"MO-{task.get('id', 0)}")
     level = str(task.get("autonomy_level") or "L2_GITOPS_PR")
@@ -67,15 +112,22 @@ def build_task_prompt(task: dict[str, Any], project_root: str = "") -> str:
     category = str(task.get("category") or "")
     target = str(task.get("target") or "")
     detail = str(task.get("detail") or "")
+    tier = select_model_tier(task, settings)
     evidence = json.dumps(task.get("evidence") or {}, indent=2, ensure_ascii=False)
     if len(evidence) > 2500:
         evidence = evidence[:2500] + "\n... (truncated)"
     root_hint = project_root or "~/workspace"
+    review_line = (
+        "6. Request an independent cross-vendor Codex review before opening/readying the PR."
+        if tier["review_gate"] == "cross_vendor_codex_review"
+        else "6. Bundle all findings for this repo into a single aggregated PR (max 1 open optimization PR per repo)."
+    )
     return (
         f"Handle Mothowl (/motou/) task {ref} in this Benchyard workspace.\n\n"
         f"- Task: {ref} ({stage} / {category})\n"
         f"- Priority: {task.get('priority', 'P2')}\n"
         f"- Autonomy level: {level}\n"
+        f"- Recommended model tier: {tier['tier']} ({tier['recommended_agent']})\n"
         f"- Target: {target}\n"
         f"- Title: {task.get('title', '')}\n"
         f"- Detail: {detail}\n\n"
@@ -87,7 +139,8 @@ def build_task_prompt(task: dict[str, Any], project_root: str = "") -> str:
         f"3. Before any production mutation, release tag, quota/weight change, or destructive cleanup "
         f"(L3_HUMAN_APPROVAL), call `ask_person` for explicit mobile approval.\n"
         f"4. Never run raw SQL writes against production DBs, manual SSH deploys, or commit secrets.\n"
-        f"5. Stop any temporary servers or background processes before finishing, and return a concise summary."
+        f"5. Stop any temporary servers or background processes before finishing, and return a concise summary.\n"
+        f"{review_line}"
     )
 
 
@@ -340,7 +393,8 @@ class BenchyardMCPClient:
 
     def start_session(self, task: dict[str, Any], settings: RunnerSettings) -> dict[str, str]:
         title = format_session_title(task)
-        prompt = build_task_prompt(task, settings.project_root)
+        prompt = build_task_prompt(task, settings.project_root, settings=settings)
+        tier = select_model_tier(task, settings)
         args: dict[str, Any] = {
             "workspace": settings.workspace,
             "title": title,
@@ -350,8 +404,12 @@ class BenchyardMCPClient:
         }
         if settings.agent:
             args["agent"] = settings.agent
+        elif tier["recommended_agent"] in ("cursor", "codex"):
+            args["agent"] = tier["recommended_agent"]
         if settings.model:
             args["model"] = settings.model
+        elif tier["recommended_model"]:
+            args["model"] = tier["recommended_model"]
         if settings.effort:
             args["effort"] = settings.effort
         started = self.call_tool("sessions_start", args)
@@ -456,12 +514,12 @@ class AcahtiRunnerBridge:
         self.token = token.strip()
         self.timeout_s = timeout_s
 
-    def _request(
+    def _request_raw(
         self,
         method: str,
         path: str,
         payload: dict[str, Any] | None = None,
-    ) -> dict[str, Any]:
+    ) -> tuple[str, str]:
         data = json.dumps(payload, ensure_ascii=False).encode("utf-8") if payload is not None else None
         req = urllib.request.Request(
             f"{self.base_url}{path}",
@@ -470,15 +528,25 @@ class AcahtiRunnerBridge:
             headers={
                 "Authorization": f"Bearer {self.token}",
                 "Content-Type": "application/json",
-                "User-Agent": "mothowl-runner/0.3",
+                "User-Agent": "mothowl-runner/0.5",
             },
         )
         try:
             with urllib.request.urlopen(req, timeout=self.timeout_s) as resp:
+                ctype = str(resp.headers.get("Content-Type") or "")
                 raw = resp.read(2 << 20).decode("utf-8", errors="replace")
+                return (ctype, raw)
         except urllib.error.HTTPError as exc:
             err_body = exc.read(1024).decode("utf-8", errors="replace")
             raise RuntimeError(f"Acahti HTTP {exc.code}: {sanitize_runner_text(err_body, 220)}") from exc
+
+    def _request(
+        self,
+        method: str,
+        path: str,
+        payload: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        _ctype, raw = self._request_raw(method, path, payload)
         parsed = json.loads(raw) if raw.strip() else {}
         return parsed if isinstance(parsed, dict) else {"items": parsed}
 
@@ -486,9 +554,53 @@ class AcahtiRunnerBridge:
         return self._request("GET", "/api/work/runner/status")
 
     def list_argos_runs(self, pack: str = "mothowl", limit: int = 12) -> list[dict[str, Any]]:
-        q = urllib.parse.urlencode({"pack": pack, "page_size": limit})
+        params: dict[str, Any] = {"page_size": limit}
+        if pack:
+            params["pack"] = pack
+        q = urllib.parse.urlencode(params)
         res = self._request("GET", f"/api/argos/runs?{q}")
         items = res.get("items") or []
+        return items if isinstance(items, list) else []
+
+    def list_all_argos_runs(self, limit: int = 20) -> list[dict[str, Any]]:
+        return self.list_argos_runs(pack="", limit=limit)
+
+    def list_pipelines(self, limit: int = 20) -> list[dict[str, Any]]:
+        q = urllib.parse.urlencode({"page_size": limit})
+        res = self._request("GET", f"/api/pipelines?{q}")
+        items = res.get("items") or []
+        return items if isinstance(items, list) else []
+
+    def get_pipeline_log(self, owner: str, name: str, number: int, tail_lines: int = 80) -> str:
+        q = urllib.parse.urlencode({"tail_lines": tail_lines})
+        _ctype, raw = self._request_raw("GET", f"/api/repos/{owner}/{name}/pipelines/{number}/log?{q}")
+        try:
+            parsed = json.loads(raw)
+        except json.JSONDecodeError:
+            return raw
+        if isinstance(parsed, dict):
+            return str(parsed.get("log") or parsed.get("text") or json.dumps(parsed, ensure_ascii=False))
+        return raw
+
+    def rerun_pipeline(self, owner: str, name: str, number: int) -> dict[str, Any]:
+        return self._request("POST", f"/api/repos/{owner}/{name}/pipelines/{number}/rerun", {})
+
+    def list_work_items(self, view: str = "", limit: int = 25) -> list[dict[str, Any]]:
+        params: dict[str, Any] = {"page_size": limit}
+        if view:
+            params["view"] = view
+        q = urllib.parse.urlencode(params)
+        res = self._request("GET", f"/api/work/items?{q}")
+        items = res.get("items") or []
+        return items if isinstance(items, list) else []
+
+    def comment_item(self, item_id: int, body: str) -> dict[str, Any]:
+        return self._request("POST", f"/api/work/items/{item_id}/events", {"body": body})
+
+    def list_team_metrics(self, window: str = "7d") -> list[dict[str, Any]]:
+        q = urllib.parse.urlencode({"scope": "team", "window": window})
+        res = self._request("GET", f"/api/work/metrics?{q}")
+        items = res.get("metrics") or []
         return items if isinstance(items, list) else []
 
     def dispatch_task_item(self, task: dict[str, Any], project: str, delegate_login: str) -> dict[str, Any]:
@@ -719,10 +831,24 @@ class MothowlOrchestrator:
                     next_status = "idle"
                 elif state == "archived":
                     next_status = "archived"
+                last_err = str(synced.get("state") or "")
+                msgs = synced["messages"]
+                combined = "\n".join(str(m.get("text") or "") for m in msgs[-3:])
+                quota_note = ""
+                if _QUOTA_ERR_RE.search(combined) or _QUOTA_ERR_RE.search(task["last_error"]):
+                    quota_note = "Quota limit detected — fallback: switch to Cursor composer-2.5 free pool or direct codex session."
+                    self.store.record_event(
+                        "runner.quota_limit",
+                        "ops",
+                        f"{task['ref']} hit usage limit — fallback recommended",
+                        status="warning",
+                        meta={"task_id": task_id},
+                    )
                 updated = self.store.update_task(
                     task_id,
                     runner_status=next_status,
-                    messages=synced["messages"],
+                    last_error=quota_note or task["last_error"],
+                    messages=msgs,
                     changes=synced["changes"],
                 )
                 return updated or task
@@ -731,14 +857,28 @@ class MothowlOrchestrator:
             if bridge:
                 synced = bridge.sync_item_run(int(task["acahti_item_id"]))
                 run = synced.get("run") or {}
+                raw_err = str(run.get("last_error") or "")
+                msgs = synced["messages"]
+                combined = raw_err + "\n" + "\n".join(str(m.get("text") or "") for m in msgs[-3:])
+                if _QUOTA_ERR_RE.search(combined):
+                    raw_err = (raw_err + " | " if raw_err else "") + (
+                        "Quota limit detected — fallback: Cursor composer-2.5 free pool or direct codex session."
+                    )
+                    self.store.record_event(
+                        "runner.quota_limit",
+                        "ops",
+                        f"{task['ref']} hit usage limit — fallback recommended",
+                        status="warning",
+                        meta={"task_id": task_id},
+                    )
                 updated = self.store.update_task(
                     task_id,
                     runner_status=str(run.get("status") or task["runner_status"]),
                     session_id=str(run.get("session_id") or task["session_id"]),
                     session_title=str(run.get("session_title") or task["session_title"]),
                     workspace_id=str(run.get("workspace_id") or task["workspace_id"]),
-                    last_error=str(run.get("last_error") or ""),
-                    messages=synced["messages"],
+                    last_error=raw_err,
+                    messages=msgs,
                 )
                 return updated or task
         return task

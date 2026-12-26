@@ -15,7 +15,7 @@ Mothowl (pronounced `/motou/`, Chinese: **捕蛾枭**) pairs zero-token determin
 
 ## Reusing benchyard-cn vs rungent
 
-Mothowl reuses `benchyard-cn` as its persistent execution, scheduling, and remediation plane because real ops workflows require isolated Linux workspaces, `git worktree` PR loops, SSH/private-network reach, and mobile `ask_person` approvals. Product-side `rungent` MCP/CLI endpoints remain consumed inside dispatched sessions for read-only health and margin checks, while `mothowl dashboard` exposes `GET /openapi.json` without embedding a separate `rungent-server` sidecar.
+Mothowl reuses `benchyard-cn` as its persistent execution, scheduling, and remediation plane because real ops workflows require isolated Linux workspaces, `git worktree` PR loops, SSH/private-network reach, and mobile `ask_person` approvals. Product-side `rungent` MCP/CLI endpoints remain consumed inside dispatched sessions for read-only health and margin checks, while `mothowl dashboard` exposes `GET /openapi.json` without embedding a separate `rungent-server` sidecar. Mothowl Omni-Watch also subscribes to Acahti's native `GET /api/events` SSE feed (resuming with `Last-Event-ID`) and signed webhooks across 7 event domains (`code`, `pipeline`, `work`, `argos`, `approval_docs`, `metrics_cost`, `chat`), pairing 5-minute post-release canaries with a 4-valve PR quota governor (`<= 1` open PR per repo, daily dispatch cap, 14-day dismissal cooldown, and tiered Cursor free pool / Codex review routing).
 
 ## Public and private boundaries
 

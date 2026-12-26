@@ -21,4 +21,4 @@ Unknown action names fail closed to `L3_HUMAN_APPROVAL`.
 
 ## Signed webhooks and cooldowns
 
-`verify_hmac_webhook` performs constant-time HMAC-SHA256 verification for `sha256=<hex>` headers (compatible with `X-Acahti-Signature`). `TriggerDeduplicator` tracks `dedup_key` timestamps so alert storms never launch duplicate agent sessions inside the cooldown window.
+`verify_hmac_webhook` performs constant-time HMAC-SHA256 verification for `sha256=<hex>` headers (compatible with `X-Acahti-Signature` and `X-Hub-Signature-256`). `TriggerDeduplicator` tracks `dedup_key` timestamps so alert storms never launch duplicate agent sessions inside the cooldown window. In `mothowl dashboard`, the 4-valve Omni-Watch governor additionally enforces `<= 1` open auto-PR per repository, a daily dispatch budget, a 14-day dismissal lock (`POST /api/tasks/{id}/mute`), and priority preemption (`P1` over `P2`/`P3`).
