@@ -313,11 +313,12 @@ tbody tr:last-child td {{ border-bottom:0; }}
 .inline-bar i {{ display:block; height:100%; border-radius:999px; }}
 
 /* Visual +-2m Log Timeline */
-.log-tl {{ display:grid; gap:6px; max-height:360px; overflow-y:auto; }}
+.log-tl {{ display:grid; gap:6px; max-height:460px; overflow-y:auto; }}
 .log-item {{
-  display:grid; grid-template-columns:56px minmax(0,1fr); gap:8px; align-items:start;
-  padding:7px 9px; border-radius:8px; border:1px solid var(--border); background:var(--card); font-size:12px;
+  display:grid; gap:5px;
+  padding:8px 10px; border-radius:8px; border:1px solid var(--border); background:var(--card); font-size:12px;
 }}
+.log-item-head {{ display:flex; flex-wrap:wrap; align-items:center; gap:6px; font:500 11px var(--mono); color:var(--fg-dim); }}
 .log-item.lvl-error {{ border-left:3px solid var(--bad); }}
 .log-item.lvl-warn {{ border-left:3px solid var(--amber); }}
 .log-item.lvl-info {{ border-left:3px solid var(--primary); }}
@@ -358,7 +359,7 @@ tbody tr:last-child td {{ border-bottom:0; }}
 .step.done strong {{ color:var(--good); }}
 .step.active {{ border-color:var(--primary); background:var(--primary-soft); }}
 .step.active strong {{ color:var(--primary); }}
-.ev-grid {{ display:grid; grid-template-columns:repeat(3, minmax(0,1fr)); gap:8px; }}
+.ev-grid {{ display:grid; grid-template-columns:repeat(auto-fit, minmax(120px, 1fr)); gap:8px; }}
 .ev-tile {{ border:1px solid var(--border); border-radius:10px; background:var(--card); padding:10px 12px; min-width:0; }}
 .ev-tile small {{ display:block; font:600 10.5px var(--mono); color:var(--fg-dim); text-transform:uppercase; }}
 .ev-tile strong {{ display:block; margin-top:3px; font:700 14px var(--mono); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }}
@@ -500,6 +501,7 @@ const state = {{
   selectedTask: null,
   selectedSlot: -1,
   drilldown: null,
+  drillingApp: "",
   busy: false,
   toast: "",
   needLogin: false,
@@ -570,9 +572,17 @@ function svgRing(ratio, color, centerText) {{
   </svg>`;
 }}
 
+function fmtEpochSec(raw) {{
+  const n = Number(raw);
+  if (!Number.isFinite(n) || n <= 0) return "";
+  const dt = new Date(n * 1000);
+  if (!Number.isFinite(dt.getTime())) return "";
+  return dt.toLocaleTimeString([], {{ hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false }});
+}}
+
 function highlightTokens(text) {{
   return esc(text)
-    .replace(/(\\[REDACTED\\]|&lt;UUID&gt;|&lt;IP&gt;|&lt;NUM&gt;|&lt;TOKEN&gt;)/g, '<span class="tok-mask">$1</span>');
+    .replace(/(\\[REDACTED\\]|&lt;(?:UUID|IP|NUM|TOKEN|TS)&gt;)/gi, '<span class="tok-mask">$1</span>');
 }}
 
 async function api(path, opts = {{}}) {{
@@ -724,12 +734,16 @@ async function markStatus(id, status) {{
 }}
 
 async function runDrilldown(appName) {{
+  state.drillingApp = appName;
+  render();
   try {{
     const res = await api("/api/logs/drilldown", {{ method: "POST", body: JSON.stringify({{ app: appName }}) }});
     state.drilldown = res;
-    render();
   }} catch (err) {{
     showToast(err.message);
+  }} finally {{
+    state.drillingApp = "";
+    render();
   }}
 }}
 
@@ -1021,7 +1035,7 @@ function renderProbes(d) {{
         <td><span class="pill ${{statusTone(c.status)}}">${{esc(c.status)}}</span></td>
         <td><span class="inline-bar"><i style="width:${{lPct}}%;background:${{lCol}}"></i></span><code>${{sec.toFixed(2)}}s</code></td>
         <td>${{days != null ? `<span class="inline-bar"><i style="width:${{tPct}}%;background:${{tCol}}"></i></span><code>${{days}}d</code>` : `<span style="color:var(--fg-dim)">—</span>`}}</td>
-        <td style="font-size:12px;color:var(--fg-dim)">${{esc(c.error || ("HTTP " + (c.metrics?.status_code ?? "")))}}</td>
+        <td style="font-size:12px;color:var(--fg-dim)">${{esc(c.error || (c.metrics?.status_code != null ? "HTTP " + c.metrics.status_code : (c.summary || "—")))}}</td>
       </tr>`;
     }}).join("")}}</tbody></table></div>
   </section>`;
@@ -1042,12 +1056,16 @@ function renderLogs(d) {{
     <section class="card"><div class="card-head"><h2>15m App Log Volumes (SQL push-down)</h2></div><div class="card-body">
       ${{vols.length ? `<div class="spark-list">${{vols.slice(0, 14).map((v) => `<div class="spark-row"><span class="spark-name" title="${{esc(v.app)}}">${{esc(v.app)}}</span><div class="bar-track"><div class="bar-fill${{v.count >= 50000 ? " warn" : ""}}" style="width:${{Math.max(2, Math.round((v.count / maxV) * 100))}}%"></div></div><button class="btn btn-sm" data-drill="${{esc(v.app)}}">${{v.count.toLocaleString()}}</button></div>`).join("")}}</div>` : `<p class="notice">No SLS volume rows yet.</p>`}}
     </div></section>
-    <section class="card"><div class="card-head"><h2>${{tr("drilldown")}}</h2>${{state.drilldown ? `<span class="pill pill-info">${{esc(state.drilldown.app)}} · ${{lines.length}} lines</span>` : ""}}</div><div class="card-body">
-      ${{state.drilldown ? (lines.length ? `<div class="log-tl">${{lines.map((ln, idx) => {{
-        const low = String(ln).toLowerCase();
-        const lvl = /fatal|panic|error|exception/.test(low) ? "error" : /warn/.test(low) ? "warn" : "info";
-        return `<div class="log-item lvl-${{lvl}}"><span class="pill ${{lvl==="error"?"pill-bad":lvl==="warn"?"pill-amber":"pill-info"}}">${{lvl.toUpperCase()}}</span><div class="log-msg">${{highlightTokens(ln)}}</div></div>`;
-      }}).join("")}}</div>` : `<p class="notice">No matching lines inside ±2m window.</p>`) : `<p class="notice">点击左侧任意应用条数按钮，展开结构化 ±2m 脱敏日志时间线。</p>`}}
+    <section class="card"><div class="card-head"><h2>${{tr("drilldown")}}</h2>${{state.drillingApp ? `<span class="pill pill-info"><i class="live-dot scanning"></i>${{esc(state.drillingApp)}}</span>` : (state.drilldown ? `<span class="pill pill-info">${{esc(state.drilldown.app)}} · ${{lines.length}} lines</span>` : "")}}</div><div class="card-body">
+      ${{state.drillingApp ? `<p class="notice" style="display:flex;align-items:center;gap:8px"><i class="live-dot scanning"></i>正在拉取 ${{esc(state.drillingApp)}} ±2m 脱敏日志…</p>` : (state.drilldown ? (lines.length ? `<div class="log-tl">${{lines.map((ln) => {{
+        const isObj = ln && typeof ln === "object";
+        const txt = isObj ? String(ln.line ?? ln.message ?? "") : String(ln ?? "");
+        const pod = isObj ? String(ln.pod ?? "") : "";
+        const ts = isObj && ln.timestamp ? fmtEpochSec(ln.timestamp) : "";
+        const low = txt.toLowerCase();
+        const lvl = /fatal|panic|error|exception|traceback/.test(low) ? "error" : /warn/.test(low) ? "warn" : "info";
+        return `<div class="log-item lvl-${{lvl}}"><div class="log-item-head"><span class="pill ${{lvl==="error"?"pill-bad":lvl==="warn"?"pill-amber":"pill-info"}}">${{lvl.toUpperCase()}}</span>${{ts ? `<code>${{esc(ts)}}</code>` : ""}}${{pod ? `<span class="pill pill-muted">${{esc(pod)}}</span>` : ""}}</div><div class="log-msg">${{highlightTokens(txt)}}</div></div>`;
+      }}).join("")}}</div>` : `<p class="notice">No matching lines inside ±2m window.</p>`) : `<p class="notice">点击左侧任意应用条数按钮，展开结构化 ±2m 脱敏日志时间线。</p>`)}}
     </div></section>
   </div>
   <section class="card"><div class="card-head"><h2>SHA-256 Fingerprints</h2><div style="display:flex;gap:6px"><span class="pill pill-bad">${{unexpected.length}} unexpected</span><span class="pill pill-amber">${{expired.length}} expired</span><span class="pill pill-muted">${{suppressed.length}} suppressed</span></div></div>
@@ -1246,14 +1264,14 @@ function render() {{
   <header class="top">
     <div class="top-left">
       <span class="brand"><img src="/logo.svg" alt="Mothowl" />Mothowl</span>
-      <span class="pill pill-amber">/motou/</span>
+      <span class="pill pill-amber hide-sm">/motou/</span>
       <span class="pill ${{scanning ? "pill-info" : "pill-good"}}"><i class="live-dot${{scanning ? " scanning" : ""}}"></i>${{scanning ? "SCAN" : "LIVE"}}</span>
       <span class="pill pill-muted hide-sm">v${{VERSION}}</span>
       <span class="pill ${{rState!=="unconfigured"?"pill-good":"pill-amber"}} hide-sm">${{esc(rState)}}</span>
     </div>
     <div class="top-right">
       <button class="btn btn-primary btn-sm" id="btn-inspect" ${{state.busy?"disabled":""}}>${{state.busy ? tr("running") : tr("runInspect")}}</button>
-      <button class="btn btn-sm" id="btn-optimize" ${{state.busy?"disabled":""}}>${{tr("runOptimize")}}</button>
+      <button class="btn btn-sm hide-sm" id="btn-optimize" ${{state.busy?"disabled":""}}>${{tr("runOptimize")}}</button>
       <button class="btn btn-sm" id="btn-lang">${{state.lang==="zh"?"EN":"中文"}}</button>
       <button class="btn btn-sm" id="btn-theme">${{state.theme==="dark"?"☀":"☾"}}</button>
     </div>
