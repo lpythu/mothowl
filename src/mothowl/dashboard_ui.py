@@ -1,7 +1,9 @@
-"""Self-contained bilingual Web Console UI for Mothowl (/motou/).
+"""Self-contained bilingual visual Web Console UI for Mothowl (/motou/).
 
-Follows compact single-row header, left scope sidebar, 4-stage lifecycle rail,
-and clickable rows opening a wide right-side Benchyard execution drawer (?task=<id>).
+Features a live radar heartbeat banner with ticking countdown and activity chips,
+an interactive animated 4-stage topology with SVG radial rings, a 24-slot patrol
+heartbeat strip, visual TLS/latency spark-bars, structured redacted log timelines,
+and a graphical Benchyard execution drawer with zero raw JSON <pre> blocks.
 """
 
 LOGO_SVG = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none" role="img" aria-label="Mothowl logo: geometric owl catching a golden moth">
@@ -32,14 +34,14 @@ LOGO_SVG = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="
 
 
 def render_dashboard_html(version: str, *, require_auth: bool = False) -> str:
-    """Return the complete zero-build SPA HTML for the Mothowl Lifecycle Dashboard."""
+    """Return the complete zero-build visual SPA HTML for the Mothowl Lifecycle Dashboard."""
     auth_flag = "true" if require_auth else "false"
     return f"""<!doctype html>
 <html lang="zh-CN" data-theme="dark">
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>Mothowl (/motou/) · 全流程巡检运维控制台</title>
+<title>Mothowl (/motou/) · 实时巡检与运维可视化控制台</title>
 <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
 <style>
 :root {{
@@ -53,6 +55,7 @@ def render_dashboard_html(version: str, *, require_auth: bool = False) -> str:
   --primary: #38bdf8;
   --primary-soft: rgba(56,189,248,.13);
   --primary-fg: #06121f;
+  --indigo: #818cf8;
   --amber: #fbbf24;
   --amber-soft: rgba(245,158,11,.15);
   --good: #34d399;
@@ -63,7 +66,7 @@ def render_dashboard_html(version: str, *, require_auth: bool = False) -> str:
   --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
 }}
 html[data-theme="light"] {{
-  --bg: #f1f5f9;
+  --bg: #eef2f6;
   --surface: #ffffff;
   --card: #f8fafc;
   --muted: #e2e8f0;
@@ -73,6 +76,7 @@ html[data-theme="light"] {{
   --primary: #0284c7;
   --primary-soft: rgba(2,132,199,.10);
   --primary-fg: #ffffff;
+  --indigo: #4f46e5;
   --amber: #b45309;
   --amber-soft: rgba(245,158,11,.14);
   --good: #059669;
@@ -86,6 +90,25 @@ button, input, select, textarea {{ font:inherit; color:inherit; }}
 a {{ color:var(--primary); text-decoration:none; }}
 a:hover {{ text-decoration:underline; }}
 code {{ font-family:var(--mono); font-size:12px; }}
+
+@keyframes mo-pulse {{
+  0% {{ transform:scale(.95); box-shadow:0 0 0 0 rgba(52,211,153,.65); }}
+  70% {{ transform:scale(1); box-shadow:0 0 0 9px rgba(52,211,153,0); }}
+  100% {{ transform:scale(.95); box-shadow:0 0 0 0 rgba(52,211,153,0); }}
+}}
+@keyframes mo-pulse-scan {{
+  0% {{ transform:scale(.95); box-shadow:0 0 0 0 rgba(56,189,248,.75); }}
+  70% {{ transform:scale(1); box-shadow:0 0 0 10px rgba(56,189,248,0); }}
+  100% {{ transform:scale(.95); box-shadow:0 0 0 0 rgba(56,189,248,0); }}
+}}
+@keyframes mo-flow {{
+  from {{ stroke-dashoffset: 24; }}
+  to {{ stroke-dashoffset: 0; }}
+}}
+@keyframes mo-shimmer {{
+  0% {{ background-position: 200% 0; }}
+  100% {{ background-position: -200% 0; }}
+}}
 
 .top {{
   position:sticky; top:0; z-index:20; height:56px;
@@ -104,6 +127,9 @@ code {{ font-family:var(--mono); font-size:12px; }}
 .pill-bad {{ background:var(--bad-soft); color:var(--bad); border-color:rgba(248,113,113,.35); }}
 .pill-info {{ background:var(--primary-soft); color:var(--primary); border-color:rgba(56,189,248,.35); }}
 .pill-muted {{ background:var(--muted); color:var(--fg-dim); }}
+.live-dot {{ width:8px; height:8px; border-radius:50%; background:var(--good); animation:mo-pulse 2s infinite; flex-shrink:0; }}
+.live-dot.scanning {{ background:var(--primary); animation:mo-pulse-scan 1.2s infinite; }}
+.live-dot.warn {{ background:var(--amber); }}
 
 .btn {{
   display:inline-flex; align-items:center; justify-content:center; gap:6px;
@@ -115,9 +141,8 @@ code {{ font-family:var(--mono); font-size:12px; }}
 .btn-primary {{ background:var(--primary); border-color:var(--primary); color:var(--primary-fg); font-weight:600; }}
 .btn-primary:hover {{ filter:brightness(1.08); background:var(--primary); }}
 .btn-sm {{ height:28px; padding:0 10px; font-size:12px; }}
-.btn-danger {{ color:var(--bad); border-color:rgba(248,113,113,.4); }}
 
-.shell {{ display:grid; grid-template-columns:220px minmax(0,1fr); min-height:calc(100dvh - 56px); }}
+.shell {{ display:grid; grid-template-columns:210px minmax(0,1fr); min-height:calc(100dvh - 56px); }}
 .side {{
   background:var(--bg); border-right:1px solid var(--border); padding:12px 10px;
   display:flex; flex-direction:column; gap:4px; position:sticky; top:56px; height:calc(100dvh - 56px); overflow-y:auto;
@@ -133,98 +158,257 @@ code {{ font-family:var(--mono); font-size:12px; }}
 .nav-cnt {{ font:600 11px var(--mono); padding:1px 6px; border-radius:999px; background:var(--muted); color:var(--fg-dim); }}
 .nav-btn.active .nav-cnt {{ background:var(--surface); color:var(--primary); }}
 
-.main {{ padding:20px; min-width:0; max-width:1360px; }}
-.rail {{ display:grid; grid-template-columns:repeat(4, minmax(0,1fr)); gap:10px; margin-bottom:16px; }}
-.stage {{
-  padding:12px 14px; border-radius:12px; border:1px solid var(--border); background:var(--surface);
-  display:flex; flex-direction:column; gap:4px; cursor:pointer;
-}}
-.stage:hover {{ border-color:var(--primary); }}
-.stage-top {{ display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:4px; font:600 11px var(--mono); color:var(--fg-dim); }}
-.stage-top span {{ white-space:nowrap; }}
-.stage strong {{ font-size:20px; font-family:var(--mono); }}
-.stage small {{ color:var(--fg-dim); font-size:12px; }}
+.main {{ padding:18px; min-width:0; max-width:1380px; }}
 
-.kpis {{ display:grid; grid-template-columns:repeat(4, minmax(0,1fr)); gap:10px; margin-bottom:16px; }}
-.kpi {{ padding:14px; border-radius:12px; border:1px solid var(--border); background:var(--surface); min-width:0; }}
+/* Live Radar Heartbeat Banner */
+.hb-banner {{
+  border:1px solid rgba(52,211,153,.32); border-radius:14px;
+  background:linear-gradient(125deg, rgba(52,211,153,.09), rgba(56,189,248,.05) 55%, var(--surface));
+  padding:12px 16px; margin-bottom:14px; display:grid; gap:10px;
+}}
+.hb-banner.is-scanning {{
+  border-color:rgba(56,189,248,.5);
+  background:linear-gradient(125deg, rgba(56,189,248,.14), rgba(129,140,248,.08) 55%, var(--surface));
+}}
+.hb-top {{ display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px; }}
+.hb-state {{ display:flex; align-items:center; gap:10px; min-width:0; }}
+.hb-ring-wrap {{ position:relative; width:34px; height:34px; flex-shrink:0; display:grid; place-items:center; }}
+.hb-ring-wrap svg {{ position:absolute; inset:0; transform:rotate(-90deg); }}
+.hb-title {{ font-weight:700; font-size:14px; display:flex; align-items:center; gap:8px; flex-wrap:wrap; }}
+.hb-sub {{ font:500 11.5px var(--mono); color:var(--fg-dim); }}
+.hb-clocks {{ display:flex; flex-wrap:wrap; align-items:center; gap:8px; }}
+.hb-metric {{
+  display:flex; align-items:center; gap:7px; padding:5px 10px; border-radius:10px;
+  border:1px solid var(--border); background:var(--surface); min-width:0;
+}}
+.hb-metric small {{ display:block; font-size:10px; color:var(--fg-dim); text-transform:uppercase; letter-spacing:.04em; }}
+.hb-metric strong {{ display:block; font:700 12.5px var(--mono); white-space:nowrap; }}
+.hb-progress {{ height:5px; border-radius:999px; background:var(--muted); overflow:hidden; }}
+.hb-progress-fill {{
+  height:100%; border-radius:999px;
+  background:linear-gradient(90deg, var(--primary), var(--indigo), var(--primary));
+  background-size:200% 100%; animation:mo-shimmer 2s linear infinite; transition:width .4s ease;
+}}
+.hb-events {{ display:flex; gap:6px; overflow-x:auto; padding-bottom:2px; }}
+.ev-chip {{
+  display:inline-flex; align-items:center; gap:6px; padding:3px 9px; border-radius:999px;
+  border:1px solid var(--border); background:var(--surface); font:500 11px var(--mono);
+  white-space:nowrap; color:var(--fg-dim); flex-shrink:0;
+}}
+.ev-dot {{ width:6px; height:6px; border-radius:50%; background:var(--primary); flex-shrink:0; }}
+.ev-dot.pass, .ev-dot.ok {{ background:var(--good); }}
+.ev-dot.fail, .ev-dot.bad {{ background:var(--bad); }}
+.ev-dot.warning {{ background:var(--amber); }}
+
+/* Interactive 4-Stage Closed-Loop Topology */
+.topo-card {{
+  border:1px solid var(--border); border-radius:14px; background:var(--surface);
+  padding:14px 16px; margin-bottom:14px; overflow:hidden;
+}}
+.topo-head {{ display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; margin-bottom:12px; }}
+.topo-head h2 {{ margin:0; font-size:13.5px; font-weight:700; display:flex; align-items:center; gap:8px; }}
+.topo-grid {{
+  display:grid; grid-template-columns:minmax(0,1fr) 26px minmax(0,1fr) 26px minmax(0,1fr) 26px minmax(0,1fr);
+  gap:4px; align-items:stretch;
+}}
+.topo-node {{
+  border:1px solid var(--border); border-radius:12px; background:var(--card);
+  padding:12px; cursor:pointer; display:flex; flex-direction:column; gap:8px;
+  transition:border-color .15s, transform .15s; min-width:0;
+}}
+.topo-node:hover {{ border-color:var(--primary); transform:translateY(-1px); }}
+.topo-node-top {{ display:flex; align-items:center; justify-content:space-between; gap:8px; }}
+.topo-node-lbl {{ font:700 11px var(--mono); color:var(--fg-dim); text-transform:uppercase; letter-spacing:.03em; }}
+.topo-node-main {{ display:flex; align-items:center; gap:10px; min-width:0; }}
+.topo-val {{ font:700 20px/1.15 var(--mono); }}
+.topo-sub {{ font-size:11.5px; color:var(--fg-dim); margin-top:2px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }}
+.topo-arrow {{ display:flex; align-items:center; justify-content:center; }}
+.topo-arrow path {{ stroke:var(--primary); stroke-width:2; stroke-dasharray:5 4; animation:mo-flow 1.2s linear infinite; opacity:.75; }}
+.ring-svg {{ width:46px; height:46px; flex-shrink:0; transform:rotate(-90deg); }}
+.mini-stack {{ display:flex; height:7px; border-radius:999px; overflow:hidden; background:var(--muted); gap:1px; }}
+.mini-stack i {{ display:block; height:100%; }}
+.slot-dots {{ display:flex; gap:5px; align-items:center; }}
+.slot-dot {{ width:10px; height:10px; border-radius:3px; border:1px solid var(--border); background:var(--muted); }}
+.slot-dot.active {{ background:var(--good); border-color:var(--good); box-shadow:0 0 8px rgba(52,211,153,.45); }}
+.slot-dot.queued {{ background:var(--amber); border-color:var(--amber); }}
+
+/* 24-Slot Patrol Heartbeat Strip */
+.strip-card {{
+  border:1px solid var(--border); border-radius:14px; background:var(--surface);
+  padding:14px 16px; margin-bottom:14px;
+}}
+.strip-bars {{
+  display:grid; grid-template-columns:repeat(24, minmax(0,1fr)); gap:4px;
+  height:42px; align-items:stretch; margin:10px 0 8px;
+}}
+.s-bar {{
+  border:0; border-radius:6px; cursor:pointer; padding:0;
+  background:var(--muted); opacity:.4; transition:transform .12s, opacity .12s;
+}}
+.s-bar.empty {{ cursor:default; border:1px dashed var(--border); background:transparent; opacity:.5; }}
+.s-bar.pass {{ background:var(--good); opacity:.85; }}
+.s-bar.fail {{ background:var(--bad); opacity:.95; }}
+.s-bar.warn {{ background:var(--amber); opacity:.9; }}
+.s-bar:not(.empty):hover, .s-bar.selected {{ opacity:1; transform:scaleY(1.1); box-shadow:0 0 0 2px var(--fg); }}
+.strip-axis {{ display:flex; justify-content:space-between; font:500 10.5px var(--mono); color:var(--fg-dim); }}
+.strip-detail {{
+  margin-top:8px; padding:8px 12px; border-radius:9px; border:1px solid var(--border);
+  background:var(--card); display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px;
+  font-size:12.5px;
+}}
+
+.card {{ border:1px solid var(--border); border-radius:14px; background:var(--surface); overflow:hidden; margin-bottom:14px; min-width:0; }}
+.card-head {{
+  display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px;
+  padding:11px 16px; border-bottom:1px solid var(--border); background:var(--card);
+}}
+.card-head h2 {{ margin:0; font-size:14px; font-weight:700; }}
+.card-body {{ padding:14px 16px; }}
+.grid-2 {{ display:grid; grid-template-columns:minmax(0,1.25fr) minmax(0,1fr); gap:14px; align-items:start; }}
+.kpis {{ display:grid; grid-template-columns:repeat(4, minmax(0,1fr)); gap:10px; margin-bottom:14px; }}
+.kpi {{ padding:13px; border-radius:12px; border:1px solid var(--border); background:var(--surface); min-width:0; }}
 .kpi span {{ display:block; font-size:12px; color:var(--fg-dim); }}
-.kpi strong {{ display:block; margin-top:4px; font:700 22px/1.2 var(--mono); }}
-.kpi small {{ display:block; margin-top:2px; font-size:11.5px; color:var(--fg-dim); }}
+.kpi strong {{ display:block; margin-top:4px; font:700 21px/1.2 var(--mono); }}
+.kpi small {{ display:block; margin-top:2px; font-size:11px; color:var(--fg-dim); }}
 .kpi.is-amber {{ border-color:rgba(245,158,11,.45); background:var(--amber-soft); }}
 .kpi.is-amber strong {{ color:var(--amber); }}
 .kpi.is-bad {{ border-color:rgba(248,113,113,.45); background:var(--bad-soft); }}
 .kpi.is-bad strong {{ color:var(--bad); }}
 
-.card {{ border:1px solid var(--border); border-radius:12px; background:var(--surface); overflow:hidden; margin-bottom:16px; min-width:0; }}
-.card-head {{
-  display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px;
-  padding:12px 16px; border-bottom:1px solid var(--border); background:var(--card);
+/* Visual Queue Rows */
+.q-list {{ display:grid; }}
+.q-row {{
+  display:grid; grid-template-columns:4px minmax(0,1fr) auto; gap:12px; align-items:center;
+  padding:11px 14px; border-bottom:1px solid var(--border); cursor:pointer; background:transparent;
 }}
-.card-head h2 {{ margin:0; font-size:14.5px; font-weight:650; }}
-.card-body {{ padding:14px 16px; }}
-.grid-2 {{ display:grid; grid-template-columns:minmax(0,1.4fr) minmax(0,1fr); gap:16px; }}
+.q-row:last-child {{ border-bottom:0; }}
+.q-row:hover {{ background:var(--primary-soft); }}
+.q-rail {{ width:4px; align-self:stretch; border-radius:999px; background:var(--border); }}
+.q-rail.P1 {{ background:var(--bad); }}
+.q-rail.P2 {{ background:var(--amber); }}
+.q-rail.P3 {{ background:var(--primary); }}
+.q-main {{ min-width:0; }}
+.q-title {{ font-weight:600; font-size:13.5px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }}
+.q-meta {{ display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin-top:4px; font-size:11.5px; color:var(--fg-dim); }}
+.q-right {{ display:flex; flex-direction:column; align-items:flex-end; gap:4px; flex-shrink:0; }}
+
+/* Spark Bars (TLS & Latency & Volumes) */
+.spark-list {{ display:grid; gap:9px; }}
+.spark-row {{ display:grid; grid-template-columns:minmax(0,145px) minmax(0,1fr) 64px; gap:10px; align-items:center; font-size:12px; }}
+.spark-name {{ overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-family:var(--mono); font-size:11.5px; }}
+.bar-track {{ height:10px; border-radius:999px; background:var(--muted); overflow:hidden; position:relative; }}
+.bar-fill {{ height:100%; border-radius:999px; background:linear-gradient(90deg, var(--primary), var(--indigo)); transition:width .35s ease; }}
+.bar-fill.good {{ background:linear-gradient(90deg, #10b981, #34d399); }}
+.bar-fill.warn {{ background:linear-gradient(90deg, #f59e0b, #fbbf24); }}
+.bar-fill.bad {{ background:linear-gradient(90deg, #ef4444, #f87171); }}
+.spark-val {{ font:700 11.5px var(--mono); text-align:right; white-space:nowrap; }}
 
 .table-wrap {{ overflow-x:auto; }}
-table {{ width:100%; min-width:540px; border-collapse:collapse; font-size:13px; }}
+table {{ width:100%; min-width:560px; border-collapse:collapse; font-size:13px; }}
 th code, td code {{ white-space:nowrap; overflow-wrap:normal; }}
 th, td {{ padding:10px 12px; border-bottom:1px solid var(--border); text-align:left; vertical-align:middle; }}
 thead th {{ font:600 11.5px var(--mono); color:var(--fg-dim); background:var(--card); white-space:nowrap; }}
 tbody tr:last-child td {{ border-bottom:0; }}
-tbody tr.clickable {{ cursor:pointer; }}
-tbody tr.clickable:hover {{ background:var(--primary-soft); }}
+.inline-bar {{ width:86px; height:7px; border-radius:999px; background:var(--muted); overflow:hidden; display:inline-block; vertical-align:middle; margin-right:6px; }}
+.inline-bar i {{ display:block; height:100%; border-radius:999px; }}
 
-.bar-row {{ display:grid; grid-template-columns:160px minmax(0,1fr) 84px; gap:10px; align-items:center; margin-bottom:8px; font-size:12.5px; }}
-.bar-track {{ height:10px; border-radius:999px; background:var(--muted); overflow:hidden; }}
-.bar-fill {{ height:100%; background:linear-gradient(90deg, #38bdf8, #6366f1); border-radius:999px; }}
-.bar-fill.hot {{ background:linear-gradient(90deg, #f59e0b, #ef4444); }}
+/* Visual +-2m Log Timeline */
+.log-tl {{ display:grid; gap:6px; max-height:360px; overflow-y:auto; }}
+.log-item {{
+  display:grid; grid-template-columns:56px minmax(0,1fr); gap:8px; align-items:start;
+  padding:7px 9px; border-radius:8px; border:1px solid var(--border); background:var(--card); font-size:12px;
+}}
+.log-item.lvl-error {{ border-left:3px solid var(--bad); }}
+.log-item.lvl-warn {{ border-left:3px solid var(--amber); }}
+.log-item.lvl-info {{ border-left:3px solid var(--primary); }}
+.log-msg {{ font-family:var(--mono); font-size:11.5px; line-height:1.5; overflow-wrap:anywhere; }}
+.tok-mask {{ display:inline-block; padding:0 4px; border-radius:4px; background:var(--amber-soft); color:var(--amber); font-weight:700; }}
 
+/* Forms & Misc */
 .form-grid {{ display:grid; grid-template-columns:repeat(2, minmax(0,1fr)); gap:12px; }}
 .field {{ display:flex; flex-direction:column; gap:5px; }}
 .field label {{ font-size:12px; font-weight:600; color:var(--fg-dim); }}
 .field input, .field select, textarea {{
   padding:8px 10px; border-radius:8px; border:1px solid var(--border); background:var(--card);
 }}
-.field-full {{ grid-column:1 / -1; }}
-.notice {{ padding:10px 14px; border-radius:10px; border:1px solid var(--border); background:var(--card); font-size:12.5px; color:var(--fg-dim); margin-bottom:14px; }}
+.notice {{ padding:10px 14px; border-radius:10px; border:1px solid var(--border); background:var(--card); font-size:12.5px; color:var(--fg-dim); margin:0; }}
 .toast {{
   position:fixed; bottom:20px; right:20px; z-index:60; padding:10px 14px;
   border-radius:10px; background:var(--card); border:1px solid var(--primary);
   color:var(--fg); box-shadow:0 12px 28px rgba(0,0,0,.35); font-size:13px; max-width:380px;
 }}
+.sched-grid {{ display:grid; grid-template-columns:repeat(auto-fill, minmax(260px, 1fr)); gap:12px; }}
+.sched-card {{ border:1px solid var(--border); border-radius:12px; background:var(--card); padding:13px; display:grid; gap:8px; }}
 
-/* Wide right-side Execution Drawer (?task=<id>) */
-.drawer-mask {{ position:fixed; inset:0; z-index:40; background:rgba(3,7,18,.6); display:flex; justify-content:flex-end; }}
+/* Graphical Execution Drawer (?task=<id>) */
+.drawer-mask {{ position:fixed; inset:0; z-index:40; background:rgba(3,7,18,.62); display:flex; justify-content:flex-end; }}
 .drawer {{
-  width:min(680px, 100vw); height:100dvh; background:var(--surface); border-left:1px solid var(--border);
+  width:min(700px, 100vw); height:100dvh; background:var(--surface); border-left:1px solid var(--border);
   display:flex; flex-direction:column; overflow:hidden; box-shadow:-12px 0 40px rgba(0,0,0,.45);
 }}
 .drawer-head {{ padding:14px 18px; border-bottom:1px solid var(--border); background:var(--card); display:flex; justify-content:space-between; align-items:flex-start; gap:10px; }}
 .drawer-body {{ padding:16px 18px; overflow-y:auto; flex:1; display:grid; gap:14px; align-content:start; }}
+.stepper {{ display:grid; grid-template-columns:repeat(4, minmax(0,1fr)); gap:8px; }}
+.step {{
+  border:1px solid var(--border); border-radius:10px; padding:9px 10px; background:var(--card);
+  display:grid; gap:2px; font-size:11.5px; color:var(--fg-dim);
+}}
+.step strong {{ color:var(--fg); font-size:12px; }}
+.step.done {{ border-color:rgba(52,211,153,.45); background:var(--good-soft); }}
+.step.done strong {{ color:var(--good); }}
+.step.active {{ border-color:var(--primary); background:var(--primary-soft); }}
+.step.active strong {{ color:var(--primary); }}
+.ev-grid {{ display:grid; grid-template-columns:repeat(3, minmax(0,1fr)); gap:8px; }}
+.ev-tile {{ border:1px solid var(--border); border-radius:10px; background:var(--card); padding:10px 12px; min-width:0; }}
+.ev-tile small {{ display:block; font:600 10.5px var(--mono); color:var(--fg-dim); text-transform:uppercase; }}
+.ev-tile strong {{ display:block; margin-top:3px; font:700 14px var(--mono); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }}
+.sig-card {{
+  border:1px solid rgba(248,113,113,.35); border-left:3px solid var(--bad);
+  border-radius:9px; background:var(--bad-soft); padding:9px 12px; font:500 12px/1.5 var(--mono); overflow-wrap:anywhere;
+}}
+.diff-list {{ display:grid; gap:7px; }}
+.diff-row {{
+  display:grid; grid-template-columns:minmax(0,1fr) auto 90px; gap:10px; align-items:center;
+  padding:8px 10px; border-radius:9px; border:1px solid var(--border); background:var(--card); font-size:12px;
+}}
+.diff-bar {{ display:flex; height:8px; border-radius:999px; overflow:hidden; background:var(--muted); }}
+.diff-bar .add {{ background:var(--good); height:100%; }}
+.diff-bar .del {{ background:var(--bad); height:100%; }}
 .runner-strip {{
   border:1px solid var(--border); border-radius:10px; background:var(--card); padding:10px 12px;
   display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px;
 }}
-.msg-list {{ display:grid; gap:8px; max-height:280px; overflow-y:auto; }}
-.msg {{ padding:9px 11px; border-radius:8px; border:1px solid var(--border); background:var(--card); font-size:12.5px; }}
-.msg-meta {{ display:flex; justify-content:space-between; font:600 11px var(--mono); color:var(--fg-dim); margin-bottom:4px; }}
-pre {{ margin:0; padding:10px 12px; border-radius:8px; background:var(--bg); border:1px solid var(--border); overflow-x:auto; font:400 11.5px/1.55 var(--mono); white-space:pre-wrap; overflow-wrap:anywhere; }}
+.msg-list {{ display:grid; gap:8px; max-height:260px; overflow-y:auto; }}
+.msg {{ padding:9px 12px; border-radius:12px; border:1px solid var(--border); background:var(--card); font-size:12.5px; max-width:92%; }}
+.msg.role-operator, .msg.role-mothowl {{ justify-self:end; border-color:rgba(56,189,248,.4); background:var(--primary-soft); }}
+.msg-meta {{ display:flex; justify-content:space-between; gap:12px; font:600 10.5px var(--mono); color:var(--fg-dim); margin-bottom:4px; }}
 .login-box {{ max-width:380px; margin:12vh auto; padding:24px; border:1px solid var(--border); border-radius:14px; background:var(--surface); }}
 
+@media (max-width: 1080px) {{
+  .topo-grid {{ grid-template-columns:repeat(2, minmax(0,1fr)); gap:10px; }}
+  .topo-arrow {{ display:none; }}
+}}
 @media (max-width: 960px) {{
   .shell {{ grid-template-columns:minmax(0,1fr); }}
   .side {{ position:static; height:auto; max-width:100%; flex-direction:row; overflow-x:auto; border-right:0; border-bottom:1px solid var(--border); padding:8px; }}
   .side-lbl {{ display:none; }}
   .nav-btn {{ width:auto; white-space:nowrap; gap:6px; }}
   .main {{ padding:12px; max-width:100%; overflow-x:hidden; }}
-  .rail, .kpis {{ grid-template-columns:repeat(2, minmax(0,1fr)); }}
-  .grid-2, .form-grid {{ grid-template-columns:1fr; }}
-  .bar-row {{ grid-template-columns:110px minmax(0,1fr) 70px; }}
+  .grid-2, .form-grid {{ grid-template-columns:minmax(0,1fr); }}
+  .kpis, .ev-grid, .stepper {{ grid-template-columns:repeat(2, minmax(0,1fr)); }}
 }}
 @media (max-width: 640px) {{
   .top {{ padding:0 10px; gap:6px; }}
   .hide-sm {{ display:none !important; }}
   .top-right {{ gap:4px; }}
   .top-right .btn-sm {{ padding:0 7px; font-size:11.5px; }}
+  .topo-grid {{ grid-template-columns:minmax(0,1fr); }}
+  .strip-bars {{ gap:2px; height:32px; }}
+  .spark-row {{ grid-template-columns:minmax(0,108px) minmax(0,1fr) 54px; gap:6px; }}
+  .diff-row {{ grid-template-columns:minmax(0,1fr) auto; }}
+  .diff-bar {{ grid-column:1 / -1; }}
+  .hb-clocks {{ width:100%; }}
+  .hb-metric {{ flex:1 1 calc(50% - 4px); }}
 }}
 </style>
 </head>
@@ -235,39 +419,47 @@ const REQUIRE_AUTH = {auth_flag};
 const VERSION = "{version}";
 const I18N = {{
   zh: {{
-    title: "全流程控制台",
+    liveIdle: "实时值守中",
+    liveBusy: "正在执行巡检",
+    lastScan: "上次巡检",
+    nextScan: "下次自动巡航",
+    uptime: "守护运行",
+    cycles: "自动周期",
     runInspect: "立即巡检",
     runOptimize: "扫描优化",
-    running: "执行中…",
+    running: "巡检中…",
     nav_overview: "全景闭环",
     nav_probes: "主动探针",
     nav_logs: "日志指纹",
     nav_ops: "运维队列",
     nav_optimize: "持续优化",
     nav_runner: "调度与集成",
-    stage1: "① 巡检感知",
-    stage2: "② 脱敏分诊",
+    topoTitle: "四段式自治闭环实时拓扑（点击节点下钻）",
+    stripTitle: "24 格巡检心跳时间轴（本地 + Acahti Argos 定时实证）",
+    queueTitle: "运维与优化任务流（点击打开图形抽屉）",
+    tlsTitle: "TLS 证书剩余寿命预警（120d 标尺）",
+    latTitle: "最慢探针延迟分布（5s 预算）",
+    stage1: "① 感知探针",
+    stage2: "② 日志指纹",
     stage3: "③ Benchyard 运维",
-    stage4: "④ 核验与优化",
-    k_probes: "主动探针健康",
-    k_tls: "最短 TLS 剩余",
-    k_logs: "15m 日志聚合",
-    k_active: "Benchyard 活跃会话",
-    tasksTitle: "运维与优化任务流（点击行打开执行抽屉）",
-    argosTitle: "近期 Acahti Argos 证据流",
-    runnerTitle: "Benchyard-CN 执行面集成（复用 /api/mcp）",
-    schedTitle: "Benchyard-CN 定时调度",
+    stage4: "④ 仓群优化",
     dispatch: "派发至 Benchyard",
     wake: "发送指令 / 唤醒",
     done: "标记完成并归档",
     close: "关闭",
     save: "保存配置",
     test: "测试连通",
-    drilldown: "±2m 脱敏下钻",
-    emptyTasks: "暂无异常或待优化任务，点击右上角「立即巡检」或「扫描优化」开始。",
+    drilldown: "±2m 脱敏时间线",
+    emptyTasks: "当前全量健康，暂无异常或待优化任务。",
+    openArgos: "查看 Argos 证据",
   }},
   en: {{
-    title: "Lifecycle Console",
+    liveIdle: "Night-Watch Active",
+    liveBusy: "Scanning Now",
+    lastScan: "Last patrol",
+    nextScan: "Next auto-patrol",
+    uptime: "Uptime",
+    cycles: "Cycles",
     runInspect: "Run inspect",
     runOptimize: "Scan optimize",
     running: "Running…",
@@ -277,26 +469,24 @@ const I18N = {{
     nav_ops: "Benchyard Ops",
     nav_optimize: "Optimization",
     nav_runner: "Schedules & Runner",
-    stage1: "① Sense",
-    stage2: "② Triage & Guard",
+    topoTitle: "Live 4-Stage Autonomous Loop (click any node)",
+    stripTitle: "24-Slot Patrol Heartbeat Strip (local + Acahti Argos runs)",
+    queueTitle: "Ops & Optimization Queue (click for Execution Drawer)",
+    tlsTitle: "Shortest TLS Horizons (120d scale)",
+    latTitle: "Slowest Probe Latencies (5s budget)",
+    stage1: "① Sense Probes",
+    stage2: "② Log Fingerprints",
     stage3: "③ Benchyard Ops",
-    stage4: "④ Verify & Optimize",
-    k_probes: "Active probes",
-    k_tls: "Min TLS horizon",
-    k_logs: "15m log scan",
-    k_active: "Benchyard sessions",
-    tasksTitle: "Ops & Optimization Queue (click any row for Execution Drawer)",
-    argosTitle: "Recent Acahti Argos Evidence Runs",
-    runnerTitle: "Benchyard-CN Execution Integration (/api/mcp)",
-    schedTitle: "Benchyard-CN Cron Schedules",
+    stage4: "④ Fleet Optimize",
     dispatch: "Dispatch to Benchyard",
     wake: "Send steer / wake",
     done: "Mark done & archive",
     close: "Close",
     save: "Save settings",
     test: "Test connection",
-    drilldown: "±2m redacted drilldown",
-    emptyTasks: "No open tasks yet. Click Run inspect or Scan optimize to populate.",
+    drilldown: "±2m redacted timeline",
+    emptyTasks: "All clear — zero open anomalies or optimization proposals.",
+    openArgos: "View Argos",
   }},
 }};
 
@@ -305,7 +495,10 @@ const state = {{
   theme: localStorage.getItem("mo_theme") || "dark",
   view: "overview",
   data: null,
+  hb: null,
+  lastSeenRunId: null,
   selectedTask: null,
+  selectedSlot: -1,
   drilldown: null,
   busy: false,
   toast: "",
@@ -326,9 +519,60 @@ function showToast(msg) {{
 function statusTone(st) {{
   if (["pass","ok","done","running"].includes(st)) return "pill-good";
   if (["fail","failed","blocked","danger","P1"].includes(st)) return "pill-bad";
-  if (["queued","warning","P2","L3_HUMAN_APPROVAL"].includes(st)) return "pill-amber";
+  if (["queued","warning","warn","P2","L3_HUMAN_APPROVAL"].includes(st)) return "pill-amber";
   if (["idle","L2_GITOPS_PR","info"].includes(st)) return "pill-info";
   return "pill-muted";
+}}
+
+function fmtDur(sec) {{
+  if (sec == null || !Number.isFinite(sec)) return "—";
+  const s = Math.max(0, Math.floor(sec));
+  if (s < 60) return s + "s";
+  const m = Math.floor(s / 60);
+  if (m < 60) return m + "m " + (s % 60) + "s";
+  const h = Math.floor(m / 60);
+  return h + "h " + (m % 60) + "m";
+}}
+
+function fmtAgo(iso) {{
+  if (!iso) return "—";
+  const ms = Date.parse(iso);
+  if (!Number.isFinite(ms)) return "—";
+  const diff = (Date.now() - ms) / 1000;
+  return state.lang === "zh" ? fmtDur(diff) + "前" : fmtDur(diff) + " ago";
+}}
+
+function fmtCountdown(iso) {{
+  if (!iso) return state.lang === "zh" ? "手动" : "manual";
+  const ms = Date.parse(iso);
+  if (!Number.isFinite(ms)) return "—";
+  const diff = (ms - Date.now()) / 1000;
+  if (diff <= 0) return state.lang === "zh" ? "即将触发" : "due now";
+  return fmtDur(diff);
+}}
+
+function fmtClock(iso) {{
+  if (!iso) return "";
+  const dt = new Date(iso);
+  if (!Number.isFinite(dt.getTime())) return String(iso).slice(11, 16);
+  return dt.toLocaleTimeString([], {{ hour: "2-digit", minute: "2-digit", hour12: false }});
+}}
+
+function svgRing(ratio, color, centerText) {{
+  const r = 19;
+  const c = 2 * Math.PI * r;
+  const pct = Math.max(0, Math.min(1, Number.isFinite(ratio) ? ratio : 0));
+  const dash = (c * pct).toFixed(2);
+  return `<svg class="ring-svg" viewBox="0 0 46 46" aria-hidden="true">
+    <circle cx="23" cy="23" r="${{r}}" fill="none" stroke="var(--muted)" stroke-width="5" />
+    <circle cx="23" cy="23" r="${{r}}" fill="none" stroke="${{color}}" stroke-width="5" stroke-linecap="round" stroke-dasharray="${{dash}} ${{c.toFixed(2)}}" />
+    <text x="23" y="23" transform="rotate(90 23 23)" text-anchor="middle" dominant-baseline="central" fill="var(--fg)" font-family="var(--mono)" font-size="10.5" font-weight="700">${{esc(centerText)}}</text>
+  </svg>`;
+}}
+
+function highlightTokens(text) {{
+  return esc(text)
+    .replace(/(\\[REDACTED\\]|&lt;UUID&gt;|&lt;IP&gt;|&lt;NUM&gt;|&lt;TOKEN&gt;)/g, '<span class="tok-mask">$1</span>');
 }}
 
 async function api(path, opts = {{}}) {{
@@ -343,6 +587,9 @@ async function api(path, opts = {{}}) {{
 async function loadOverview() {{
   try {{
     state.data = await api("/api/overview");
+    state.hb = state.data.heartbeat || state.hb;
+    const rid = state.hb?.latest_run?.id ?? null;
+    if (rid != null) state.lastSeenRunId = rid;
     state.needLogin = false;
     const qp = new URLSearchParams(location.search).get("task");
     if (qp && !state.selectedTask) {{
@@ -352,6 +599,49 @@ async function loadOverview() {{
   }} catch (err) {{
     if (!state.needLogin) showToast(err.message);
   }}
+}}
+
+async function pollHeartbeat() {{
+  if (state.needLogin) return;
+  try {{
+    const hb = await api("/api/heartbeat");
+    state.hb = hb;
+    if (state.data) state.data.heartbeat = hb;
+    const rid = hb.latest_run?.id ?? null;
+    if (rid != null && state.lastSeenRunId != null && rid !== state.lastSeenRunId) {{
+      state.lastSeenRunId = rid;
+      await loadOverview();
+      return;
+    }}
+    if (rid != null) state.lastSeenRunId = rid;
+    if (hb.busy_op || document.activeElement?.tagName !== "INPUT" && document.activeElement?.tagName !== "TEXTAREA") {{
+      patchLiveClocks();
+    }}
+  }} catch (_err) {{
+    // keep current display during transient poll failure
+  }}
+}}
+
+function patchLiveClocks() {{
+  const hb = state.hb;
+  if (!hb) return;
+  const elLast = document.getElementById("hb-last");
+  if (elLast) elLast.textContent = fmtAgo(hb.last_patrol_at);
+  const elNext = document.getElementById("hb-next");
+  if (elNext) elNext.textContent = hb.busy_op ? tr("liveBusy") : fmtCountdown(hb.next_patrol_at);
+  const elUp = document.getElementById("hb-up");
+  if (elUp) elUp.textContent = fmtDur(hb.uptime_s);
+  const elRing = document.getElementById("hb-ring-arc");
+  if (elRing && hb.patrol_interval_s > 0 && hb.next_patrol_at) {{
+    const rem = Math.max(0, (Date.parse(hb.next_patrol_at) - Date.now()) / 1000);
+    const ratio = 1 - Math.min(1, rem / hb.patrol_interval_s);
+    const circ = 2 * Math.PI * 14;
+    elRing.setAttribute("stroke-dasharray", `${{(circ * ratio).toFixed(2)}} ${{circ.toFixed(2)}}`);
+  }}
+  const elStep = document.getElementById("hb-step");
+  if (elStep) elStep.textContent = hb.busy_op ? `${{hb.live_step}} (${{hb.live_progress}}%)` : hb.live_step;
+  const elFill = document.getElementById("hb-fill");
+  if (elFill) elFill.style.width = `${{hb.live_progress}}%`;
 }}
 
 async function openTask(id, pushUrl = true) {{
@@ -480,6 +770,7 @@ async function triggerSchedule(id) {{
   try {{
     await api(`/api/schedules/${{encodeURIComponent(id)}}/run`, {{ method: "POST", body: "{{}}" }});
     showToast("已触发 Benchyard 调度");
+    await pollHeartbeat();
   }} catch (err) {{
     showToast(err.message);
   }}
@@ -497,65 +788,242 @@ async function loginSubmit(e) {{
   }}
 }}
 
-function renderTaskTable(tasks) {{
-  if (!tasks.length) return `<p class="notice">${{esc(tr("emptyTasks"))}}</p>`;
-  return `<div class="table-wrap"><table>
-    <thead><tr><th>ID</th><th>Stage</th><th>Target</th><th>Title</th><th>Guard</th><th>Status</th><th>Hits</th></tr></thead>
-    <tbody>${{tasks.map((t) => `<tr class="clickable" data-task="${{t.id}}">
-      <td><code>${{esc(t.ref)}}</code>${{t.acahti_item_id ? ` <span class="pill pill-info">I-${{t.acahti_item_id}}</span>` : ""}}</td>
-      <td><span class="pill pill-muted">${{esc(t.stage)}}</span></td>
-      <td><code>${{esc(t.target)}}</code></td>
-      <td>${{esc(t.title)}}</td>
-      <td><span class="pill ${{statusTone(t.autonomy_level)}}">${{esc(t.autonomy_level)}}</span></td>
-      <td><span class="pill ${{statusTone(t.runner_status)}}">${{esc(t.runner_status)}}</span></td>
-      <td><code>×${{t.hit_count}}</code></td>
-    </tr>`).join("")}}</tbody>
-  </table></div>`;
+function renderHeartbeatBanner(d) {{
+  const hb = state.hb || d?.heartbeat || {{}};
+  const scanning = Boolean(hb.busy_op || (hb.live_phase && hb.live_phase !== "idle"));
+  const circ = 2 * Math.PI * 14;
+  let ratio = 0;
+  if (hb.patrol_interval_s > 0 && hb.next_patrol_at) {{
+    const rem = Math.max(0, (Date.parse(hb.next_patrol_at) - Date.now()) / 1000);
+    ratio = 1 - Math.min(1, rem / hb.patrol_interval_s);
+  }}
+  const events = (hb.events || []).slice(0, 6);
+  return `<section class="hb-banner${{scanning ? " is-scanning" : ""}}" aria-label="Live heartbeat monitor">
+    <div class="hb-top">
+      <div class="hb-state">
+        <div class="hb-ring-wrap">
+          <svg viewBox="0 0 34 34" width="34" height="34" aria-hidden="true">
+            <circle cx="17" cy="17" r="14" fill="none" stroke="var(--muted)" stroke-width="3" />
+            <circle id="hb-ring-arc" cx="17" cy="17" r="14" fill="none" stroke="${{scanning ? "var(--primary)" : "var(--good)"}}" stroke-width="3" stroke-linecap="round" stroke-dasharray="${{(circ * ratio).toFixed(2)}} ${{circ.toFixed(2)}}" />
+          </svg>
+          <span class="live-dot${{scanning ? " scanning" : ""}}"></span>
+        </div>
+        <div style="min-width:0">
+          <div class="hb-title">
+            <span>${{scanning ? tr("liveBusy") : tr("liveIdle")}}</span>
+            <span class="pill ${{scanning ? "pill-info" : "pill-good"}}">${{scanning ? esc(hb.live_phase) : "LIVE"}}</span>
+          </div>
+          <div class="hb-sub" id="hb-step">${{esc(scanning ? `${{hb.live_step}} (${{hb.live_progress}}%)` : (hb.live_step || "Night-watch standing by"))}}</div>
+        </div>
+      </div>
+      <div class="hb-clocks">
+        <div class="hb-metric"><div><small>${{tr("lastScan")}}</small><strong id="hb-last">${{fmtAgo(hb.last_patrol_at)}}</strong></div></div>
+        <div class="hb-metric"><div><small>${{tr("nextScan")}}</small><strong id="hb-next">${{scanning ? tr("liveBusy") : fmtCountdown(hb.next_patrol_at)}}</strong></div></div>
+        <div class="hb-metric hide-sm"><div><small>${{tr("uptime")}}</small><strong id="hb-up">${{fmtDur(hb.uptime_s)}}</strong></div></div>
+        <div class="hb-metric hide-sm"><div><small>${{tr("cycles")}}</small><strong>${{hb.patrol_cycles ?? 0}}</strong></div></div>
+      </div>
+    </div>
+    ${{scanning ? `<div class="hb-progress"><div class="hb-progress-fill" id="hb-fill" style="width:${{hb.live_progress || 10}}%"></div></div>` : ""}}
+    ${{events.length ? `<div class="hb-events">${{events.map((ev) => `<span class="ev-chip"><i class="ev-dot ${{esc(ev.status)}}"></i><span>${{esc(fmtClock(ev.created_at))}}</span><span>${{esc(ev.summary)}}</span></span>`).join("")}}</div>` : ""}}
+  </section>`;
+}}
+
+function renderTopology(d) {{
+  const ins = d.latest_inspection;
+  const opt = d.latest_optimization;
+  const p = d.pipeline || {{}};
+  const r = d.runner || {{}};
+  const totalP = ins ? ins.pass_count + ins.fail_count : 0;
+  const passRatio = totalP > 0 ? ins.pass_count / totalP : 0;
+  const probeColor = ins && ins.fail_count > 0 ? "var(--bad)" : "var(--good)";
+  const unexp = ins ? ins.unexpected_clusters : 0;
+  const expd = ins ? ins.expired_clusters : 0;
+  const supp = ins ? ins.suppressed_clusters : 0;
+  const clTot = Math.max(1, unexp + expd + supp);
+  const maxSlots = Math.max(1, Number(r.max_concurrent || 3));
+  const ciRatio = opt && opt.repo_count > 0 ? opt.repos_with_ci / opt.repo_count : 0;
+  const backendTxt = r.active_backend === "benchyard_mcp" ? "MCP Direct" : r.active_backend === "acahti_delegate" ? "Acahti Bridge" : "Unconfigured";
+  const arrowSvg = `<div class="topo-arrow" aria-hidden="true"><svg viewBox="0 0 26 20" width="26" height="20"><path d="M1 10 L21 10" fill="none"/><path d="M17 6 L22 10 L17 14" fill="none" style="stroke-dasharray:none;animation:none"/></svg></div>`;
+  return `<section class="topo-card">
+    <div class="topo-head">
+      <h2>${{tr("topoTitle")}}</h2>
+      <span class="pill pill-info">${{esc(ins ? ins.env : "fleet")}} · ${{esc(backendTxt)}}</span>
+    </div>
+    <div class="topo-grid">
+      <div class="topo-node" data-go="probes">
+        <div class="topo-node-top"><span class="topo-node-lbl">${{tr("stage1")}}</span><span class="pill ${{ins && ins.min_tls_days != null && ins.min_tls_days < 30 ? "pill-amber" : "pill-good"}}">TLS ${{ins && ins.min_tls_days != null ? ins.min_tls_days + "d" : "—"}}</span></div>
+        <div class="topo-node-main">
+          ${{svgRing(passRatio, probeColor, totalP ? `${{Math.round(passRatio * 100)}}%` : "—")}}
+          <div style="min-width:0"><div class="topo-val">${{totalP ? `${{ins.pass_count}}/${{totalP}}` : "—"}}</div><div class="topo-sub">HTTP + TLS + compute</div></div>
+        </div>
+      </div>
+      ${{arrowSvg}}
+      <div class="topo-node" data-go="logs">
+        <div class="topo-node-top"><span class="topo-node-lbl">${{tr("stage2")}}</span><span class="pill ${{unexp > 0 ? "pill-bad" : "pill-good"}}">${{unexp}} new</span></div>
+        <div class="topo-node-main">
+          <div style="flex:1;min-width:0">
+            <div class="topo-val">${{ins ? ins.sls_apps : 0}} apps</div>
+            <div class="topo-sub">${{ins ? ins.sls_total_lines.toLocaleString() : "0"}} lines / 15m</div>
+          </div>
+        </div>
+        <div class="mini-stack" title="unexpected / expired / suppressed">
+          <i style="width:${{Math.round((unexp / clTot) * 100)}}%;background:var(--bad)"></i>
+          <i style="width:${{Math.round((expd / clTot) * 100)}}%;background:var(--amber)"></i>
+          <i style="width:${{Math.round((supp / clTot) * 100)}}%;background:var(--primary)"></i>
+        </div>
+      </div>
+      ${{arrowSvg}}
+      <div class="topo-node" data-go="ops">
+        <div class="topo-node-top"><span class="topo-node-lbl">${{tr("stage3")}}</span><span class="pill ${{p.active_sessions > 0 ? "pill-good" : "pill-muted"}}">${{p.open_tasks}} open</span></div>
+        <div class="topo-node-main">
+          <div style="flex:1;min-width:0">
+            <div class="topo-val">${{p.active_sessions}} / ${{maxSlots}}</div>
+            <div class="topo-sub">${{esc(backendTxt)}} · ${{p.done_tasks}} done</div>
+          </div>
+        </div>
+        <div class="slot-dots">${{Array.from({{length: Math.min(6, maxSlots)}}, (_, i) => `<i class="slot-dot${{i < p.running_sessions ? " active" : i < p.active_sessions ? " queued" : ""}}"></i>`).join("")}}</div>
+      </div>
+      ${{arrowSvg}}
+      <div class="topo-node" data-go="optimize">
+        <div class="topo-node-top"><span class="topo-node-lbl">${{tr("stage4")}}</span><span class="pill pill-info">${{opt ? opt.recommendations.length : 0}} PRs</span></div>
+        <div class="topo-node-main">
+          ${{svgRing(ciRatio, "var(--indigo)", opt ? `${{Math.round(ciRatio * 100)}}%` : "—")}}
+          <div style="min-width:0"><div class="topo-val">${{opt ? opt.repo_count : "—"}}</div><div class="topo-sub">${{opt ? `${{opt.repos_with_ci}} CI · ${{opt.repos_dirty}} dirty` : "pending"}}</div></div>
+        </div>
+      </div>
+    </div>
+  </section>`;
+}}
+
+function renderHeartbeatStrip(d) {{
+  const timeline = d.patrol_timeline || [];
+  const slots = [];
+  const pad = Math.max(0, 24 - timeline.length);
+  for (let i = 0; i < pad; i++) slots.push(null);
+  for (const item of timeline) slots.push(item);
+  const selIdx = state.selectedSlot >= 0 && slots[state.selectedSlot] ? state.selectedSlot : (slots.length - 1);
+  const sel = slots[selIdx];
+  return `<section class="strip-card">
+    <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px">
+      <h2 style="margin:0;font-size:13.5px;font-weight:700">${{tr("stripTitle")}}</h2>
+      <div style="display:flex;gap:8px;font:600 11px var(--mono);color:var(--fg-dim)">
+        <span><i class="ev-dot pass" style="display:inline-block;margin-right:4px"></i>pass</span>
+        <span><i class="ev-dot fail" style="display:inline-block;margin-right:4px"></i>fail</span>
+        <span class="pill pill-muted">${{timeline.length}} / 24</span>
+      </div>
+    </div>
+    <div class="strip-bars">
+      ${{slots.map((it, idx) => {{
+        if (!it) return `<button class="s-bar empty" type="button" disabled aria-label="empty slot"></button>`;
+        const cls = it.status === "pass" ? "pass" : it.status === "fail" ? "fail" : "warn";
+        const tip = `${{fmtClock(it.created_at || it.stamp)}} · ${{it.status}} ${{it.sid ? "#" + it.sid : ""}}`;
+        return `<button class="s-bar ${{cls}}${{idx === selIdx ? " selected" : ""}}" type="button" data-slot="${{idx}}" title="${{esc(tip)}}" aria-label="${{esc(tip)}}"></button>`;
+      }}).join("")}}
+    </div>
+    <div class="strip-axis"><span>${{timeline.length ? esc((timeline[0].created_at || timeline[0].stamp).slice(5, 16).replace("T", " ")) : "—"}}</span><span>${{state.lang === "zh" ? "最新实证" : "Latest"}}</span></div>
+    ${{sel ? `<div class="strip-detail">
+      <div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px">
+        <span class="pill ${{statusTone(sel.status)}}">${{esc(sel.status)}}</span>
+        <span class="pill pill-muted">${{esc(sel.source)}}</span>
+        <code>${{esc((sel.created_at || sel.stamp || "").replace("T", " ").slice(0, 19))}}</code>
+        ${{sel.pass_count || sel.fail_count ? `<code>${{sel.pass_count}} pass / ${{sel.fail_count}} fail</code>` : ""}}
+        ${{sel.min_tls_days != null ? `<span class="pill pill-good">TLS ${{sel.min_tls_days}}d</span>` : ""}}
+      </div>
+      ${{sel.url ? `<a href="${{esc(sel.url)}}" target="_blank" rel="noopener"><code>#${{esc(sel.sid)}}</code> ${{tr("openArgos")}} ↗</a>` : (sel.sid ? `<code>Argos #${{esc(sel.sid)}}</code>` : "")}}
+    </div>` : ""}}
+  </section>`;
+}}
+
+function renderTaskQueue(tasks) {{
+  if (!tasks.length) return `<div class="card-body"><p class="notice">${{esc(tr("emptyTasks"))}}</p></div>`;
+  return `<div class="q-list">${{tasks.map((t) => `<div class="q-row" data-task="${{t.id}}" role="button" tabindex="0">
+    <div class="q-rail ${{esc(t.priority)}}"></div>
+    <div class="q-main">
+      <div class="q-title">${{esc(t.title)}}</div>
+      <div class="q-meta">
+        <code>${{esc(t.ref)}}</code>
+        <span class="pill pill-muted">${{esc(t.stage)}}</span>
+        <code>${{esc(t.target)}}</code>
+        <span class="pill ${{statusTone(t.autonomy_level)}}">${{esc(t.autonomy_level)}}</span>
+      </div>
+    </div>
+    <div class="q-right">
+      <span class="pill ${{statusTone(t.runner_status)}}">${{esc(t.runner_status)}}</span>
+      <code>×${{t.hit_count}}</code>
+    </div>
+  </div>`).join("")}}</div>`;
 }}
 
 function renderOverview(d) {{
-  const ins = d.latest_inspection;
-  const opt = d.latest_optimization;
-  const p = d.pipeline;
-  const runner = d.runner;
-  const probesTxt = ins ? `${{ins.pass_count}}/${{ins.pass_count + ins.fail_count}}` : "—";
-  const tlsTxt = ins && ins.min_tls_days != null ? `${{ins.min_tls_days}}d` : "—";
-  const logTxt = ins ? ins.sls_total_lines.toLocaleString() : "—";
-  const activeTxt = `${{p.active_sessions}}`;
-  const backendLabel = runner.active_backend === "benchyard_mcp"
-    ? "Benchyard MCP"
-    : runner.active_backend === "acahti_delegate"
-      ? "Acahti → Benchyard"
-      : "Unconfigured";
-  const argosRuns = d.argos_runs || [];
+  const cases = (d.latest_inspection?.report?.cases || []).filter((c) => c.group !== "logs" && c.group !== "compute");
+  const tlsItems = cases
+    .filter((c) => c.metrics && c.metrics.tls_days_remaining != null)
+    .sort((a, b) => a.metrics.tls_days_remaining - b.metrics.tls_days_remaining)
+    .slice(0, 6);
+  const latItems = [...cases]
+    .sort((a, b) => (b.elapsed_s || 0) - (a.elapsed_s || 0))
+    .slice(0, 6);
   return `
-  <div class="rail">
-    <div class="stage" data-go="probes"><div class="stage-top"><span>${{tr("stage1")}}</span><span>Track A+B</span></div><strong>${{probesTxt}}</strong><small>${{ins ? esc(ins.env) : "pending"}}</small></div>
-    <div class="stage" data-go="logs"><div class="stage-top"><span>${{tr("stage2")}}</span><span>SHA-256</span></div><strong>${{ins ? ins.unexpected_clusters : 0}}</strong><small>unexpected clusters</small></div>
-    <div class="stage" data-go="ops"><div class="stage-top"><span>${{tr("stage3")}}</span><span>${{esc(backendLabel)}}</span></div><strong>${{activeTxt}}</strong><small>${{p.open_tasks}} open queued</small></div>
-    <div class="stage" data-go="optimize"><div class="stage-top"><span>${{tr("stage4")}}</span><span>GitOps PR</span></div><strong>${{opt ? opt.recommendations.length : 0}}</strong><small>${{opt ? opt.repo_count + " repos" : "pending"}}</small></div>
-  </div>
-  <div class="kpis">
-    <div class="kpi${{ins && ins.fail_count > 0 ? " is-bad" : ""}}"><span>${{tr("k_probes")}}</span><strong>${{probesTxt}}</strong><small>${{ins ? ins.skip_count + " skipped" : "—"}}</small></div>
-    <div class="kpi${{ins && ins.min_tls_days != null && ins.min_tls_days < 30 ? " is-amber" : ""}}"><span>${{tr("k_tls")}}</span><strong>${{tlsTxt}}</strong><small>warn &lt; 30d</small></div>
-    <div class="kpi"><span>${{tr("k_logs")}}</span><strong>${{logTxt}}</strong><small>${{ins ? ins.sls_apps + " apps scanned" : "—"}}</small></div>
-    <div class="kpi${{p.running_sessions > 0 ? " is-amber" : ""}}"><span>${{tr("k_active")}}</span><strong>${{activeTxt}}</strong><small>${{p.done_tasks}} resolved</small></div>
-  </div>
+  ${{renderTopology(d)}}
+  ${{renderHeartbeatStrip(d)}}
   <div class="grid-2">
-    <section class="card"><div class="card-head"><h2>${{tr("tasksTitle")}}</h2><span class="pill pill-info">${{d.tasks.length}} total</span></div>
-      ${{renderTaskTable(d.tasks.slice(0, 12))}}
+    <section class="card"><div class="card-head"><h2>${{tr("queueTitle")}}</h2><span class="pill pill-info">${{d.tasks.length}} total</span></div>
+      ${{renderTaskQueue(d.tasks.slice(0, 10))}}
     </section>
-    <section class="card"><div class="card-head"><h2>${{tr("argosTitle")}}</h2></div>
-      ${{argosRuns.length ? `<div class="table-wrap"><table><thead><tr><th>SID</th><th>Env</th><th>Status</th><th>Slug</th></tr></thead><tbody>${{argosRuns.slice(0, 8).map((r) => `<tr><td><code>${{esc(r.sid)}}</code></td><td>${{esc(r.env)}}</td><td><span class="pill ${{statusTone(r.status)}}">${{esc(r.status)}}</span></td><td>${{esc(r.slug)}}</td></tr>`).join("")}}</tbody></table></div>` : `<div class="card-body"><p class="notice">${{esc(d.argos_error || "No Argos runs synced.")}}</p></div>`}}
-    </section>
+    <div style="display:grid;gap:14px">
+      <section class="card" style="margin:0"><div class="card-head"><h2>${{tr("tlsTitle")}}</h2></div><div class="card-body">
+        ${{tlsItems.length ? `<div class="spark-list">${{tlsItems.map((c) => {{
+          const days = Number(c.metrics.tls_days_remaining);
+          const pct = Math.max(4, Math.min(100, Math.round((days / 120) * 100)));
+          const cls = days < 14 ? "bad" : days < 30 ? "warn" : "good";
+          const label = c.id.replace("mothowl:probe-", "");
+          return `<div class="spark-row"><span class="spark-name" title="${{esc(label)}}">${{esc(label)}}</span><div class="bar-track"><div class="bar-fill ${{cls}}" style="width:${{pct}}%"></div></div><span class="spark-val">${{days}}d</span></div>`;
+        }}).join("")}}</div>` : `<p class="notice">Enable <code>check_tls: true</code> in fleet manifest to chart TLS horizons.</p>`}}
+      </div></section>
+      <section class="card" style="margin:0"><div class="card-head"><h2>${{tr("latTitle")}}</h2></div><div class="card-body">
+        ${{latItems.length ? `<div class="spark-list">${{latItems.map((c) => {{
+          const sec = Number(c.elapsed_s || 0);
+          const pct = Math.max(3, Math.min(100, Math.round((sec / 5.0) * 100)));
+          const cls = sec > 5 ? "bad" : sec >= 2 ? "warn" : sec < 0.5 ? "good" : "";
+          const label = c.id.replace("mothowl:probe-", "");
+          return `<div class="spark-row"><span class="spark-name" title="${{esc(label)}}">${{esc(label)}}</span><div class="bar-track"><div class="bar-fill ${{cls}}" style="width:${{pct}}%"></div></div><span class="spark-val">${{sec.toFixed(2)}}s</span></div>`;
+        }}).join("")}}</div>` : `<p class="notice">No probe samples yet.</p>`}}
+      </div></section>
+    </div>
   </div>`;
 }}
 
 function renderProbes(d) {{
   const cases = (d.latest_inspection?.report?.cases || []).filter((c) => c.group !== "logs");
-  return `<section class="card"><div class="card-head"><h2>${{tr("nav_probes")}}</h2><span class="pill pill-muted">${{cases.length}} checks</span></div>
-    <div class="table-wrap"><table><thead><tr><th>Case</th><th>Group</th><th>Status</th><th>Time</th><th>TLS / Summary</th></tr></thead>
-    <tbody>${{cases.map((c) => `<tr><td><code>${{esc(c.id)}}</code></td><td>${{esc(c.group)}}</td><td><span class="pill ${{statusTone(c.status)}}">${{esc(c.status)}}</span></td><td><code>${{c.elapsed_s}}s</code></td><td>${{esc(c.error || c.summary)}}</td></tr>`).join("")}}</tbody></table></div>
+  const passN = cases.filter((c) => c.status === "pass").length;
+  const failN = cases.filter((c) => c.status === "fail").length;
+  const lats = cases.map((c) => Number(c.elapsed_s || 0)).sort((a, b) => a - b);
+  const p50 = lats.length ? lats[Math.floor(lats.length * 0.5)] : 0;
+  const p95 = lats.length ? lats[Math.floor(lats.length * 0.95)] : 0;
+  const minTls = d.latest_inspection?.min_tls_days;
+  return `<div class="kpis">
+    <div class="kpi${{failN ? " is-bad" : ""}}"><span>Pass / Total</span><strong>${{passN}}/${{cases.length}}</strong></div>
+    <div class="kpi${{minTls != null && minTls < 30 ? " is-amber" : ""}}"><span>Min TLS Horizon</span><strong>${{minTls != null ? minTls + "d" : "—"}}</strong></div>
+    <div class="kpi"><span>Latency P50</span><strong>${{p50.toFixed(2)}}s</strong></div>
+    <div class="kpi${{p95 > 4 ? " is-amber" : ""}}"><span>Latency P95</span><strong>${{p95.toFixed(2)}}s</strong></div>
+  </div>
+  <section class="card"><div class="card-head"><h2>${{tr("nav_probes")}}</h2><span class="pill pill-muted">${{cases.length}} checks</span></div>
+    <div class="table-wrap"><table><thead><tr><th>Target</th><th>Status</th><th>Latency (5s budget)</th><th>TLS (120d)</th><th>Detail</th></tr></thead>
+    <tbody>${{cases.map((c) => {{
+      const sec = Number(c.elapsed_s || 0);
+      const lPct = Math.max(3, Math.min(100, Math.round((sec / 5.0) * 100)));
+      const lCol = sec > 5 ? "var(--bad)" : sec >= 2 ? "var(--amber)" : "var(--good)";
+      const days = c.metrics?.tls_days_remaining;
+      const tPct = days != null ? Math.max(4, Math.min(100, Math.round((days / 120) * 100))) : 0;
+      const tCol = days == null ? "var(--muted)" : days < 14 ? "var(--bad)" : days < 30 ? "var(--amber)" : "var(--good)";
+      return `<tr>
+        <td><code>${{esc(c.id.replace("mothowl:probe-", ""))}}</code></td>
+        <td><span class="pill ${{statusTone(c.status)}}">${{esc(c.status)}}</span></td>
+        <td><span class="inline-bar"><i style="width:${{lPct}}%;background:${{lCol}}"></i></span><code>${{sec.toFixed(2)}}s</code></td>
+        <td>${{days != null ? `<span class="inline-bar"><i style="width:${{tPct}}%;background:${{tCol}}"></i></span><code>${{days}}d</code>` : `<span style="color:var(--fg-dim)">—</span>`}}</td>
+        <td style="font-size:12px;color:var(--fg-dim)">${{esc(c.error || ("HTTP " + (c.metrics?.status_code ?? "")))}}</td>
+      </tr>`;
+    }}).join("")}}</tbody></table></div>
   </section>`;
 }}
 
@@ -567,18 +1035,25 @@ function renderLogs(d) {{
   const unexpected = noise.unexpected || [];
   const suppressed = noise.suppressed || [];
   const expired = noise.expired || [];
+  const clTot = Math.max(1, unexpected.length + expired.length + suppressed.length);
+  const lines = state.drilldown?.lines || [];
   return `
   <div class="grid-2">
     <section class="card"><div class="card-head"><h2>15m App Log Volumes (SQL push-down)</h2></div><div class="card-body">
-      ${{vols.length ? vols.slice(0, 14).map((v) => `<div class="bar-row"><code>${{esc(v.app)}}</code><div class="bar-track"><div class="bar-fill${{v.count >= 50000 ? " hot" : ""}}" style="width:${{Math.max(2, Math.round((v.count / maxV) * 100))}}%"></div></div><button class="btn btn-sm" data-drill="${{esc(v.app)}}">${{v.count.toLocaleString()}}</button></div>`).join("") : `<p class="notice">No SLS volume rows yet.</p>`}}
+      ${{vols.length ? `<div class="spark-list">${{vols.slice(0, 14).map((v) => `<div class="spark-row"><span class="spark-name" title="${{esc(v.app)}}">${{esc(v.app)}}</span><div class="bar-track"><div class="bar-fill${{v.count >= 50000 ? " warn" : ""}}" style="width:${{Math.max(2, Math.round((v.count / maxV) * 100))}}%"></div></div><button class="btn btn-sm" data-drill="${{esc(v.app)}}">${{v.count.toLocaleString()}}</button></div>`).join("")}}</div>` : `<p class="notice">No SLS volume rows yet.</p>`}}
     </div></section>
-    <section class="card"><div class="card-head"><h2>${{tr("drilldown")}}</h2></div><div class="card-body">
-      ${{state.drilldown ? `<p class="notice"><code>${{esc(state.drilldown.app)}}</code> · ${{(state.drilldown.lines || []).length}} lines</p><pre>${{esc((state.drilldown.lines || []).join("\\n"))}}</pre>` : `<p class="notice">点击左侧任意应用日志条数按钮触发 ±2m 脱敏堆栈下钻。</p>`}}
+    <section class="card"><div class="card-head"><h2>${{tr("drilldown")}}</h2>${{state.drilldown ? `<span class="pill pill-info">${{esc(state.drilldown.app)}} · ${{lines.length}} lines</span>` : ""}}</div><div class="card-body">
+      ${{state.drilldown ? (lines.length ? `<div class="log-tl">${{lines.map((ln, idx) => {{
+        const low = String(ln).toLowerCase();
+        const lvl = /fatal|panic|error|exception/.test(low) ? "error" : /warn/.test(low) ? "warn" : "info";
+        return `<div class="log-item lvl-${{lvl}}"><span class="pill ${{lvl==="error"?"pill-bad":lvl==="warn"?"pill-amber":"pill-info"}}">${{lvl.toUpperCase()}}</span><div class="log-msg">${{highlightTokens(ln)}}</div></div>`;
+      }}).join("")}}</div>` : `<p class="notice">No matching lines inside ±2m window.</p>`) : `<p class="notice">点击左侧任意应用条数按钮，展开结构化 ±2m 脱敏日志时间线。</p>`}}
     </div></section>
   </div>
   <section class="card"><div class="card-head"><h2>SHA-256 Fingerprints</h2><div style="display:flex;gap:6px"><span class="pill pill-bad">${{unexpected.length}} unexpected</span><span class="pill pill-amber">${{expired.length}} expired</span><span class="pill pill-muted">${{suppressed.length}} suppressed</span></div></div>
+    <div style="padding:10px 16px;border-bottom:1px solid var(--border)"><div class="mini-stack" style="height:9px"><i style="width:${{Math.round((unexpected.length/clTot)*100)}}%;background:var(--bad)"></i><i style="width:${{Math.round((expired.length/clTot)*100)}}%;background:var(--amber)"></i><i style="width:${{Math.round((suppressed.length/clTot)*100)}}%;background:var(--primary)"></i></div></div>
     <div class="table-wrap"><table><thead><tr><th>Fingerprint</th><th>Bucket</th><th>Level</th><th>App</th><th>Count</th><th>Redacted Signature</th></tr></thead>
-    <tbody>${{[...unexpected.map((c) => ({{...c, b:"unexpected"}})), ...expired.map((c) => ({{...c, b:"expired"}})), ...suppressed.map((c) => ({{...c, b:"suppressed"}}))].slice(0, 40).map((c) => `<tr><td><code>${{esc(c.fingerprint)}}</code></td><td><span class="pill ${{c.b === "unexpected" ? "pill-bad" : c.b === "expired" ? "pill-amber" : "pill-muted"}}">${{c.b}}</span></td><td>${{esc(c.level)}}</td><td><code>${{esc(c.app)}}</code></td><td><code>×${{c.count}}</code></td><td><code>${{esc((c.signature || "").slice(0, 120))}}</code></td></tr>`).join("")}}</tbody></table></div>
+    <tbody>${{[...unexpected.map((c) => ({{...c, b:"unexpected"}})), ...expired.map((c) => ({{...c, b:"expired"}})), ...suppressed.map((c) => ({{...c, b:"suppressed"}}))].slice(0, 40).map((c) => `<tr><td><code>${{esc(c.fingerprint)}}</code></td><td><span class="pill ${{c.b === "unexpected" ? "pill-bad" : c.b === "expired" ? "pill-amber" : "pill-muted"}}">${{c.b}}</span></td><td>${{esc(c.level)}}</td><td><code>${{esc(c.app)}}</code></td><td><code>×${{c.count}}</code></td><td style="font-size:12px">${{highlightTokens((c.signature || "").slice(0, 120))}}</td></tr>`).join("")}}</tbody></table></div>
   </section>`;
 }}
 
@@ -586,29 +1061,33 @@ function renderOps(d) {{
   const filtered = d.tasks.filter((t) => !state.filterStatus || t.runner_status === state.filterStatus);
   return `<section class="card"><div class="card-head"><h2>${{tr("nav_ops")}}</h2>
     <div style="display:flex;gap:6px;flex-wrap:wrap">${{["","open","running","queued","blocked","idle","done"].map((st) => `<button class="btn btn-sm${{state.filterStatus===st?" btn-primary":""}}" data-filter="${{st}}">${{st || "all"}}</button>`).join("")}}</div>
-  </div>${{renderTaskTable(filtered)}}</section>`;
+  </div>${{renderTaskQueue(filtered)}}</section>`;
 }}
 
 function renderOptimize(d) {{
   const opt = d.latest_optimization;
   const tasks = d.tasks.filter((t) => t.stage === "optimize");
+  const ciRatio = opt && opt.repo_count > 0 ? opt.repos_with_ci / opt.repo_count : 0;
   return `<div class="kpis">
     <div class="kpi"><span>Repositories</span><strong>${{opt ? opt.repo_count : "—"}}</strong></div>
-    <div class="kpi"><span>With CI/CD</span><strong>${{opt ? opt.repos_with_ci : "—"}}</strong></div>
+    <div class="kpi" style="display:flex;align-items:center;justify-content:space-between;gap:8px"><div><span>CI/CD Coverage</span><strong>${{opt ? opt.repos_with_ci : "—"}}</strong></div>${{svgRing(ciRatio, "var(--good)", opt ? `${{Math.round(ciRatio*100)}}%` : "—")}}</div>
     <div class="kpi${{opt && opt.repos_dirty > 0 ? " is-amber" : ""}}"><span>Dirty checkouts</span><strong>${{opt ? opt.repos_dirty : "—"}}</strong></div>
     <div class="kpi"><span>Proposals</span><strong>${{opt ? opt.recommendations.length : 0}}</strong></div>
   </div>
-  <section class="card"><div class="card-head"><h2>${{tr("nav_optimize")}}</h2></div>${{renderTaskTable(tasks)}}</section>`;
+  <section class="card"><div class="card-head"><h2>${{tr("nav_optimize")}}</h2></div>${{renderTaskQueue(tasks)}}</section>`;
 }}
 
 function renderRunner(d) {{
   const r = d.runner;
   const scheds = d.schedules || [];
   return `
-  <section class="card"><div class="card-head"><h2>${{tr("runnerTitle")}}</h2>
+  <section class="card"><div class="card-head"><h2>Benchyard-CN Execution Runner (/api/mcp)</h2>
     <div style="display:flex;gap:8px;align-items:center"><span class="pill ${{r.active_backend !== "unconfigured" ? "pill-good" : "pill-amber"}}">${{esc(r.active_backend)}}</span><button class="btn btn-sm" id="btn-test-runner">${{tr("test")}}</button></div>
   </div><div class="card-body">
-    <p class="notice">Acahti Runner 状态：<code>${{esc(r.acahti_runner?.enabled ? ("enabled · delegate=@" + r.acahti_runner.delegate_login) : (r.acahti_runner?.error || "disabled"))}}</code> · 直连 Token：<code>${{r.has_benchyard_token ? "configured (write-only)" : "not set (use " + r.benchyard_token_env + " or paste below)"}}</code></p>
+    <div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px">
+      <span class="pill ${{r.acahti_runner?.enabled ? "pill-good" : "pill-muted"}}">Acahti Bridge: ${{esc(r.acahti_runner?.enabled ? ("@" + r.acahti_runner.delegate_login) : "off")}}</span>
+      <span class="pill ${{r.has_benchyard_token ? "pill-good" : "pill-amber"}}">Direct Token: ${{r.has_benchyard_token ? "configured (0600)" : "unset (" + r.benchyard_token_env + ")"}}</span>
+    </div>
     <form id="runner-form" class="form-grid">
       <div class="field"><label>Mode</label><select name="mode">
         <option value="auto" ${{r.mode==="auto"?"selected":""}}>auto (MCP → Acahti bridge)</option>
@@ -626,9 +1105,55 @@ function renderRunner(d) {{
       <div class="field" style="justify-content:flex-end"><button type="submit" class="btn btn-primary">${{tr("save")}}</button></div>
     </form>
   </div></section>
-  <section class="card"><div class="card-head"><h2>${{tr("schedTitle")}}</h2></div>
-    ${{scheds.length ? `<div class="table-wrap"><table><thead><tr><th>Name</th><th>Cron</th><th>Agent</th><th>Enabled</th><th>Action</th></tr></thead><tbody>${{scheds.map((s) => `<tr><td>${{esc(s.name)}}</td><td><code>${{esc(s.cron)}}</code></td><td>${{esc(s.agent)}}</td><td><span class="pill ${{s.enabled?"pill-good":"pill-muted"}}">${{s.enabled?"on":"off"}}</span></td><td><button class="btn btn-sm" data-sched="${{esc(s.id)}}">Run now</button></td></tr>`).join("")}}</tbody></table></div>` : `<div class="card-body"><p class="notice">${{esc(d.schedule_error || "Configure direct MOTHOWL_RUNNER_TOKEN to list & trigger benchyard-cn schedules from this console.")}}</p></div>`}}
-  </section>`;
+  <section class="card"><div class="card-head"><h2>Benchyard-CN Cron Schedules</h2><span class="pill pill-info">${{scheds.length}} active</span></div><div class="card-body">
+    ${{scheds.length ? `<div class="sched-grid">${{scheds.map((s) => `<div class="sched-card"><div style="display:flex;justify-content:space-between;align-items:center;gap:6px"><strong style="font-size:13.5px">${{esc(s.name)}}</strong><span class="pill ${{s.enabled?"pill-good":"pill-muted"}}">${{s.enabled?"ON":"OFF"}}</span></div><div style="display:flex;flex-wrap:wrap;gap:6px"><span class="pill pill-info">${{esc(s.cron)}}</span><span class="pill pill-muted">${{esc(s.agent || "auto")}}</span></div><button class="btn btn-sm" data-sched="${{esc(s.id)}}">Run now</button></div>`).join("")}}</div>` : `<p class="notice">${{esc(d.schedule_error || "Configure direct MOTHOWL_RUNNER_TOKEN to list & trigger benchyard-cn schedules here.")}}</p>`}}
+  </div></section>`;
+}}
+
+function renderEvidenceVisual(t) {{
+  const ev = t.evidence || {{}};
+  const tiles = [];
+  let sig = "";
+  if (ev.case) {{
+    const m = ev.case.metrics || {{}};
+    if (m.status_code != null) tiles.push(["HTTP", String(m.status_code)]);
+    if (m.latency_s != null) tiles.push(["Latency", m.latency_s + "s"]);
+    if (m.tls_days_remaining != null) tiles.push(["TLS Left", m.tls_days_remaining + "d"]);
+    if (ev.case.group) tiles.push(["Group", ev.case.group]);
+    if (ev.case.error) sig = ev.case.error;
+  }} else if (ev.cluster) {{
+    const cl = ev.cluster;
+    if (cl.fingerprint) tiles.push(["Fingerprint", cl.fingerprint]);
+    if (cl.level) tiles.push(["Level", String(cl.level).toUpperCase()]);
+    if (cl.app) tiles.push(["App", cl.app]);
+    if (cl.count != null) tiles.push(["Window Hits", "×" + cl.count]);
+    if (cl.signature) sig = cl.signature;
+  }} else if (ev.recommendation) {{
+    const rec = ev.recommendation;
+    if (rec.category) tiles.push(["Category", rec.category]);
+    if (rec.priority) tiles.push(["Priority", rec.priority]);
+    if (rec.level) tiles.push(["Guard Tier", rec.level]);
+    if (rec.detail) sig = rec.detail;
+  }}
+  if (!tiles.length) {{
+    tiles.push(["Stage", t.stage], ["Target", t.target], ["Hits", "×" + t.hit_count]);
+  }}
+  return `<div style="display:grid;gap:8px">
+    <div class="ev-grid">${{tiles.slice(0, 6).map(([k, v]) => `<div class="ev-tile"><small>${{esc(k)}}</small><strong title="${{esc(v)}}">${{esc(v)}}</strong></div>`).join("")}}</div>
+    ${{sig ? `<div class="sig-card">${{highlightTokens(sig)}}</div>` : ""}}
+  </div>`;
+}}
+
+function renderChangesVisual(changes) {{
+  if (!changes.length) return "";
+  return `<div><h3 style="margin:0 0 6px;font-size:13px">Worktree Changes (sessions_changes)</h3><div class="diff-list">${{changes.map((c) => {{
+    if (typeof c === "string") return `<div class="diff-row"><code>${{esc(c)}}</code><span class="pill pill-muted">modified</span></div>`;
+    const p = c.path || c.file || c.name || "file";
+    const add = Number(c.added ?? c.additions ?? 0);
+    const del = Number(c.removed ?? c.deletions ?? 0);
+    const sum = Math.max(1, add + del);
+    return `<div class="diff-row"><code style="overflow:hidden;text-overflow:ellipsis">${{esc(p)}}</code><span style="font:700 11.5px var(--mono);white-space:nowrap"><span style="color:var(--good)">+${{add}}</span> <span style="color:var(--bad)">-${{del}}</span></span><div class="diff-bar"><i class="add" style="width:${{Math.round((add/sum)*100)}}%"></i><i class="del" style="width:${{Math.round((del/sum)*100)}}%"></i></div></div>`;
+  }}).join("")}}</div></div>`;
 }}
 
 function renderDrawer() {{
@@ -639,6 +1164,8 @@ function renderDrawer() {{
   const runner = state.data?.runner || {{}};
   const byLink = (runner.benchyard_url && t.session_id) ? `${{runner.benchyard_url}}/` : "";
   const acLink = (runner.acahti_url && t.acahti_item_id) ? `${{runner.acahti_url}}/items?item=${{t.acahti_item_id}}` : "";
+  const isDone = ["done", "archived"].includes(t.runner_status);
+  const hasSession = Boolean(t.session_id || t.acahti_item_id);
   return `<div class="drawer-mask" id="drawer-mask">
     <aside class="drawer" role="dialog" aria-label="Task execution drawer">
       <div class="drawer-head">
@@ -655,29 +1182,33 @@ function renderDrawer() {{
         <button class="btn btn-sm" id="btn-close-drawer">${{tr("close")}}</button>
       </div>
       <div class="drawer-body">
+        <div class="stepper">
+          <div class="step done"><span>①</span><strong>${{state.lang === "zh" ? "感知捕获" : "Detected"}}</strong></div>
+          <div class="step done"><span>②</span><strong>${{esc(t.autonomy_level)}}</strong></div>
+          <div class="step ${{isDone ? "done" : hasSession ? "active" : ""}}"><span>③</span><strong>${{state.lang === "zh" ? "Benchyard 会话" : "Session"}}</strong></div>
+          <div class="step ${{isDone ? "done" : ""}}"><span>④</span><strong>${{state.lang === "zh" ? "核销归档" : "Verified"}}</strong></div>
+        </div>
         <div class="runner-strip">
           <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;font-size:12px">
             <strong>Benchyard Runner</strong>
             ${{t.runner_backend ? `<span class="pill pill-info">${{esc(t.runner_backend)}}</span>` : ""}}
-            ${{t.session_title ? `<code>${{esc(t.session_title)}}</code>` : ""}}
             ${{acLink ? `<a href="${{esc(acLink)}}" target="_blank" rel="noopener">Acahti I-${{t.acahti_item_id}} ↗</a>` : ""}}
             ${{byLink ? `<a href="${{esc(byLink)}}" target="_blank" rel="noopener">Benchyard ↗</a>` : ""}}
           </div>
           <div style="display:flex;gap:6px;flex-wrap:wrap">
-            ${{!t.session_id && !t.acahti_item_id ? `<button class="btn btn-sm btn-primary" data-dispatch="${{t.id}}">${{tr("dispatch")}}</button>` : ""}}
-            ${{t.runner_status !== "done" && t.runner_status !== "archived" ? `<button class="btn btn-sm" data-status="${{t.id}}:done">${{tr("done")}}</button>` : ""}}
+            ${{!hasSession ? `<button class="btn btn-sm btn-primary" data-dispatch="${{t.id}}">${{tr("dispatch")}}</button>` : ""}}
+            ${{!isDone ? `<button class="btn btn-sm" data-status="${{t.id}}:done">${{tr("done")}}</button>` : ""}}
           </div>
         </div>
-        ${{t.last_error ? `<p class="notice" style="border-color:var(--bad);color:var(--bad)">${{esc(t.last_error)}}</p>` : ""}}
-        <div><h3 style="margin:0 0 6px;font-size:13px">Detail</h3><p style="margin:0;color:var(--fg-dim);font-size:13px">${{esc(t.detail)}}</p></div>
-        ${{msgs.length ? `<div><h3 style="margin:0 0 6px;font-size:13px">Sanitized Execution Transcript</h3><div class="msg-list">${{msgs.map((m) => `<div class="msg"><div class="msg-meta"><span>${{esc(m.role)}}</span><span>${{esc(m.at || "")}}</span></div><div style="white-space:pre-wrap;overflow-wrap:anywhere">${{esc(m.text)}}</div></div>`).join("")}}</div></div>` : ""}}
-        ${{changes.length ? `<div><h3 style="margin:0 0 6px;font-size:13px">Worktree Changes (sessions_changes)</h3><pre>${{esc(JSON.stringify(changes, null, 2))}}</pre></div>` : ""}}
+        ${{t.last_error ? `<div class="sig-card">${{esc(t.last_error)}}</div>` : ""}}
+        <div><h3 style="margin:0 0 6px;font-size:13px">Evidence Snapshot</h3>${{renderEvidenceVisual(t)}}</div>
+        ${{renderChangesVisual(changes)}}
+        ${{msgs.length ? `<div><h3 style="margin:0 0 6px;font-size:13px">Execution Transcript</h3><div class="msg-list">${{msgs.map((m) => `<div class="msg role-${{esc(m.role)}}"><div class="msg-meta"><span>${{esc(m.role)}}</span><span>${{esc(m.at || "")}}</span></div><div style="white-space:pre-wrap;overflow-wrap:anywhere">${{highlightTokens(m.text)}}</div></div>`).join("")}}</div></div>` : ""}}
         <div>
           <h3 style="margin:0 0 6px;font-size:13px">Follow-up / Steer Session</h3>
           <textarea id="wake-prompt" rows="2" style="width:100%" placeholder="输入纠偏或续跑指令（自动 steer 至原 Benchyard 会话）"></textarea>
           <div style="margin-top:6px"><button class="btn btn-sm btn-primary" data-wake="${{t.id}}">${{tr("wake")}}</button></div>
         </div>
-        <div><h3 style="margin:0 0 6px;font-size:13px">Evidence Snapshot</h3><pre>${{esc(JSON.stringify(t.evidence || {{}}, null, 2))}}</pre></div>
       </div>
     </aside>
   </div>`;
@@ -700,7 +1231,7 @@ function render() {{
     ["optimize", tr("nav_optimize"), d?.latest_optimization ? d.latest_optimization.recommendations.length : ""],
     ["runner", tr("nav_runner"), d?.schedules?.length || ""],
   ];
-  let content = `<p class="notice">Loading Mothowl lifecycle data…</p>`;
+  let content = `<p class="notice">Connecting to Mothowl live heartbeat…</p>`;
   if (d) {{
     if (state.view === "overview") content = renderOverview(d);
     else if (state.view === "probes") content = renderProbes(d);
@@ -710,11 +1241,13 @@ function render() {{
     else if (state.view === "runner") content = renderRunner(d);
   }}
   const rState = d?.runner?.active_backend || "loading";
+  const scanning = Boolean(state.hb?.busy_op || (state.hb?.live_phase && state.hb.live_phase !== "idle"));
   root.innerHTML = `
   <header class="top">
     <div class="top-left">
       <span class="brand"><img src="/logo.svg" alt="Mothowl" />Mothowl</span>
       <span class="pill pill-amber">/motou/</span>
+      <span class="pill ${{scanning ? "pill-info" : "pill-good"}}"><i class="live-dot${{scanning ? " scanning" : ""}}"></i>${{scanning ? "SCAN" : "LIVE"}}</span>
       <span class="pill pill-muted hide-sm">v${{VERSION}}</span>
       <span class="pill ${{rState!=="unconfigured"?"pill-good":"pill-amber"}} hide-sm">${{esc(rState)}}</span>
     </div>
@@ -731,8 +1264,9 @@ function render() {{
       ${{views.map(([k, lbl, cnt]) => `<button class="nav-btn${{state.view===k?" active":""}}" data-view="${{k}}"><span>${{lbl}}</span>${{cnt!==""?`<span class="nav-cnt">${{cnt}}</span>`:""}}</button>`).join("")}}
       <div class="side-lbl">API</div>
       <a class="nav-btn" href="/openapi.json" target="_blank" rel="noopener"><span>OpenAPI 3.1 ↗</span></a>
+      <a class="nav-btn" href="/api/heartbeat" target="_blank" rel="noopener"><span>Heartbeat JSON ↗</span></a>
     </nav>
-    <main class="main">${{content}}</main>
+    <main class="main">${{d ? renderHeartbeatBanner(d) : ""}}${{content}}</main>
   </div>
   ${{renderDrawer()}}
   ${{state.toast ? `<div class="toast">${{esc(state.toast)}}</div>` : ""}}`;
@@ -752,6 +1286,7 @@ function render() {{
   }});
   root.querySelectorAll("[data-view]").forEach((el) => el.addEventListener("click", () => {{ state.view = el.dataset.view; render(); }}));
   root.querySelectorAll("[data-go]").forEach((el) => el.addEventListener("click", () => {{ state.view = el.dataset.go; render(); }}));
+  root.querySelectorAll("[data-slot]").forEach((el) => el.addEventListener("click", () => {{ state.selectedSlot = Number(el.dataset.slot); render(); }}));
   root.querySelectorAll("[data-task]").forEach((el) => el.addEventListener("click", () => openTask(Number(el.dataset.task))));
   root.querySelectorAll("[data-filter]").forEach((el) => el.addEventListener("click", () => {{ state.filterStatus = el.dataset.filter; render(); }}));
   root.querySelectorAll("[data-drill]").forEach((el) => el.addEventListener("click", () => runDrilldown(el.dataset.drill)));
@@ -768,12 +1303,10 @@ function render() {{
   document.getElementById("btn-test-runner")?.addEventListener("click", testRunner);
 }}
 
-if (REQUIRE_AUTH) {{
-  loadOverview();
-}} else {{
-  loadOverview();
-}}
-setInterval(() => {{ if (!state.needLogin && !state.busy) loadOverview(); }}, 20000);
+loadOverview();
+setInterval(() => {{ patchLiveClocks(); }}, 1000);
+setInterval(() => {{ pollHeartbeat(); }}, 4000);
+setInterval(() => {{ if (!state.needLogin && !state.busy) loadOverview(); }}, 30000);
 </script>
 </body>
 </html>

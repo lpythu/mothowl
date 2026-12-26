@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import os
 import sys
 import time
 from pathlib import Path
@@ -16,6 +17,20 @@ from mothowl.probes import run_probes, targets_from_manifest
 from mothowl.report import build_argos_report, stream_to_acahti, write_evidence_bundle
 from mothowl.repos import scan_workspace_repos
 from mothowl.sls import AliyunSLSClient
+from mothowl.store import LifecycleStore
+
+
+def _resolve_state_db(cli_arg: str, manifest: dict[str, Any], *, dash: bool = False) -> str:
+    """Resolve SQLite lifecycle DB path, keeping isolated CLI runs hermetic."""
+    if cli_arg:
+        return cli_arg
+    env_db = os.environ.get("MOTHOWL_STATE_DB", "").strip()
+    if env_db:
+        return env_db
+    manifest_db = str(manifest.get("state_db") or "").strip()
+    if manifest_db:
+        return manifest_db
+    return "~/.local/state/mothowl/state.db" if dash else ""
 
 
 def _parse_window(raw: str) -> int:
@@ -182,10 +197,23 @@ def _cmd_inspect(args: argparse.Namespace) -> int:
 
     report = build_argos_report("mothowl-inspect", env_name, cases, mode="once")
     run_dir = write_evidence_bundle(args.out, "mothowl-inspect", report, findings)
+    stamp = run_dir.name.split("__", 1)[0]
+    sid = ""
+    run_url = ""
     dash_info = ""
     if args.dash:
         sid, run_url = stream_to_acahti(report, run_dir, note=args.note)
         dash_info = f"argos {sid}\nview {run_url}"
+
+    db_path = _resolve_state_db(args.state_db, manifest, dash=bool(args.dash))
+    if db_path:
+        store = LifecycleStore(db_path)
+        try:
+            store.record_inspection(
+                report, findings, stamp=stamp, argos_sid=sid, argos_url=run_url
+            )
+        finally:
+            store.close()
 
     if args.json:
         out_obj: dict[str, Any] = {
@@ -353,14 +381,23 @@ def _cmd_optimize(args: argparse.Namespace) -> int:
                     }
                 )
 
+    repo_summary = {
+        "repo_count": repo_rep.repo_count,
+        "repos_with_ci": repo_rep.repos_with_ci,
+        "repos_dirty": repo_rep.repos_dirty,
+    }
+    db_path = _resolve_state_db(args.state_db, manifest)
+    if db_path:
+        store = LifecycleStore(db_path)
+        try:
+            store.record_optimization(repo_summary, recommendations)
+        finally:
+            store.close()
+
     print(
         json.dumps(
             {
-                "repo_summary": {
-                    "repo_count": repo_rep.repo_count,
-                    "repos_with_ci": repo_rep.repos_with_ci,
-                    "repos_dirty": repo_rep.repos_dirty,
-                },
+                "repo_summary": repo_summary,
                 "recommendations": recommendations,
             },
             indent=2,
@@ -393,6 +430,7 @@ def _cmd_dashboard(args: argparse.Namespace) -> int:
         host=args.host,
         port=args.port,
         sync_on_start=args.sync_on_start,
+        patrol_interval_s=args.interval,
     )
 
 
@@ -411,6 +449,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_inspect.add_argument("--out", default="out", help="Output evidence directory")
     p_inspect.add_argument("--dash", action="store_true", help="Stream evidence to Acahti Argos")
     p_inspect.add_argument("--note", default="mothowl inspect", help="Note attached to --dash run")
+    p_inspect.add_argument("--state-db", default="", help="Optional SQLite state DB path to persist run")
     p_inspect.add_argument("--json", action="store_true", help="Emit JSON output")
     p_inspect.set_defaults(func=_cmd_inspect)
 
@@ -431,6 +470,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_opt = sub.add_parser("optimize", help="Generate ranked optimization recommendations")
     p_opt.add_argument("--manifest", required=True)
     p_opt.add_argument("--root", default="")
+    p_opt.add_argument("--state-db", default="", help="Optional SQLite state DB path to persist run")
     p_opt.set_defaults(func=_cmd_optimize)
 
     p_guard = sub.add_parser("guard", help="Classify L0-L3 action safety or verify HMAC webhook")
@@ -450,6 +490,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_dash.add_argument("--host", default="127.0.0.1", help="Bind address (non-loopback enforces bearer auth)")
     p_dash.add_argument("--port", type=int, default=7420, help="HTTP port")
     p_dash.add_argument("--sync-on-start", action="store_true", help="Run initial inspect+optimize warmup in background")
+    p_dash.add_argument("--interval", type=int, default=600, help="Background auto-patrol interval in seconds (0 to disable)")
     p_dash.set_defaults(func=_cmd_dashboard)
 
     return parser

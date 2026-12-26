@@ -71,6 +71,16 @@ CREATE TABLE IF NOT EXISTS ops_tasks (
 
 CREATE INDEX IF NOT EXISTS idx_ops_tasks_dedup ON ops_tasks(dedup_key);
 CREATE INDEX IF NOT EXISTS idx_ops_tasks_status ON ops_tasks(runner_status);
+
+CREATE TABLE IF NOT EXISTS activity_events (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    kind TEXT NOT NULL,
+    stage TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'info',
+    summary TEXT NOT NULL,
+    meta_json TEXT NOT NULL DEFAULT '{}',
+    created_at TEXT NOT NULL
+);
 """
 
 _OPEN_STATUSES = ("open", "queued", "running", "idle", "blocked", "failed")
@@ -94,6 +104,74 @@ class LifecycleStore:
     def close(self) -> None:
         with self._lock:
             self._conn.close()
+
+    def _record_event_locked(
+        self,
+        kind: str,
+        stage: str,
+        summary: str,
+        *,
+        status: str = "info",
+        meta: dict[str, Any] | None = None,
+        now: str | None = None,
+    ) -> int:
+        ts = now or _utc_now()
+        cur = self._conn.execute(
+            "INSERT INTO activity_events (kind, stage, status, summary, meta_json, created_at) "
+            "VALUES (?, ?, ?, ?, ?, ?)",
+            (kind, stage, status, summary[:280], json.dumps(meta or {}, ensure_ascii=False), ts),
+        )
+        self._conn.execute(
+            "DELETE FROM activity_events WHERE id NOT IN "
+            "(SELECT id FROM activity_events ORDER BY id DESC LIMIT 200)"
+        )
+        return int(cur.lastrowid or 0)
+
+    def record_event(
+        self,
+        kind: str,
+        stage: str,
+        summary: str,
+        *,
+        status: str = "info",
+        meta: dict[str, Any] | None = None,
+    ) -> int:
+        """Append a live heartbeat/lifecycle event to the 200-item ring buffer."""
+        with self._lock:
+            eid = self._record_event_locked(kind, stage, summary, status=status, meta=meta)
+            self._conn.commit()
+            return eid
+
+    def list_events(self, limit: int = 25) -> list[dict[str, Any]]:
+        """Return newest lifecycle/heartbeat events first."""
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT id, kind, stage, status, summary, meta_json, created_at "
+                "FROM activity_events ORDER BY id DESC LIMIT ?",
+                (limit,),
+            ).fetchall()
+        return [
+            {
+                "id": int(r["id"]),
+                "kind": str(r["kind"]),
+                "stage": str(r["stage"]),
+                "status": str(r["status"]),
+                "summary": str(r["summary"]),
+                "meta": json.loads(r["meta_json"] or "{}"),
+                "created_at": str(r["created_at"]),
+            }
+            for r in rows
+        ]
+
+    def latest_inspection_meta(self) -> dict[str, Any] | None:
+        """Lightweight metadata query for the latest inspection run (used by heartbeat polling)."""
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT id, stamp, env, status, pass_count, fail_count, skip_count, "
+                "min_tls_days, sls_apps, sls_total_lines, unexpected_clusters, "
+                "argos_sid, argos_url, created_at FROM inspection_runs ORDER BY id DESC LIMIT 1"
+            ).fetchone()
+        return dict(row) if row is not None else None
 
     def _upsert_task_locked(
         self,
@@ -279,6 +357,26 @@ class LifecycleStore:
                     now=now,
                 )
 
+            pass_cnt = int(summary.get("pass", 0))
+            fail_cnt = int(summary.get("fail", 0))
+            run_status = str(report.get("status") or "pass")
+            ev_msg = f"{pass_cnt}/{pass_cnt + fail_cnt} checks pass · {len(volumes)} SLS apps"
+            if argos_sid:
+                ev_msg += f" · Argos #{argos_sid}"
+            self._record_event_locked(
+                "inspect.completed",
+                "inspect",
+                ev_msg,
+                status=run_status,
+                meta={
+                    "run_id": run_id,
+                    "argos_sid": argos_sid,
+                    "min_tls_days": min_tls,
+                    "fail_count": fail_cnt,
+                },
+                now=now,
+            )
+
             self._conn.commit()
             return run_id
 
@@ -320,6 +418,14 @@ class LifecycleStore:
                     evidence={"recommendation": rec, "optimization_run_id": run_id},
                     now=now,
                 )
+            self._record_event_locked(
+                "optimize.completed",
+                "optimize",
+                f"{int(repo_summary.get('repo_count', 0))} repos audited · {len(recommendations)} proposals",
+                status="info",
+                meta={"run_id": run_id, "proposals": len(recommendations)},
+                now=now,
+            )
             self._conn.commit()
             return run_id
 
@@ -475,12 +581,12 @@ class LifecycleStore:
             "findings": payload.get("findings") or {},
         }
 
-    def list_inspection_history(self, limit: int = 12) -> list[dict[str, Any]]:
+    def list_inspection_history(self, limit: int = 24) -> list[dict[str, Any]]:
         with self._lock:
             rows = self._conn.execute(
                 "SELECT id, stamp, env, status, pass_count, fail_count, skip_count, "
                 "min_tls_days, sls_apps, sls_total_lines, unexpected_clusters, "
-                "argos_sid, argos_url, created_at "
+                "suppressed_clusters, expired_clusters, argos_sid, argos_url, created_at "
                 "FROM inspection_runs ORDER BY id DESC LIMIT ?",
                 (limit,),
             ).fetchall()

@@ -1,25 +1,25 @@
-// Interactive client-side showcase of the Mothowl (/motou/) full-lifecycle Dashboard.
+// Interactive client-side showcase of the Mothowl (/motou/) v0.4.0 visual Dashboard.
 // Uses 100% synthetic tenant-free example data (api.acme.example, billing-worker, MO-101..MO-105).
 
 export function dashboardDemoPage(lang) {
   const isZh = lang === "zh";
   const t = isZh
     ? {
-        eyebrow: "互动沙箱 · mothowl dashboard",
-        title: "巡检 · 运维 · 优化全流程控制台预览",
-        lead: "所有运行数据均为虚构演示样例。真实部署时运行下方命令，即可直连你的 benchyard-cn（/api/mcp）或复用 Acahti Benchyard Runner。",
+        eyebrow: "互动沙箱 · mothowl dashboard v0.4",
+        title: "实时心跳 · 动态闭环 · 零文字墙控制台",
+        lead: "所有数据均为虚构样例。本地启动时自动启用 10m 内置巡航与双整点 Cron 同步入库，实时显示雷达心跳、24 格时间轴、TLS 标尺与图形执行抽屉。",
         cmdLabel: "本地启动真实控制台：",
-        openNote: "点击任意 MO-N 任务行即可打开右侧 Benchyard 执行抽屉，体验「派发会话」与「Steer 追问」。",
+        openNote: "点击任意 MO-N 任务行展开图形执行抽屉，体验 4 步门禁进度条、Diff 比例条与 Steer 追问。",
       }
     : {
-        eyebrow: "Interactive Sandbox · mothowl dashboard",
-        title: "Full-Lifecycle Console Preview",
-        lead: "Simulated data only. Run the command below against your fleet manifest to connect your own benchyard-cn (/api/mcp) or Acahti Benchyard Runner.",
+        eyebrow: "Interactive Sandbox · mothowl dashboard v0.4",
+        title: "Live Heartbeat · Animated Loop · Zero Text Blocks",
+        lead: "Simulated data only. Locally, Mothowl runs a 10m built-in patrol loop synced with Benchyard Cron schedules, displaying live pulse countdowns, a 24-slot heartbeat strip, TLS horizon bars, and a graphical execution drawer.",
         cmdLabel: "Run locally against your fleet:",
-        openNote: "Click any MO-N task row to open the right-side Benchyard Execution Drawer and simulate Dispatch or Steer.",
+        openNote: "Click any MO-N task row to open the graphical Execution Drawer with a 4-step guard stepper and visual diff bars.",
       };
 
-  const html = `<section class="landing-hero" style="padding-bottom:1.5rem">
+  return `<section class="landing-hero" style="padding-bottom:1.5rem">
   <div class="landing-inner">
     <div class="landing-hero-copy">
       <p class="eyebrow">${t.eyebrow}</p>
@@ -27,7 +27,7 @@ export function dashboardDemoPage(lang) {
       <p class="lead">${t.lead}</p>
       <div class="demo-cmd-box">
         <span>${t.cmdLabel}</span>
-        <code>mothowl dashboard --manifest ~/.config/mothowl/fleet.yaml --root ~/workspace --port 7420 --sync-on-start</code>
+        <code>mothowl dashboard --manifest ~/.config/mothowl/fleet.yaml --root ~/workspace --port 7420 --interval 600 --sync-on-start</code>
       </div>
     </div>
   </div>
@@ -47,109 +47,134 @@ export function dashboardDemoPage(lang) {
   const state = {
     view: "overview",
     selectedId: null,
+    selectedSlot: 15,
+    tick: 412,
+    timeline: [
+      { at: "00:00", status: "pass", detail: "28/28 pass · TLS 43d" },
+      { at: "00:30", status: "pass", detail: "28/28 pass · TLS 43d" },
+      { at: "01:00", status: "pass", detail: "28/28 pass · TLS 43d" },
+      { at: "01:30", status: "pass", detail: "28/28 pass · TLS 43d" },
+      { at: "02:00", status: "fail", detail: "27/28 · edge-gw 6.1s" },
+      { at: "02:30", status: "pass", detail: "28/28 pass · recovered" },
+      { at: "03:00", status: "pass", detail: "28/28 pass · TLS 43d" },
+      { at: "03:30", status: "pass", detail: "28/28 pass · TLS 43d" },
+      { at: "04:00", status: "pass", detail: "28/28 pass · TLS 43d" },
+      { at: "04:30", status: "pass", detail: "28/28 pass · TLS 43d" },
+      { at: "05:00", status: "pass", detail: "28/28 pass · TLS 43d" },
+      { at: "05:30", status: "pass", detail: "28/28 pass · TLS 43d" },
+      { at: "06:00", status: "fail", detail: "27/28 · billing retry spike" },
+      { at: "06:30", status: "pass", detail: "28/28 pass · TLS 43d" },
+      { at: "07:00", status: "pass", detail: "28/28 pass · TLS 43d" },
+      { at: "07:30", status: "pass", detail: "28/28 pass · Argos #demo77a1" }
+    ],
     tasks: [
       {
         id: 101, ref: "MO-101", stage: "ops", category: "log-fingerprint", priority: "P1",
         guard: "L2_GITOPS_PR", target: "billing-worker", status: "running", hits: 42, backend: "benchyard_mcp",
-        session: "MO-101 [ops/billing-worker] TimeoutError retrying charge",
-        detail: zh ? "15m 日志指纹 fp_9c41e0b2 命中 42 次，凭据已脱敏 token=[REDACTED]。" : "Fingerprint fp_9c41e0b2 hit 42x in 15m with token=[REDACTED].",
+        fp: "fp_9c41e0b2",
+        detail: zh ? "TimeoutError retrying charge token=[REDACTED] req=<UUID>" : "TimeoutError retrying charge token=[REDACTED] req=<UUID>",
         messages: [
-          { role: "mothowl", at: "04:12", text: zh ? "已派发至 benchyard-cn 隔离 worktree ($HOME/wt/MO-101)。" : "Dispatched to benchyard-cn isolated worktree ($HOME/wt/MO-101)." },
-          { role: "assistant", at: "04:14", text: zh ? "定位到 payment_client.py 连接池超时未设退避上限，正在补齐单测并准备 PR。" : "Found unbounded retry backoff in payment_client.py. Adding unit test & preparing PR." }
+          { role: "mothowl", at: "07:12", text: zh ? "已派发至隔离 worktree ($HOME/wt/MO-101)。" : "Dispatched to isolated worktree ($HOME/wt/MO-101)." },
+          { role: "assistant", at: "07:14", text: zh ? "定位到 payment_client.py 连接池超时未设退避上限，正在补单测。" : "Found unbounded retry backoff in payment_client.py. Adding unit test." }
         ],
         changes: [{ path: "services/billing/payment_client.py", added: 18, removed: 4 }, { path: "tests/test_payment_retry.py", added: 31, removed: 0 }]
       },
       {
         id: 102, ref: "MO-102", stage: "optimize", category: "tls", priority: "P2",
         guard: "L2_GITOPS_PR", target: "api.acme.example", status: "open", hits: 3, backend: "",
-        session: "",
-        detail: zh ? "TLS 证书剩余 19 天（预警阈值 30 天），建议提 GitOps PR 核查自动续期。" : "TLS certificate expires in 19 days (threshold 30d). Recommend GitOps PR to check renewal job.",
+        fp: "tls_19d_api",
+        detail: zh ? "TLS 证书剩余 19 天（预警阈值 30 天）" : "TLS certificate expires in 19 days (threshold 30d)",
         messages: [], changes: []
       },
       {
         id: 103, ref: "MO-103", stage: "optimize", category: "log-volume", priority: "P2",
         guard: "L2_GITOPS_PR", target: "search-indexer", status: "idle", hits: 5, backend: "acahti_delegate",
-        session: "I-442 [platform] Sample debug logs in search-indexer",
-        detail: zh ? "15 分钟产生 418,200 行日志（主要为 DEBUG 级别健康探测），可节省 72% 存储费。" : "418,200 lines in 15m (mostly DEBUG health checks). Sampling saves ~72% log cost.",
+        fp: "vol_418k",
+        detail: zh ? "15m 产生 418,200 行 DEBUG 探测日志" : "418,200 DEBUG health-check lines in 15m",
         messages: [
-          { role: "assistant", at: "03:45", text: zh ? "已提交降采样 PR #88，CI 全绿，等待人工合入。" : "Opened sampling PR #88; CI green, waiting for human review." }
+          { role: "assistant", at: "06:45", text: zh ? "已提交降采样 PR #88，等待人工合入。" : "Opened sampling PR #88 for review." }
         ],
         changes: [{ path: "charts/search-indexer/values.yaml", added: 2, removed: 1 }]
       },
       {
-        id: 104, ref: "MO-104", stage: "optimize", category: "upstream-drift", priority: "P2",
-        guard: "L2_GITOPS_PR", target: "gateway-fork", status: "open", hits: 2, backend: "",
-        session: "",
-        detail: zh ? "落后上游仓库 14 个提交，含 1 个连接复用修复。" : "14 commits behind upstream, including 1 keep-alive connection fix.",
-        messages: [], changes: []
-      },
-      {
         id: 105, ref: "MO-105", stage: "inspect", category: "probe", priority: "P3",
         guard: "L0_OBSERVE", target: "edge-docs", status: "done", hits: 1, backend: "benchyard_mcp",
-        session: "MO-105 [inspect/edge-docs] Latency spike verified",
-        detail: zh ? "边缘节点短暂抖动，已通过复测核销归档。" : "Transient edge latency spike cleared and verified green.",
+        fp: "lat_edge_ok",
+        detail: zh ? "边缘节点短暂抖动已自动复测通过并归档。" : "Transient edge latency spike cleared and verified green.",
         messages: [], changes: []
       }
     ]
   };
   const esc = (s) => String(s ?? "").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
   const tone = (st) => (st==="running"||st==="done"||st==="pass") ? "is-good" : (st==="P1"||st==="fail") ? "is-bad" : (st==="P2"||st==="queued") ? "is-amber" : "is-info";
+  const ring = (ratio, color, txt) => {
+    const r = 18, c = 2 * Math.PI * r;
+    return '<svg class="dm-ring" viewBox="0 0 44 44" aria-hidden="true"><circle cx="22" cy="22" r="' + r + '" fill="none" stroke="var(--muted)" stroke-width="4.5"/><circle cx="22" cy="22" r="' + r + '" fill="none" stroke="' + color + '" stroke-width="4.5" stroke-linecap="round" stroke-dasharray="' + (c * ratio).toFixed(1) + ' ' + c.toFixed(1) + '"/><text x="22" y="22" transform="rotate(90 22 22)" text-anchor="middle" dominant-baseline="central" fill="var(--foreground)" font-family="var(--mono)" font-size="9.5" font-weight="700">' + esc(txt) + '</text></svg>';
+  };
   const renderDrawer = () => {
     const t = state.tasks.find((x) => x.id === state.selectedId);
     if (!t) return "";
+    const isDone = t.status === "done";
     return '<div class="dm-drawer"><div class="dm-drawer-head"><div><code>' + esc(t.ref) + '</code> <span class="dm-pill ' + tone(t.priority) + '">' + esc(t.priority) + '</span> <span class="dm-pill is-info">' + esc(t.guard) + '</span><h3 style="margin:6px 0 2px">' + esc(t.target) + '</h3><small style="color:var(--muted-foreground)">' + esc(t.detail) + '</small></div><button class="btn" data-dm-close>' + (zh ? "关闭" : "Close") + '</button></div>'
-      + '<div class="dm-strip"><div><strong>Benchyard Runner</strong> ' + (t.backend ? '<span class="dm-pill is-info">' + esc(t.backend) + '</span>' : '') + (t.session ? ' <code>' + esc(t.session) + '</code>' : '') + '</div>'
-      + '<div style="display:flex;gap:6px">' + (!t.backend ? '<button class="btn btn-primary" data-dm-dispatch="' + t.id + '">' + (zh ? "派发至 Benchyard" : "Dispatch to Benchyard") + '</button>' : '') + (t.status !== "done" ? '<button class="btn" data-dm-done="' + t.id + '">' + (zh ? "归档" : "Archive") + '</button>' : '') + '</div></div>'
+      + '<div class="dm-stepper"><div class="dm-step is-done">① ' + (zh ? "感知捕获" : "Detected") + '</div><div class="dm-step is-done">② ' + esc(t.guard) + '</div><div class="dm-step ' + (isDone ? "is-done" : (t.backend ? "is-active" : "")) + '">③ ' + (zh ? "Benchyard 会话" : "Session") + '</div><div class="dm-step ' + (isDone ? "is-done" : "") + '">④ ' + (zh ? "核销归档" : "Verified") + '</div></div>'
+      + '<div class="dm-strip"><div><strong>Benchyard Runner</strong> ' + (t.backend ? '<span class="dm-pill is-info">' + esc(t.backend) + '</span>' : '') + '</div>'
+      + '<div style="display:flex;gap:6px">' + (!t.backend ? '<button class="btn btn-primary" data-dm-dispatch="' + t.id + '">' + (zh ? "派发至 Benchyard" : "Dispatch to Benchyard") + '</button>' : '') + (!isDone ? '<button class="btn" data-dm-done="' + t.id + '">' + (zh ? "归档" : "Archive") + '</button>' : '') + '</div></div>'
+      + (t.changes.length ? '<div class="dm-files">' + t.changes.map((c) => {
+          const sum = Math.max(1, c.added + c.removed);
+          return '<div class="dm-diff"><code>' + esc(c.path) + '</code><span><b style="color:#34d399">+' + c.added + '</b> <b style="color:#f87171">-' + c.removed + '</b></span><i class="dm-diff-bar"><em style="width:' + Math.round((c.added/sum)*100) + '%;background:#34d399"></em><em style="width:' + Math.round((c.removed/sum)*100) + '%;background:#f87171"></em></i></div>';
+        }).join("") + '</div>' : '')
       + (t.messages.length ? '<div class="dm-msgs">' + t.messages.map((m) => '<div class="dm-msg"><div><code>' + esc(m.role) + '</code> <span>' + esc(m.at) + '</span></div><p>' + esc(m.text) + '</p></div>').join("") + '</div>' : '')
-      + (t.changes.length ? '<div class="dm-files"><strong>sessions_changes</strong>' + t.changes.map((c) => '<div><code>' + esc(c.path) + '</code> <span style="color:#34d399">+' + c.added + '</span> <span style="color:#f87171">-' + c.removed + '</span></div>').join("") + '</div>' : '')
       + '<div class="dm-steer"><input id="dm-steer-in" placeholder="' + (zh ? "模拟发送 steer 追问指令…" : "Simulate steering follow-up prompt…") + '" /><button class="btn btn-primary" data-dm-steer="' + t.id + '">' + (zh ? "发送" : "Send") + '</button></div></div>';
   };
   const render = () => {
     const active = state.tasks.filter((t) => t.status === "running" || t.status === "queued").length;
     const nav = [
       ["overview", zh ? "全景闭环" : "Overview"],
-      ["probes", zh ? "主动探针" : "Probes"],
-      ["logs", zh ? "日志指纹" : "Log intelligence"],
-      ["ops", zh ? "运维队列" : "Benchyard Ops"],
-      ["optimize", zh ? "持续优化" : "Optimization"]
+      ["probes", zh ? "探针标尺" : "Probes"],
+      ["logs", zh ? "日志时间线" : "Log timeline"],
+      ["ops", zh ? "运维队列" : "Benchyard Ops"]
     ];
+    const m = Math.floor(state.tick / 60), s = state.tick % 60;
+    const hb = '<div class="dm-hb"><div class="dm-hb-left"><i class="dm-dot"></i><strong>' + (zh ? "LIVE · 实时值守中" : "LIVE · Night-Watch Active") + '</strong></div><div class="dm-hb-right"><span>' + (zh ? "下次巡航" : "Next patrol") + ' <code id="dm-cd">' + m + 'm ' + s + 's</code></span><span class="dm-pill is-good">TLS 43d</span></div></div>';
     let body = "";
-    if (state.view === "overview" || state.view === "ops" || state.view === "optimize") {
-      const list = state.view === "optimize" ? state.tasks.filter((t) => t.stage === "optimize") : state.tasks;
-      body = '<div class="dm-rail">'
-        + '<div class="dm-stage"><small>' + (zh ? "① 巡检感知" : "① Sense") + '</small><strong>28/28</strong><span>HTTP + TLS + SLS</span></div>'
-        + '<div class="dm-stage"><small>' + (zh ? "② 脱敏分诊" : "② Triage") + '</small><strong>1</strong><span>SHA-256 cluster</span></div>'
-        + '<div class="dm-stage"><small>' + (zh ? "③ Benchyard 运维" : "③ Benchyard Ops") + '</small><strong>' + active + '</strong><span>sessions active</span></div>'
-        + '<div class="dm-stage"><small>' + (zh ? "④ 核验与优化" : "④ Optimize") + '</small><strong>3</strong><span>GitOps proposals</span></div>'
+    if (state.view === "overview" || state.view === "ops") {
+      const slot = state.timeline[state.selectedSlot] || state.timeline[state.timeline.length - 1];
+      body = hb
+        + '<div class="dm-topo">'
+        + '<div class="dm-node"><small>' + (zh ? "① 感知探针" : "① Sense") + '</small><div class="dm-node-row">' + ring(1, "#34d399", "100%") + '<div><strong>28/28</strong><span>HTTP + TLS</span></div></div></div>'
+        + '<div class="dm-node"><small>' + (zh ? "② 日志指纹" : "② Logs") + '</small><strong>33 apps</strong><span>418k / 15m</span><div class="dm-stack"><i style="width:18%;background:#f87171"></i><i style="width:12%;background:#fbbf24"></i><i style="width:70%;background:#38bdf8"></i></div></div>'
+        + '<div class="dm-node"><small>' + (zh ? "③ Benchyard" : "③ Runner") + '</small><strong>' + active + ' / 3</strong><span>MCP + Acahti</span></div>'
+        + '<div class="dm-node"><small>' + (zh ? "④ 仓群优化" : "④ Optimize") + '</small><div class="dm-node-row">' + ring(0.88, "#818cf8", "88%") + '<div><strong>49</strong><span>repos</span></div></div></div>'
         + '</div>'
-        + '<div class="table-scroll"><table class="dm-table"><thead><tr><th>ID</th><th>Stage</th><th>Target</th><th>Guard</th><th>Status</th><th>Hits</th></tr></thead><tbody>'
-        + list.map((t) => '<tr class="dm-row' + (state.selectedId===t.id?' is-sel':'') + '" data-dm-open="' + t.id + '"><td><code>' + esc(t.ref) + '</code></td><td>' + esc(t.stage) + '</td><td><code>' + esc(t.target) + '</code></td><td><span class="dm-pill is-info">' + esc(t.guard) + '</span></td><td><span class="dm-pill ' + tone(t.status) + '">' + esc(t.status) + '</span></td><td><code>×' + t.hits + '</code></td></tr>').join("")
-        + '</tbody></table></div>'
+        + '<div class="dm-strip-wrap"><div class="dm-bars">' + state.timeline.map((b, i) => '<button type="button" class="dm-bar is-' + b.status + (i === state.selectedSlot ? ' is-sel' : '') + '" data-dm-slot="' + i + '" title="' + esc(b.at + ' · ' + b.detail) + '"></button>').join("") + '</div><div class="dm-slot-meta"><span class="dm-pill ' + tone(slot.status) + '">' + esc(slot.status) + '</span><code>' + esc(slot.at) + '</code><span>' + esc(slot.detail) + '</span></div></div>'
+        + '<div class="dm-queue">' + state.tasks.map((t) => '<div class="dm-qrow' + (state.selectedId===t.id?' is-sel':'') + '" data-dm-open="' + t.id + '"><i class="dm-rail is-' + esc(t.priority) + '"></i><div><strong>' + esc(t.target) + '</strong><small><code>' + esc(t.ref) + '</code> · ' + esc(t.detail) + '</small></div><span class="dm-pill ' + tone(t.status) + '">' + esc(t.status) + '</span></div>').join("") + '</div>'
         + renderDrawer();
     } else if (state.view === "probes") {
-      body = '<div class="table-scroll"><table class="dm-table"><thead><tr><th>Probe</th><th>Code</th><th>Latency</th><th>TLS Horizon</th></tr></thead><tbody>'
-        + '<tr><td><code>api.acme.example/health</code></td><td><span class="dm-pill is-good">200</span></td><td>48 ms</td><td>19d</td></tr>'
-        + '<tr><td><code>auth.acme.example/ready</code></td><td><span class="dm-pill is-good">200</span></td><td>63 ms</td><td>84d</td></tr>'
-        + '<tr><td><code>docs.acme.example/</code></td><td><span class="dm-pill is-good">200</span></td><td>31 ms</td><td>112d</td></tr>'
-        + '</tbody></table></div>';
+      const items = [
+        ["api.acme.example", 48, 19, "is-amber"],
+        ["auth.acme.example", 63, 84, "is-good"],
+        ["docs.acme.example", 31, 112, "is-good"],
+        ["edge.acme.example", 210, 45, "is-good"]
+      ];
+      body = hb + '<div class="dm-vols">' + items.map(([n, ms, d, c]) => '<div class="dm-vol"><code>' + n + '</code><div><i style="width:' + Math.round((d/120)*100) + '%;background:' + (c==="is-amber"?"#fbbf24":"#34d399") + '"></i></div><code>' + d + 'd · ' + ms + 'ms</code></div>').join("") + '</div>';
     } else {
-      body = '<div class="dm-vols">'
-        + '<div class="dm-vol"><code>search-indexer</code><div><i style="width:94%;background:linear-gradient(90deg,#f59e0b,#ef4444)"></i></div><code>418,200</code></div>'
-        + '<div class="dm-vol"><code>billing-worker</code><div><i style="width:42%"></i></div><code>184,920</code></div>'
-        + '<div class="dm-vol"><code>ingress-proxy</code><div><i style="width:18%"></i></div><code>79,400</code></div>'
-        + '</div>'
-        + '<pre><code>[NEW] fp_9c41e0b2 · billing-worker (42x): TimeoutError retrying charge token=[REDACTED] req=&lt;UUID&gt;\\n[MUTED] fp_3a7d18f0 · OPS-142 (exp 2027-01-15): client aborted keep-alive peer=&lt;IP&gt;</code></pre>';
+      body = hb + '<div class="dm-log-tl">'
+        + '<div class="dm-log is-error"><span class="dm-pill is-bad">ERROR</span><span>billing-worker TimeoutError token=<b class="dm-mask">[REDACTED]</b> req=<b class="dm-mask">&lt;UUID&gt;</b></span></div>'
+        + '<div class="dm-log is-amber"><span class="dm-pill is-amber">WARN</span><span>search-indexer debug verbosity above 400k/15m budget</span></div>'
+        + '<div class="dm-log is-info"><span class="dm-pill is-info">INFO</span><span>ingress-proxy keep-alive healthy peer=<b class="dm-mask">&lt;IP&gt;</b></span></div>'
+        + '</div>';
     }
     root.innerHTML = '<div class="dm-layout"><aside class="dm-nav">'
       + nav.map(([k, lbl]) => '<button class="dm-nav-btn' + (state.view===k?' is-on':'') + '" data-dm-view="' + k + '">' + lbl + '</button>').join("")
       + '</aside><div class="dm-body">' + body + '</div></div>';
     root.querySelectorAll("[data-dm-view]").forEach((el) => el.addEventListener("click", () => { state.view = el.dataset.dmView; render(); }));
+    root.querySelectorAll("[data-dm-slot]").forEach((el) => el.addEventListener("click", () => { state.selectedSlot = Number(el.dataset.dmSlot); render(); }));
     root.querySelectorAll("[data-dm-open]").forEach((el) => el.addEventListener("click", () => { state.selectedId = Number(el.dataset.dmOpen); render(); }));
     root.querySelector("[data-dm-close]")?.addEventListener("click", () => { state.selectedId = null; render(); });
     root.querySelector("[data-dm-dispatch]")?.addEventListener("click", (e) => {
       const t = state.tasks.find((x) => x.id === Number(e.target.dataset.dmDispatch));
       if (!t) return;
-      t.backend = "benchyard_mcp"; t.status = "running"; t.session = t.ref + " [" + t.stage + "/" + t.target + "]";
+      t.backend = "benchyard_mcp"; t.status = "running";
       t.messages.push({ role: "mothowl", at: "now", text: zh ? "模拟：已调用 POST /api/mcp sessions_start。" : "Simulated: called POST /api/mcp sessions_start." });
       render();
     });
@@ -169,7 +194,11 @@ export function dashboardDemoPage(lang) {
     });
   };
   render();
+  setInterval(() => {
+    state.tick = state.tick > 1 ? state.tick - 1 : 600;
+    const el = document.getElementById("dm-cd");
+    if (el) el.textContent = Math.floor(state.tick / 60) + "m " + (state.tick % 60) + "s";
+  }, 1000);
 })();
 </script>`;
-  return html;
 }
