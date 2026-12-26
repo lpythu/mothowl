@@ -1,20 +1,20 @@
-// Interactive client-side showcase of the Mothowl (/motou/) v0.6.0 visual Dashboard.
+// Interactive client-side showcase of the Mothowl (/motou/) v0.7.0 visual Dashboard.
 // Uses 100% synthetic tenant-free example data (api.acme.example, billing-worker, MO-101..MO-105).
 
 export function dashboardDemoPage(lang) {
   const isZh = lang === "zh";
   const t = isZh
     ? {
-        eyebrow: "互动沙箱 · mothowl dashboard v0.6",
-        title: "实时心跳 · 动态闭环 · 零文字墙控制台",
-        lead: "所有数据均为虚构样例。本地启动时自动启用 10m 内置巡航与双整点 Cron 同步入库，实时显示雷达心跳、24 格时间轴、TLS 标尺与图形执行抽屉。",
+        eyebrow: "互动沙箱 · mothowl dashboard v0.7",
+        title: "实时心跳 · 自动闭环 · 零文字墙控制台",
+        lead: "所有数据均为虚构样例。支持四段式自治闭环漏斗、L1 瞬断自动重跑、探针/流水线转绿自动核销与 MTTR 实证卡片。",
         cmdLabel: "本地启动真实控制台：",
         openNote: "点击任意 MO-N 任务行展开图形执行抽屉，体验 4 步门禁进度条、Diff 比例条与 Steer 追问。",
       }
     : {
-        eyebrow: "Interactive Sandbox · mothowl dashboard v0.6",
-        title: "Live Heartbeat · Animated Loop · Zero Text Blocks",
-        lead: "Simulated data only. Locally, Mothowl runs a 10m built-in patrol loop synced with Benchyard Cron schedules, displaying live pulse countdowns, a 24-slot heartbeat strip, TLS horizon bars, and a graphical execution drawer.",
+        eyebrow: "Interactive Sandbox · mothowl dashboard v0.7",
+        title: "Live Heartbeat · Closed-Loop Proofs · Zero Text Blocks",
+        lead: "Simulated data only. Displays the 4-stage closed-loop funnel, L1 transient CI auto-reruns, automatic probe/pipeline closure, and MTTR verification proofs.",
         cmdLabel: "Run locally against your fleet:",
         openNote: "Click any MO-N task row to open the graphical Execution Drawer with a 4-step guard stepper and visual diff bars.",
       };

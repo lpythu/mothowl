@@ -34,6 +34,7 @@ from mothowl.dashboard_ui import LOGO_SVG, render_dashboard_html
 from mothowl.noise import evaluate_clusters, load_noise_rules
 from mothowl.omni import OmniEngine, save_omni_settings
 from mothowl.probes import run_probes, targets_from_manifest
+from mothowl.prom import run_prometheus_checks
 from mothowl.report import build_argos_report, stream_to_acahti, write_evidence_bundle
 from mothowl.repos import scan_workspace_repos
 from mothowl.sls import AliyunSLSClient
@@ -291,12 +292,16 @@ def run_inspection_into_store(
     findings: dict[str, Any] = {"volumes": [], "clusters": [], "noise_evaluation": {}}
 
     targets = targets_from_manifest(manifest)
-    _emit("probing", f"Probing {len(targets)} HTTP & TLS endpoints", 20)
+    _emit("probing", f"Probing {len(targets)} HTTP/TCP & TLS endpoints", 20)
     for res in run_probes(targets):
         cid = f"mothowl:probe-{_slug(res.name)}"
-        summary = f"HTTP {res.status_code} ({res.latency_s}s)"
-        if res.tls_days_remaining is not None:
-            summary += f", TLS {res.tls_days_remaining}d"
+        is_tcp = res.url.startswith("tcp://")
+        if is_tcp:
+            summary = f"TCP OK ({res.latency_s}s)" if res.ok else f"TCP FAIL ({res.latency_s}s)"
+        else:
+            summary = f"HTTP {res.status_code} ({res.latency_s}s)"
+            if res.tls_days_remaining is not None:
+                summary += f", TLS {res.tls_days_remaining}d"
         cases.append(
             {
                 "id": cid,
@@ -311,12 +316,33 @@ def run_inspection_into_store(
                 "error": res.error,
                 "metrics": {
                     "instance": res.instance,
+                    "protocol": "tcp" if is_tcp else "http",
                     "status_code": res.status_code,
                     "latency_s": res.latency_s,
                     "tls_days_remaining": res.tls_days_remaining,
                 },
             }
         )
+
+    prom_cfg = manifest.get("prometheus")
+    if isinstance(prom_cfg, dict) and prom_cfg.get("enabled", True):
+        _emit("k8s_metrics", "Querying Prometheus K8s nodes, deployments & pod health", 42)
+        for pchk in run_prometheus_checks(prom_cfg):
+            cases.append(
+                {
+                    "id": pchk.check_id,
+                    "slug": _slug(pchk.check_id),
+                    "title": pchk.title,
+                    "group": pchk.group,
+                    "pack": "mothowl",
+                    "iteration": 0,
+                    "status": "skip" if pchk.skipped else ("pass" if pchk.ok else "fail"),
+                    "elapsed_s": pchk.elapsed_s,
+                    "summary": pchk.summary,
+                    "error": pchk.error,
+                    "metrics": pchk.metrics,
+                }
+            )
 
     sls_cfg = manifest.get("sls")
     if isinstance(sls_cfg, dict) and sls_cfg.get("enabled", True):
@@ -344,6 +370,16 @@ def run_inspection_into_store(
             try:
                 volumes = client.query_app_volumes(window_s=window_s)
                 all_clusters = client.query_error_clusters(window_s=window_s)
+                extra_issues: list[str] = []
+                for extra_cli in AliyunSLSClient.extra_clients_from_env(sls_cfg):
+                    try:
+                        volumes.extend(extra_cli.query_app_volumes(window_s=window_s))
+                        all_clusters.extend(extra_cli.query_error_clusters(window_s=window_s))
+                    except Exception as extra_exc:
+                        extra_issues.append(
+                            f"extra logstore {extra_cli.label}: {type(extra_exc).__name__}: {sanitize_runner_text(str(extra_exc), 120)}"
+                        )
+                volumes.sort(key=lambda v: v.count, reverse=True)
                 ev = evaluate_clusters(all_clusters, rules)
                 findings["volumes"] = [v.to_dict() for v in volumes]
                 findings["clusters"] = [c.to_dict() for c in all_clusters]
@@ -352,7 +388,7 @@ def run_inspection_into_store(
                 fatal_unexpected = [
                     c for c in ev.unexpected if c.level in ("fatal", "panic", "critical")
                 ]
-                issues: list[str] = []
+                issues: list[str] = list(extra_issues)
                 if storm_apps:
                     issues.append("log storm: " + ", ".join(f"{v.app}={v.count}" for v in storm_apps))
                 if ev.expired:
@@ -1083,7 +1119,25 @@ def _make_handler(app: DashboardApp) -> type[http.server.BaseHTTPRequestHandler]
                         self._send_json(400, {"error": "app is required"})
                         return
                     around = int(body.get("around_ts") or time.time())
-                    lines = client.drilldown_context(app=app_name, around_ts=around, span_s=120)
+                    matched_extra = next(
+                        (c for c in AliyunSLSClient.extra_clients_from_env(sls_cfg) if c.label == app_name),
+                        None,
+                    )
+                    if matched_extra is not None and not matched_extra.has_app_tag:
+                        rows = matched_extra.query("*", around - 120, around + 120, line=120)
+                        lines = [
+                            {
+                                "timestamp": str(r.get("__time__") or ""),
+                                "pod": matched_extra.logstore,
+                                "line": sanitize_runner_text(
+                                    str(r.get("content") or r.get("message") or r.get("msg") or json.dumps({k: v for k, v in r.items() if not k.startswith("__")}, ensure_ascii=False)),
+                                    400,
+                                ),
+                            }
+                            for r in rows
+                        ]
+                    else:
+                        lines = client.drilldown_context(app=app_name, around_ts=around, span_s=120)
                     self._send_json(200, {"app": app_name, "around_ts": around, "lines": lines})
                     return
                 if path == "/api/runner/test":

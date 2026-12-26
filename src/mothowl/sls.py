@@ -55,6 +55,8 @@ class AliyunSLSClient:
         access_key_secret: str,
         base_url: str | None = None,
         timeout_s: float = 12.0,
+        has_app_tag: bool = True,
+        label: str = "",
     ) -> None:
         self.project = project
         self.logstore = logstore
@@ -63,6 +65,8 @@ class AliyunSLSClient:
         self.access_key_secret = access_key_secret
         self.base_url = (base_url or f"https://{project}.{endpoint}").rstrip("/")
         self.timeout_s = timeout_s
+        self.has_app_tag = has_app_tag
+        self.label = label.strip() or f"{project}/{logstore}"
 
     @classmethod
     def from_env(
@@ -86,7 +90,37 @@ class AliyunSLSClient:
             access_key_id=ak,
             access_key_secret=sk,
             base_url=str(cfg.get("base_url") or "").strip() or None,
+            has_app_tag=bool(cfg.get("has_app_tag", True)),
+            label=str(cfg.get("label") or "").strip(),
         )
+
+    @classmethod
+    def extra_clients_from_env(cls, cfg: dict[str, Any]) -> list["AliyunSLSClient"]:
+        """Build clients for optional secondary SLS logstores (e.g. non-ACK app logs)."""
+        extras = cfg.get("extra_logstores") or []
+        if not isinstance(extras, list):
+            return []
+        default_endpoint = str(cfg.get("endpoint") or "").strip()
+        default_ak_env = str(cfg.get("access_key_id_env") or "ALIBABA_CLOUD_ACCESS_KEY_ID")
+        default_sk_env = str(cfg.get("access_key_secret_env") or "ALIBABA_CLOUD_ACCESS_KEY_SECRET")
+        clients: list[AliyunSLSClient] = []
+        for item in extras:
+            if not isinstance(item, dict):
+                continue
+            merged = {
+                "project": item.get("project"),
+                "logstore": item.get("logstore") or "stdout",
+                "endpoint": item.get("endpoint") or default_endpoint,
+                "access_key_id_env": item.get("access_key_id_env") or default_ak_env,
+                "access_key_secret_env": item.get("access_key_secret_env") or default_sk_env,
+                "base_url": item.get("base_url") or "",
+                "has_app_tag": bool(item.get("has_app_tag", False)),
+                "label": item.get("label") or f"{item.get('project')}/{item.get('logstore')}",
+            }
+            cli = cls.from_env(merged)
+            if cli is not None:
+                clients.append(cli)
+        return clients
 
     def query(
         self,
@@ -144,6 +178,15 @@ class AliyunSLSClient:
         """Aggregate log volume per application tag inside the given window."""
         end = int(now_ts if now_ts is not None else time.time())
         start = end - max(60, int(window_s))
+        if not self.has_app_tag:
+            rows = self.query("* | select count(*) as cnt", start, end, line=1)
+            cnt = 0
+            if rows:
+                try:
+                    cnt = int(float(rows[0].get("cnt", 0)))
+                except (TypeError, ValueError):
+                    cnt = 0
+            return [AppVolume(app=self.label, count=cnt)]
         sql = (
             f'* | select "__tag__:app" as app, count(*) as cnt '
             f"group by app order by cnt desc limit {int(limit)}"
@@ -173,14 +216,17 @@ class AliyunSLSClient:
             extra_query.strip()
             or '(error or panic or traceback or fatal or "502 Bad Gateway" or "503 Service" or "504 Gateway" or "Internal Server Error")'
         )
-        sql = (
-            f'{base_filter} | select "__tag__:app" as app, '
-            f'"__tag__:_pod_name_" as pod, __time__ as ts, content limit {int(limit)}'
-        )
+        if self.has_app_tag:
+            sql = (
+                f'{base_filter} | select "__tag__:app" as app, '
+                f'"__tag__:_pod_name_" as pod, __time__ as ts, content limit {int(limit)}'
+            )
+        else:
+            sql = base_filter
         rows = self.query(sql, start, end, line=limit)
         records: list[dict[str, str]] = []
         for row in rows:
-            content = str(row.get("content") or "").strip()
+            content = str(row.get("content") or row.get("message") or row.get("msg") or "").strip()
             if not content:
                 content = json.dumps(
                     {
@@ -198,9 +244,10 @@ class AliyunSLSClient:
                 ).isoformat()
             elif ts_raw:
                 ts_iso = str(ts_raw)
+            app_name = str(row.get("app") or "").strip() if self.has_app_tag else self.label
             records.append(
                 {
-                    "app": str(row.get("app") or "untagged"),
+                    "app": app_name or (self.label if not self.has_app_tag else "untagged"),
                     "line": content,
                     "timestamp": ts_iso,
                 }

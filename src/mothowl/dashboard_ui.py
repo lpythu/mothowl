@@ -465,7 +465,7 @@ tbody tr:last-child td {{ border-bottom:0; }}
 .chk-row {{ display:flex; align-items:center; gap:8px; font-size:12.5px; color:var(--fg); padding:6px 0; }}
 .chk-row input {{ width:16px; height:16px; accent-color:var(--primary); }}
 /* Core Managed Instances Matrix */
-.inst-grid {{ display:grid; grid-template-columns:repeat(4, minmax(0,1fr)); gap:10px; }}
+.inst-grid {{ display:grid; grid-template-columns:repeat(auto-fit, minmax(210px, 1fr)); gap:10px; }}
 .inst-card {{
   border:1px solid var(--border); border-radius:12px; background:var(--card); padding:12px;
   display:grid; gap:7px; min-width:0; border-top:3px solid var(--primary);
@@ -483,6 +483,54 @@ tbody tr:last-child td {{ border-bottom:0; }}
 }}
 @media (max-width: 1120px) {{ .inst-grid {{ grid-template-columns:repeat(2, minmax(0,1fr)); }} }}
 @media (max-width: 640px) {{ .inst-grid {{ grid-template-columns:minmax(0,1fr); }} }}
+/* 4-Stage Closed-Loop Funnel, Active Remediations & Resolution Proofs */
+.loop-funnel {{
+  display:grid; grid-template-columns:repeat(4, minmax(0, 1fr)); gap:10px; margin-bottom:14px;
+}}
+.funnel-step {{
+  border:1px solid var(--border); border-radius:12px; background:var(--surface); padding:12px 14px;
+  display:grid; gap:4px; cursor:pointer; text-align:left; transition:border-color .15s, transform .15s;
+  min-width:0;
+}}
+.funnel-step:hover {{ border-color:var(--primary); transform:translateY(-1px); }}
+.funnel-step.active {{ border-color:var(--primary); background:var(--primary-soft); }}
+.funnel-step.is-fixing {{ border-top:3px solid var(--primary); }}
+.funnel-step.is-verifying {{ border-top:3px solid var(--amber); }}
+.funnel-step.is-verified {{ border-top:3px solid var(--good); }}
+.funnel-step.is-detected {{ border-top:3px solid var(--bad); }}
+.funnel-lbl {{ font:700 11px var(--mono); color:var(--fg-dim); display:flex; align-items:center; justify-content:space-between; gap:6px; }}
+.funnel-val {{ font:700 22px/1.15 var(--mono); }}
+.funnel-sub {{ font-size:11.5px; color:var(--fg-dim); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }}
+.remed-strip {{
+  display:grid; grid-template-columns:repeat(auto-fill, minmax(260px, 1fr)); gap:8px; margin-bottom:14px;
+}}
+.remed-card {{
+  border:1px solid rgba(56,189,248,.4); border-left:3px solid var(--primary);
+  border-radius:10px; background:var(--primary-soft); padding:9px 12px; cursor:pointer;
+  display:grid; gap:4px; min-width:0;
+}}
+.remed-card:hover {{ border-color:var(--primary); }}
+.proof-grid {{ display:grid; grid-template-columns:repeat(auto-fill, minmax(240px, 1fr)); gap:9px; }}
+.proof-card {{
+  border:1px solid rgba(52,211,153,.35); border-left:3px solid var(--good);
+  border-radius:10px; background:var(--card); padding:10px 12px; cursor:pointer;
+  display:grid; gap:5px; min-width:0; transition:border-color .15s;
+}}
+.proof-card:hover {{ border-color:var(--good); }}
+.proof-top {{ display:flex; justify-content:space-between; align-items:center; gap:6px; min-width:0; }}
+.proof-box {{
+  border:1px solid rgba(52,211,153,.4); border-left:3px solid var(--good);
+  border-radius:10px; background:var(--good-soft); padding:10px 12px; display:grid; gap:6px;
+}}
+.proof-box.is-healing {{ border-color:rgba(56,189,248,.45); border-left-color:var(--primary); background:var(--primary-soft); }}
+.mini-steps {{ display:inline-flex; align-items:center; gap:3px; margin-left:4px; vertical-align:middle; }}
+.mstep {{ width:11px; height:4px; border-radius:999px; background:var(--muted); }}
+.mstep.done {{ background:var(--good); }}
+.mstep.active {{ background:var(--primary); }}
+.mstep.warn {{ background:var(--amber); }}
+.q-tabs {{ display:flex; gap:5px; flex-wrap:wrap; align-items:center; }}
+@media (max-width: 960px) {{ .loop-funnel {{ grid-template-columns:repeat(2, minmax(0, 1fr)); }} }}
+@media (max-width: 640px) {{ .loop-funnel {{ grid-template-columns:repeat(2, minmax(0, 1fr)); gap:8px; }} .funnel-val {{ font-size:18px; }} }}
 </style>
 </head>
 <body>
@@ -529,6 +577,18 @@ const I18N = {{
     drilldown: "±2m 脱敏时间线",
     emptyTasks: "当前全量健康，暂无异常或待优化任务。",
     openArgos: "查看 Argos 证据",
+    loopDetected: "① 已捕获",
+    loopFixing: "② 自动修复中",
+    loopVerifying: "③ 待复验",
+    loopVerified: "④ 已复验闭环",
+    recentProofs: "最近已自动复验闭环实证（Proof Cards）",
+    activeRemed: "正在自动修复 / 自愈中",
+    tabAll: "全部",
+    tabFixing: "自动修复中",
+    tabOpen: "待处置",
+    tabVerified: "已复验闭环",
+    proofTitle: "自动复验闭环实证",
+    healingTitle: "L1 自愈执行中",
   }},
   en: {{
     liveIdle: "Night-Watch Active",
@@ -568,6 +628,18 @@ const I18N = {{
     drilldown: "±2m redacted timeline",
     emptyTasks: "All clear — zero open anomalies or optimization proposals.",
     openArgos: "View Argos",
+    loopDetected: "① Detected",
+    loopFixing: "② Remediating",
+    loopVerifying: "③ Verifying",
+    loopVerified: "④ Verified Closed",
+    recentProofs: "Recent Closed-Loop Proofs",
+    activeRemed: "Active Remediations",
+    tabAll: "All",
+    tabFixing: "Fixing",
+    tabOpen: "Open",
+    tabVerified: "Verified",
+    proofTitle: "Closed-Loop Resolution Proof",
+    healingTitle: "L1 Self-Healing Active",
   }},
 }};
 
@@ -592,6 +664,7 @@ const state = {{
   ssoProvider: "Acahti SSO",
   user: null,
   filterStatus: "",
+  taskFilter: "all",
 }};
 document.documentElement.dataset.theme = state.theme;
 
@@ -605,10 +678,10 @@ function showToast(msg) {{
 }}
 
 function statusTone(st) {{
-  if (["pass","ok","done","running"].includes(st)) return "pill-good";
+  if (["pass","ok","done","running","verified"].includes(st)) return "pill-good";
   if (["fail","failed","blocked","danger","P1"].includes(st)) return "pill-bad";
-  if (["queued","warning","warn","P2","L3_HUMAN_APPROVAL"].includes(st)) return "pill-amber";
-  if (["idle","L2_GITOPS_PR","info"].includes(st)) return "pill-info";
+  if (["queued","healing","warning","warn","P2","L3_HUMAN_APPROVAL","verifying"].includes(st)) return "pill-amber";
+  if (["idle","L2_GITOPS_PR","info","fixing"].includes(st)) return "pill-info";
   return "pill-muted";
 }}
 
@@ -1121,24 +1194,60 @@ function renderHeartbeatStrip(d) {{
   </section>`;
 }}
 
+function miniProgressTrack(loopStage) {{
+  const map = {{
+    detected: ["active", "", "", ""],
+    fixing: ["done", "active", "", ""],
+    verifying: ["done", "done", "warn", ""],
+    verified: ["done", "done", "done", "done"],
+    muted: ["done", "", "", ""],
+  }};
+  const arr = map[loopStage] || map.detected;
+  return `<span class="mini-steps" title="${{esc(loopStage || "detected")}}">${{arr.map((c) => `<i class="mstep ${{c}}"></i>`).join("")}}</span>`;
+}}
+
+function proofLabel(vb) {{
+  const zh = state.lang === "zh";
+  const m = {{
+    probe_verified_pass: zh ? "探针复测通过" : "probe pass",
+    pipeline_green: zh ? "流水线转绿" : "CI green",
+    canary_recovered: zh ? "金丝雀恢复" : "canary ok",
+    log_fingerprint_cleared: zh ? "日志指纹清零" : "fp cleared",
+    policy_clean: zh ? "策略合规" : "policy clean",
+    acahti_item_done: zh ? "Acahti 事项完成" : "item done",
+    l1_auto_rerun: zh ? "L1 自动重跑" : "L1 rerun",
+  }};
+  return m[vb] || vb || "";
+}}
+
 function renderTaskQueue(tasks) {{
   if (!tasks.length) return `<div class="card-body"><p class="notice">${{esc(tr("emptyTasks"))}}</p></div>`;
-  return `<div class="q-list">${{tasks.map((t) => `<div class="q-row" data-task="${{t.id}}" role="button" tabindex="0">
-    <div class="q-rail ${{esc(t.priority)}}"></div>
-    <div class="q-main">
-      <div class="q-title">${{esc(t.title)}}</div>
-      <div class="q-meta">
-        <code>${{esc(t.ref)}}</code>
-        <span class="pill pill-muted">${{esc(t.stage)}}</span>
-        <code>${{esc(t.target)}}</code>
-        <span class="pill ${{statusTone(t.autonomy_level)}}">${{esc(t.autonomy_level)}}</span>
+  return `<div class="q-list">${{tasks.map((t) => {{
+    const ls = t.loop_stage || (t.runner_status === "done" ? "verified" : "detected");
+    const res = t.resolution || {{}};
+    const badgeTxt = res.verified_by
+      ? proofLabel(res.verified_by)
+      : (t.runner_status === "healing" ? (proofLabel(res.action) || "healing") : t.runner_status);
+    const badgeTone = res.verified_by ? "pill-good" : statusTone(t.runner_status);
+    const mttrTxt = res.mttr_s != null ? `MTTR ${{fmtDur(res.mttr_s)}}` : `×${{t.hit_count}}`;
+    return `<div class="q-row" data-task="${{t.id}}" role="button" tabindex="0">
+      <div class="q-rail ${{ls === "verified" ? "P3" : esc(t.priority)}}" style="${{ls === "verified" ? "background:var(--good)" : ""}}"></div>
+      <div class="q-main">
+        <div class="q-title">${{esc(t.title)}}</div>
+        <div class="q-meta">
+          <code>${{esc(t.ref)}}</code>
+          <span class="pill pill-muted">${{esc(t.stage)}}</span>
+          <code>${{esc(t.target)}}</code>
+          <span class="pill ${{statusTone(t.autonomy_level)}}">${{esc(t.autonomy_level)}}</span>
+          ${{miniProgressTrack(ls)}}
+        </div>
       </div>
-    </div>
-    <div class="q-right">
-      <span class="pill ${{statusTone(t.runner_status)}}">${{esc(t.runner_status)}}</span>
-      <code>×${{t.hit_count}}</code>
-    </div>
-  </div>`).join("")}}</div>`;
+      <div class="q-right">
+        <span class="pill ${{badgeTone}}">${{esc(badgeTxt)}}</span>
+        <code>${{esc(mttrTxt)}}</code>
+      </div>
+    </div>`;
+  }}).join("")}}</div>`;
 }}
 
 function renderInstances(d) {{
@@ -1167,8 +1276,68 @@ function renderInstances(d) {{
   </div></div></section>`;
 }}
 
+function renderClosedLoopFunnel(d) {{
+  const p = d.pipeline || {{}};
+  const det = Number(p.detected_count ?? p.open_tasks ?? 0);
+  const fix = Number(p.fixing_count ?? p.running_sessions ?? 0);
+  const ver = Number(p.verifying_count ?? 0);
+  const done = Number(p.verified_count ?? p.done_tasks ?? 0);
+  const autoN = Number(p.auto_verified_count ?? 0);
+  const l1N = Number(p.l1_healed_count ?? 0);
+  const avgMttr = p.avg_mttr_s != null ? fmtDur(p.avg_mttr_s) : "—";
+  const cards = [
+    ["open", "is-detected", tr("loopDetected"), det, state.lang === "zh" ? "待分派或观测" : "awaiting triage"],
+    ["fixing", "is-fixing", tr("loopFixing"), fix, state.lang === "zh" ? `${{l1N}} 次 L1 自愈` : `${{l1N}} L1 auto-heals`],
+    ["verifying", "is-verifying", tr("loopVerifying"), ver, state.lang === "zh" ? "复测 / 待合入" : "awaiting re-check"],
+    ["verified", "is-verified", tr("loopVerified"), done, `${{autoN}} auto · MTTR ${{avgMttr}}`],
+  ];
+  return `<section class="loop-funnel" aria-label="Closed-loop funnel">${{cards.map(([fk, cls, lbl, val, sub]) => `
+    <button type="button" class="funnel-step ${{cls}}${{state.taskFilter === fk ? " active" : ""}}" data-tfilter="${{fk}}">
+      <span class="funnel-lbl"><span>${{esc(lbl)}}</span>${{fk === "fixing" && fix > 0 ? `<i class="live-dot scanning"></i>` : ""}}</span>
+      <strong class="funnel-val">${{val}}</strong>
+      <span class="funnel-sub">${{esc(sub)}}</span>
+    </button>
+  `).join("")}}</section>`;
+}}
+
+function renderActiveRemediations(d) {{
+  const items = (d.pipeline || {{}}).active_remediations || [];
+  if (!items.length) return "";
+  return `<section class="card" style="margin-bottom:14px"><div class="card-head">
+    <h2 style="display:flex;align-items:center;gap:8px"><i class="live-dot scanning"></i>${{tr("activeRemed")}}</h2>
+    <span class="pill pill-info">${{items.length}} active</span>
+  </div><div class="card-body" style="padding-bottom:6px"><div class="remed-strip">
+    ${{items.map((it) => `<div class="remed-card" data-task="${{it.id}}">
+      <div class="proof-top"><code>${{esc(it.ref)}} · ${{esc(it.target)}}</code><span class="pill pill-amber">${{esc(proofLabel(it.action) || it.runner_status)}}</span></div>
+      <div style="font-size:12.5px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${{esc(it.title)}}</div>
+      ${{it.summary ? `<div style="font-size:11.5px;color:var(--fg-dim);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${{esc(it.summary)}}</div>` : ""}}
+    </div>`).join("")}}
+  </div></div></section>`;
+}}
+
+function renderRecentProofs(d) {{
+  const items = (d.pipeline || {{}}).recent_proofs || [];
+  if (!items.length) return "";
+  return `<section class="card" style="margin-bottom:14px"><div class="card-head">
+    <h2>${{tr("recentProofs")}}</h2>
+    <span class="pill pill-good">${{items.length}} verified</span>
+  </div><div class="card-body"><div class="proof-grid">
+    ${{items.slice(0, 6).map((it) => {{
+      const res = it.resolution || {{}};
+      return `<div class="proof-card" data-task="${{it.id}}">
+        <div class="proof-top"><code>${{esc(it.ref)}}</code><span class="pill pill-good">${{esc(proofLabel(res.verified_by) || "done")}}</span></div>
+        <div style="font-size:12.5px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${{esc(it.title)}}</div>
+        <div style="display:flex;justify-content:space-between;align-items:center;font:600 11px var(--mono);color:var(--fg-dim)">
+          <span>${{res.mttr_s != null ? "MTTR " + esc(fmtDur(res.mttr_s)) : esc(it.target)}}</span>
+          <span>${{esc(fmtClock(it.resolved_at))}}</span>
+        </div>
+      </div>`;
+    }}).join("")}}
+  </div></div></section>`;
+}}
+
 function renderOverview(d) {{
-  const cases = (d.latest_inspection?.report?.cases || []).filter((c) => c.group !== "logs" && c.group !== "compute");
+  const cases = (d.latest_inspection?.report?.cases || []).filter((c) => c.group !== "logs" && c.group !== "compute" && c.group !== "k8s");
   const tlsItems = cases
     .filter((c) => c.metrics && c.metrics.tls_days_remaining != null)
     .sort((a, b) => a.metrics.tls_days_remaining - b.metrics.tls_days_remaining)
@@ -1176,13 +1345,34 @@ function renderOverview(d) {{
   const latItems = [...cases]
     .sort((a, b) => (b.elapsed_s || 0) - (a.elapsed_s || 0))
     .slice(0, 6);
+  const allTasks = d.tasks || [];
+  const filteredTasks = allTasks.filter((t) => {{
+    const ls = t.loop_stage || (t.runner_status === "done" ? "verified" : "detected");
+    if (state.taskFilter === "fixing") return ls === "fixing" || ls === "verifying";
+    if (state.taskFilter === "verifying") return ls === "verifying";
+    if (state.taskFilter === "open") return ls === "detected";
+    if (state.taskFilter === "verified") return ls === "verified" || t.runner_status === "done";
+    return true;
+  }});
+  const tabs = [
+    ["all", tr("tabAll")],
+    ["fixing", tr("tabFixing")],
+    ["open", tr("tabOpen")],
+    ["verified", tr("tabVerified")],
+  ];
   return `
   ${{renderTopology(d)}}
+  ${{renderClosedLoopFunnel(d)}}
+  ${{renderActiveRemediations(d)}}
   ${{renderInstances(d)}}
+  ${{renderRecentProofs(d)}}
   ${{renderHeartbeatStrip(d)}}
   <div class="grid-2">
-    <section class="card"><div class="card-head"><h2>${{tr("queueTitle")}}</h2><span class="pill pill-info">${{d.tasks.length}} total</span></div>
-      ${{renderTaskQueue(d.tasks.slice(0, 10))}}
+    <section class="card"><div class="card-head">
+      <h2>${{tr("queueTitle")}}</h2>
+      <div class="q-tabs">${{tabs.map(([k, l]) => `<button type="button" class="btn btn-sm${{state.taskFilter === k ? " btn-primary" : ""}}" data-tfilter="${{k}}">${{esc(l)}}</button>`).join("")}}<span class="pill pill-info">${{filteredTasks.length}}</span></div>
+    </div>
+      ${{renderTaskQueue(filteredTasks.slice(0, 12))}}
     </section>
     <div style="display:grid;gap:14px">
       <section class="card" style="margin:0"><div class="card-head"><h2>${{tr("tlsTitle")}}</h2></div><div class="card-body">
@@ -1235,7 +1425,7 @@ function renderProbes(d) {{
         <td><span class="pill ${{statusTone(c.status)}}">${{esc(c.status)}}</span></td>
         <td><span class="inline-bar"><i style="width:${{lPct}}%;background:${{lCol}}"></i></span><code>${{sec.toFixed(2)}}s</code></td>
         <td>${{days != null ? `<span class="inline-bar"><i style="width:${{tPct}}%;background:${{tCol}}"></i></span><code>${{days}}d</code>` : `<span style="color:var(--fg-dim)">—</span>`}}</td>
-        <td style="font-size:12px;color:var(--fg-dim)">${{esc(c.error || (c.metrics?.status_code != null ? "HTTP " + c.metrics.status_code : (c.summary || "—")))}}</td>
+        <td style="font-size:12px;color:var(--fg-dim)">${{esc(c.error || c.summary || (c.metrics?.status_code ? "HTTP " + c.metrics.status_code : "—"))}}</td>
       </tr>`;
     }}).join("")}}</tbody></table></div>
   </section>`;
@@ -1278,7 +1468,7 @@ function renderLogs(d) {{
 function renderOps(d) {{
   const filtered = d.tasks.filter((t) => !state.filterStatus || t.runner_status === state.filterStatus);
   return `<section class="card"><div class="card-head"><h2>${{tr("nav_ops")}}</h2>
-    <div style="display:flex;gap:6px;flex-wrap:wrap">${{["","open","running","queued","blocked","idle","done"].map((st) => `<button class="btn btn-sm${{state.filterStatus===st?" btn-primary":""}}" data-filter="${{st}}">${{st || "all"}}</button>`).join("")}}</div>
+    <div style="display:flex;gap:6px;flex-wrap:wrap">${{["","open","healing","running","queued","blocked","idle","done"].map((st) => `<button class="btn btn-sm${{state.filterStatus===st?" btn-primary":""}}" data-filter="${{st}}">${{st || "all"}}</button>`).join("")}}</div>
   </div>${{renderTaskQueue(filtered)}}</section>`;
 }}
 
@@ -1495,9 +1685,16 @@ function renderDrawer() {{
   const byLink = (runner.benchyard_url && t.session_id) ? `${{runner.benchyard_url}}/` : "";
   const acLink = (runner.acahti_url && t.acahti_item_id) ? `${{runner.acahti_url}}/items?item=${{t.acahti_item_id}}` : "";
   const isDone = ["done", "archived"].includes(t.runner_status);
+  const res = t.resolution || {{}};
+  const ls = t.loop_stage || (isDone ? "verified" : "detected");
+  const isFixing = ls === "fixing";
+  const isVerifying = ls === "verifying";
   const hasSession = Boolean(t.session_id || t.acahti_item_id);
   const isHygiene = ["policy-bundle","dockerfile-base","frontend-i18n","log-volume","tls","dependency-skew","branch-hygiene"].includes(t.category) && t.priority !== "P1";
   const tierLabel = isHygiene ? "Cursor Free Pool" : "Reasoning + Codex Review";
+  const proofCard = res.verified_by
+    ? `<div class="proof-box"><div class="proof-top"><strong>${{tr("proofTitle")}}</strong><span class="pill pill-good">${{esc(proofLabel(res.verified_by))}}</span></div><div style="display:flex;flex-wrap:wrap;gap:8px;font:600 11.5px var(--mono)">${{res.mttr_s != null ? `<span>MTTR: ${{esc(fmtDur(res.mttr_s))}}</span>` : ""}}${{res.auto_closed ? `<span class="pill pill-good">AUTO-CLOSED</span>` : ""}}${{res.resolved_at ? `<span>${{esc(res.resolved_at.replace("T"," ").slice(0,19))}}</span>` : ""}}</div>${{res.summary ? `<div style="font-size:12.5px">${{esc(res.summary)}}</div>` : ""}}</div>`
+    : (res.healing_at ? `<div class="proof-box is-healing"><div class="proof-top"><strong>${{tr("healingTitle")}}</strong><span class="pill pill-info">${{esc(proofLabel(res.action) || "healing")}}</span></div><div style="font-size:12.5px">${{esc(res.summary || "")}}</div></div>` : "");
   return `<div class="drawer-mask" id="drawer-mask">
     <aside class="drawer" role="dialog" aria-label="Task execution drawer">
       <div class="drawer-head">
@@ -1515,11 +1712,12 @@ function renderDrawer() {{
       </div>
       <div class="drawer-body">
         <div class="stepper">
-          <div class="step done"><span>①</span><strong>${{state.lang === "zh" ? "感知捕获" : "Detected"}}</strong></div>
-          <div class="step done"><span>②</span><strong>${{esc(t.autonomy_level)}}</strong></div>
-          <div class="step ${{isDone ? "done" : hasSession ? "active" : ""}}"><span>③</span><strong>${{state.lang === "zh" ? "Benchyard 会话" : "Session"}}</strong></div>
-          <div class="step ${{isDone ? "done" : ""}}"><span>④</span><strong>${{state.lang === "zh" ? "核销归档" : "Verified"}}</strong></div>
+          <div class="step done"><span>①</span><strong>${{state.lang === "zh" ? "已捕获" : "Detected"}}</strong></div>
+          <div class="step ${{isDone || isVerifying ? "done" : isFixing ? "active" : ""}}"><span>②</span><strong>${{state.lang === "zh" ? "自动修复/自愈" : "Remediating"}}</strong></div>
+          <div class="step ${{isDone ? "done" : isVerifying ? "active" : ""}}"><span>③</span><strong>${{state.lang === "zh" ? "待复验" : "Verifying"}}</strong></div>
+          <div class="step ${{isDone ? "done" : ""}}"><span>④</span><strong>${{state.lang === "zh" ? "已复验闭环" : "Verified"}}</strong></div>
         </div>
+        ${{proofCard}}
         <div class="runner-strip">
           <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;font-size:12px">
             <strong>Benchyard Runner</strong>
@@ -1650,6 +1848,7 @@ function render() {{
   root.querySelectorAll("[data-slot]").forEach((el) => el.addEventListener("click", () => {{ state.selectedSlot = Number(el.dataset.slot); render(); }}));
   root.querySelectorAll("[data-task]").forEach((el) => el.addEventListener("click", () => openTask(Number(el.dataset.task))));
   root.querySelectorAll("[data-filter]").forEach((el) => el.addEventListener("click", () => {{ state.filterStatus = el.dataset.filter; render(); }}));
+  root.querySelectorAll("[data-tfilter]").forEach((el) => el.addEventListener("click", () => {{ state.taskFilter = el.dataset.tfilter; render(); }}));
   root.querySelectorAll("[data-drill]").forEach((el) => el.addEventListener("click", () => runDrilldown(el.dataset.drill)));
   root.querySelectorAll("[data-dispatch]").forEach((el) => el.addEventListener("click", () => dispatchTask(Number(el.dataset.dispatch))));
   root.querySelectorAll("[data-wake]").forEach((el) => el.addEventListener("click", () => wakeTask(Number(el.dataset.wake))));
