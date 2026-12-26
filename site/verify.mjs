@@ -8,6 +8,8 @@ const docSlugs = ["architecture", "log-intelligence", "autonomy", "optimization"
 for (const rel of [
   "index.html",
   "zh/index.html",
+  "dashboard/index.html",
+  "zh/dashboard/index.html",
   "docs/index.html",
   "zh/docs/index.html",
   "skill.md",
@@ -29,6 +31,8 @@ const en = readFileSync(join(dist, "index.html"), "utf8");
 const zh = readFileSync(join(dist, "zh/index.html"), "utf8");
 const docsEn = readFileSync(join(dist, "docs/index.html"), "utf8");
 const docsZh = readFileSync(join(dist, "zh/docs/index.html"), "utf8");
+const dashEn = readFileSync(join(dist, "dashboard/index.html"), "utf8");
+const dashZh = readFileSync(join(dist, "zh/dashboard/index.html"), "utf8");
 const logo = readFileSync(join(dist, "logo.svg"), "utf8");
 const llms = readFileSync(join(dist, "llms.txt"), "utf8");
 const sitemap = readFileSync(join(dist, "sitemap.xml"), "utf8");
@@ -40,6 +44,9 @@ assert.ok(!en.includes('class="doc-nav"'), "EN Hero must be separated from doc s
 assert.ok(!zh.includes('class="doc-nav"'), "ZH Hero must be separated from doc sidebar");
 assert.ok(en.includes('href="/docs/"'), "EN Hero must link to /docs/");
 assert.ok(zh.includes('href="/zh/docs/"'), "ZH Hero must link to /zh/docs/");
+assert.ok(dashEn.includes("mo-demo-root"), "EN /dashboard/ must include interactive demo");
+assert.ok(dashZh.includes("mo-demo-root"), "ZH /dashboard/ must include interactive demo");
+assert.ok(!dashEn.includes('class="doc-nav"'), "EN /dashboard/ must be separated from doc sidebar");
 
 // Documentation pages MUST carry the docs sidebar.
 assert.ok(docsEn.includes('class="doc-nav"'), "EN /docs/ must include doc sidebar");

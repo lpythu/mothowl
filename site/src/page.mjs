@@ -1,3 +1,4 @@
+import { dashboardDemoPage } from "./dashboard-demo.mjs";
 import {
   autonomyMatrixPreview,
   dualTrackConsolePreview,
@@ -31,6 +32,7 @@ const ui = {
     siteDesc:
       "Silent night-watch automation for your software fleet. 0-token HTTP/TLS probes, white-box SHA-256 log fingerprinting, and L0–L3 autonomy guardrails.",
     navDocs: "Docs",
+    navDashboard: "Dashboard",
     navLogs: "Log intelligence",
     navAutonomy: "Autonomy",
     navSkill: "Skill",
@@ -42,6 +44,7 @@ const ui = {
     heroLead:
       "Active HTTP/TLS probes and white-box log fingerprinting run deterministically at zero LLM tokens. Coding agents awaken only when a novel moth appears — guarded by fail-closed L0–L3 autonomy tiers.",
     ctaDocs: "Read Documentation",
+    ctaDashboard: "Dashboard Demo",
     ctaSkill: "Install skill.md",
     ctaRepo: "GitHub",
     pills: [
@@ -122,6 +125,7 @@ const ui = {
     siteTitle: "Mothowl（/motou/ · 捕蛾枭）· 自动化巡检、白盒日志智能与全域持续优化",
     siteDesc: "面向全域系统的静默夜巡引擎。0 Token 主动 HTTP/TLS 探针、白盒 SHA-256 日志指纹聚类与 L0–L3 自治门禁。",
     navDocs: "文档",
+    navDashboard: "控制台",
     navLogs: "日志智能",
     navAutonomy: "自治门禁",
     navSkill: "Skill",
@@ -132,6 +136,7 @@ const ui = {
     heroTitle: "面向全域软件系统的静默夜巡引擎。",
     heroLead: "主动 HTTP/TLS 探针与白盒日志指纹聚合全程 0 Token 确定性执行。仅在捕获新异常时唤醒编码 Agent，所有写操作均受 L0–L3 自治门禁严格约束。",
     ctaDocs: "阅读产品文档",
+    ctaDashboard: "预览全流程控制台",
     ctaSkill: "安装 skill.md",
     ctaRepo: "GitHub",
     pills: [
@@ -257,6 +262,7 @@ function shell({ at, version, lang, path, title, description, body, menu, twin =
         .join("") + `<link rel="alternate" hreflang="x-default" href="${site}${path}">`
     : "";
 
+  const isDashboard = path === "/dashboard/";
   const isDocs = path.startsWith("/docs/") && path !== "/docs/log-intelligence/" && path !== "/docs/autonomy/";
   const isLogs = path === "/docs/log-intelligence/";
   const isAutonomy = path === "/docs/autonomy/";
@@ -291,6 +297,7 @@ function shell({ at, version, lang, path, title, description, body, menu, twin =
       <span class="phonetic-pill" title="Pronunciation">/motou/</span>
       <a class="version" href="${repoUrl}/releases/tag/v${esc(version)}">v${esc(version)}</a>
       <nav class="top-nav" aria-label="Primary">
+        <a href="${localize("/dashboard/", lang)}"${isDashboard ? ' aria-current="page"' : ""}>${esc(t.navDashboard)}</a>
         <a href="${localize("/docs/", lang)}"${isDocs ? ' aria-current="page"' : ""}>${esc(t.navDocs)}</a>
         <a href="${localize("/docs/log-intelligence/", lang)}"${isLogs ? ' aria-current="page"' : ""}>${esc(t.navLogs)}</a>
         <a href="${localize("/docs/autonomy/", lang)}"${isAutonomy ? ' aria-current="page"' : ""}>${esc(t.navAutonomy)}</a>
@@ -379,6 +386,7 @@ mothowl optimize --manifest ~/.config/mothowl/fleet.yaml --root ~/workspace`;
           <p class="lead">${esc(t.heroLead)}</p>
           <div class="cta cta-center">
             <a class="btn btn-primary btn-lg" href="${l("/docs/")}">${esc(t.ctaDocs)}</a>
+            <a class="btn btn-lg" href="${l("/dashboard/")}">${esc(t.ctaDashboard)}</a>
             <a class="btn btn-lg" href="${l("/skill.md")}">${esc(t.ctaSkill)}</a>
             <a class="btn btn-lg" href="${repoUrl}">${esc(t.ctaRepo)}</a>
           </div>
@@ -488,6 +496,27 @@ export function docPage({ at, version, lang, docs, doc, html, headings }) {
     description: doc.description,
     body,
     menu: side,
+  });
+}
+
+export function dashboardPage({ at, version, lang, docs }) {
+  const t = ui[lang];
+  const sideMenu = sidebarHtml(docs, "", lang);
+  const body = `<main id="main" tabindex="-1" class="frame frame-full">
+  <div class="inset">
+    ${dashboardDemoPage(lang)}
+    ${footer(lang)}
+  </div>
+</main>`;
+  return shell({
+    at,
+    version,
+    lang,
+    path: "/dashboard/",
+    title: lang === "zh" ? "全流程控制台预览" : "Lifecycle Dashboard Preview",
+    description: t.siteDesc,
+    body,
+    menu: sideMenu,
   });
 }
 

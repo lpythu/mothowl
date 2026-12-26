@@ -15,6 +15,7 @@ mothowl inspect --manifest ~/.config/mothowl/fleet.yaml [--window 15m] [--out ou
 mothowl logs --manifest ~/.config/mothowl/fleet.yaml [--window 15m] [--drilldown-app app --around-ts 1766718000]
 mothowl repos --root ~/workspace [--manifest ~/.config/mothowl/fleet.yaml] [--json]
 mothowl optimize --manifest ~/.config/mothowl/fleet.yaml [--root ~/workspace]
+mothowl dashboard --manifest ~/.config/mothowl/fleet.yaml [--root ~/workspace] [--port 7420] [--sync-on-start]
 mothowl guard --action prod_deploy
 mothowl guard --verify-webhook --signature "sha256=..." --secret "$SECRET" --body '{"ok":true}'
 ```
@@ -59,7 +60,19 @@ compute:
 upstream_pairs:
   - upstream: upstream-repo
     downstream: forked-repo
+benchyard:
+  mode: auto
+  benchyard_url: https://benchyard.example.com
+  token_env: MOTHOWL_RUNNER_TOKEN
+  workspace: ops-runner
+  folder: mothowl
+  max_concurrent: 3
+  acahti_project: platform
 ```
+
+## 全流程控制台与 Benchyard 执行面
+
+运行 `mothowl dashboard --manifest ~/.config/mothowl/fleet.yaml --root ~/workspace --port 7420 --sync-on-start` 启动 Web 控制台与 `GET /openapi.json`。绑定非回环地址时自动启用 `~/.config/mothowl/dashboard.token`（权限 `0600`）鉴权。配置 `MOTHOWL_RUNNER_TOKEN`（或在控制台保存只写 Token 至 `~/.config/mothowl/runner.json`）后任务直连 `benchyard-cn` `/api/mcp`，否则自动桥接复用已启用 Benchyard Runner 的 Acahti 实例。
 
 ## 流式上报至 Acahti Argos
 

@@ -15,6 +15,7 @@ mothowl inspect --manifest ~/.config/mothowl/fleet.yaml [--window 15m] [--out ou
 mothowl logs --manifest ~/.config/mothowl/fleet.yaml [--window 15m] [--drilldown-app app --around-ts 1766718000]
 mothowl repos --root ~/workspace [--manifest ~/.config/mothowl/fleet.yaml] [--json]
 mothowl optimize --manifest ~/.config/mothowl/fleet.yaml [--root ~/workspace]
+mothowl dashboard --manifest ~/.config/mothowl/fleet.yaml [--root ~/workspace] [--port 7420] [--sync-on-start]
 mothowl guard --action prod_deploy
 mothowl guard --verify-webhook --signature "sha256=..." --secret "$SECRET" --body '{"ok":true}'
 ```
@@ -59,7 +60,19 @@ compute:
 upstream_pairs:
   - upstream: upstream-repo
     downstream: forked-repo
+benchyard:
+  mode: auto
+  benchyard_url: https://benchyard.example.com
+  token_env: MOTHOWL_RUNNER_TOKEN
+  workspace: ops-runner
+  folder: mothowl
+  max_concurrent: 3
+  acahti_project: platform
 ```
+
+## Full-lifecycle Dashboard & Benchyard runner
+
+Run `mothowl dashboard --manifest ~/.config/mothowl/fleet.yaml --root ~/workspace --port 7420 --sync-on-start` to launch the Web Console and `GET /openapi.json`. Non-loopback binds automatically enforce a mode-`0600` bearer token at `~/.config/mothowl/dashboard.token`. Tasks route automatically to direct `benchyard-cn` `/api/mcp` when `MOTHOWL_RUNNER_TOKEN` (or a saved write-only token in `~/.config/mothowl/runner.json`) is present, or bridge through an Acahti instance whose Benchyard runner is enabled.
 
 ## Streaming to Acahti Argos
 
