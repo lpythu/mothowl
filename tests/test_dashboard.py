@@ -10,7 +10,7 @@ import urllib.request
 from pathlib import Path
 from unittest import mock
 
-from mothowl.dashboard import DashboardApp, create_server
+from mothowl.dashboard import DashboardApp, _build_patrol_timeline, create_server
 
 
 class DashboardServerTests(unittest.TestCase):
@@ -48,14 +48,25 @@ class DashboardServerTests(unittest.TestCase):
                     html = r.read().decode("utf-8")
                     self.assertEqual(r.status, 200)
                     self.assertIn("Mothowl", html)
+                    self.assertNotIn("JSON.stringify(changes", html)
+                    self.assertNotIn("JSON.stringify(t.evidence", html)
+                    self.assertNotIn("<pre>", html)
                 with urllib.request.urlopen(f"{base}/openapi.json") as r:
                     spec = json.loads(r.read().decode("utf-8"))
                     self.assertEqual(spec["openapi"], "3.1.0")
                     self.assertIn("/api/overview", spec["paths"])
+                    self.assertIn("/api/heartbeat", spec["paths"])
+                with urllib.request.urlopen(f"{base}/api/heartbeat") as r:
+                    hb = json.loads(r.read().decode("utf-8"))
+                    self.assertTrue(hb["alive"])
+                    self.assertEqual(hb["live_phase"], "idle")
+                    self.assertTrue(len(hb["events"]) >= 1)
                 with urllib.request.urlopen(f"{base}/api/overview") as r:
                     ov = json.loads(r.read().decode("utf-8"))
                     self.assertEqual(len(ov["tasks"]), 1)
                     self.assertEqual(ov["tasks"][0]["id"], task["id"])
+                    self.assertIn("heartbeat", ov)
+                    self.assertIn("patrol_timeline", ov)
 
                 # PUT runner settings with a secret token and confirm GET never echoes it.
                 put_req = urllib.request.Request(
@@ -91,3 +102,42 @@ class DashboardServerTests(unittest.TestCase):
                 srv.shutdown()
                 srv.server_close()
                 app.store.close()
+
+    def test_patrol_timeline_merges_and_deduplicates_argos_runs(self) -> None:
+        history = [
+            {
+                "stamp": "20261226-050500",
+                "created_at": "2026-12-26T05:05:08+00:00",
+                "env": "staging",
+                "status": "pass",
+                "pass_count": 29,
+                "fail_count": 0,
+                "min_tls_days": 43,
+                "argos_sid": "sid-local",
+                "argos_url": "https://argos.example/r/sid-local",
+            }
+        ]
+        argos_runs = [
+            {
+                "sid": "sid-local",
+                "stamp": "20261226-050500",
+                "created_at": "2026-12-26T05:05:10Z",
+                "env": "staging",
+                "status": "pass",
+            },
+            {
+                "sid": "sid-cron",
+                "stamp": "20261226-060047",
+                "created_at": "2026-12-26T06:00:48Z",
+                "env": "staging",
+                "status": "fail",
+                "summary": {"pass": 28, "fail": 1},
+            },
+        ]
+        tl = _build_patrol_timeline(history, argos_runs)
+        self.assertEqual(len(tl), 2)
+        self.assertEqual(tl[0]["sid"], "sid-local")
+        self.assertEqual(tl[0]["source"], "local+argos")
+        self.assertEqual(tl[1]["sid"], "sid-cron")
+        self.assertEqual(tl[1]["source"], "argos")
+        self.assertEqual(tl[1]["fail_count"], 1)

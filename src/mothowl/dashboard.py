@@ -10,6 +10,7 @@ import secrets
 import threading
 import time
 import urllib.parse
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -52,6 +53,95 @@ def _load_or_create_token(path: Path) -> str:
     return tok
 
 
+def _parse_stamp_ts(raw: str) -> float:
+    text = str(raw or "").strip()
+    if not text:
+        return 0.0
+    try:
+        dt = datetime.datetime.fromisoformat(text.replace("Z", "+00:00"))
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=datetime.timezone.utc)
+        return dt.timestamp()
+    except ValueError:
+        pass
+    for fmt in ("%Y%m%d-%H%M%S", "%Y%m%dT%H%M%SZ"):
+        try:
+            return datetime.datetime.strptime(text[:15], fmt).replace(
+                tzinfo=datetime.timezone.utc
+            ).timestamp()
+        except ValueError:
+            continue
+    return 0.0
+
+
+def _build_patrol_timeline(
+    history: list[dict[str, Any]],
+    argos_runs: list[dict[str, Any]],
+    limit: int = 24,
+) -> list[dict[str, Any]]:
+    """Merge local SQLite inspection runs and Acahti Argos runs into chronological slots."""
+    entries: list[dict[str, Any]] = []
+    seen_sids: set[str] = set()
+    local_ts: list[float] = []
+
+    for h in history:
+        sid = str(h.get("argos_sid") or "").strip()
+        if sid:
+            seen_sids.add(sid)
+        ts = _parse_stamp_ts(str(h.get("created_at") or h.get("stamp") or ""))
+        if ts:
+            local_ts.append(ts)
+        entries.append(
+            {
+                "sid": sid,
+                "stamp": str(h.get("stamp") or ""),
+                "created_at": str(h.get("created_at") or ""),
+                "env": str(h.get("env") or "default"),
+                "status": str(h.get("status") or "pass"),
+                "pass_count": int(h.get("pass_count") or 0),
+                "fail_count": int(h.get("fail_count") or 0),
+                "min_tls_days": h.get("min_tls_days"),
+                "source": "local+argos" if sid else "local",
+                "url": str(h.get("argos_url") or ""),
+                "_ts": ts,
+            }
+        )
+
+    for r in argos_runs:
+        sid = str(r.get("sid") or "").strip()
+        if sid and sid in seen_sids:
+            continue
+        raw_time = str(r.get("created_at") or r.get("started_at") or r.get("stamp") or "")
+        ts = _parse_stamp_ts(raw_time)
+        # Deduplicate when local run and Argos run occurred within 120s without linked sid
+        if ts and any(abs(ts - lt) <= 120 for lt in local_ts):
+            continue
+        if sid:
+            seen_sids.add(sid)
+        s_counts = r.get("summary") if isinstance(r.get("summary"), dict) else {}
+        entries.append(
+            {
+                "sid": sid,
+                "stamp": str(r.get("stamp") or ""),
+                "created_at": raw_time,
+                "env": str(r.get("env") or "default"),
+                "status": str(r.get("status") or "pass"),
+                "pass_count": int(r.get("pass_count") or s_counts.get("pass") or 0),
+                "fail_count": int(r.get("fail_count") or s_counts.get("fail") or 0),
+                "min_tls_days": None,
+                "source": "argos",
+                "url": str(r.get("url") or r.get("view_url") or ""),
+                "_ts": ts,
+            }
+        )
+
+    entries.sort(key=lambda item: (item["_ts"], item["stamp"], item["sid"]))
+    trimmed = entries[-limit:]
+    for item in trimmed:
+        item.pop("_ts", None)
+    return trimmed
+
+
 def build_openapi_spec() -> dict[str, Any]:
     """Return an OpenAPI 3.1 document compatible with Rungent and external MCP adapters."""
     def op(summary: str, method: str, tag: str) -> dict[str, Any]:
@@ -73,6 +163,7 @@ def build_openapi_spec() -> dict[str, Any]:
             ),
         },
         "paths": {
+            "/api/heartbeat": {"get": op("Get live daemon heartbeat, countdown, active scan phase, and recent events", "GET", "overview")},
             "/api/overview": {"get": op("Get lifecycle pipeline overview, probes, logs, tasks, schedules, and Argos runs", "GET", "overview")},
             "/api/inspect/run": {"post": op("Run dual-track HTTP/TLS + SLS SQL inspection cycle", "POST", "inspect")},
             "/api/optimize/run": {"post": op("Run fleet TLS, log-volume, and multi-repo drift optimization scan", "POST", "optimize")},
@@ -100,8 +191,13 @@ def run_inspection_into_store(
     window_s: int = 900,
     out_dir: str | Path = "out",
     push_dash: bool = False,
+    progress_cb: Callable[[str, str, int], None] | None = None,
 ) -> dict[str, Any]:
     """Execute dual-track probes + SLS SQL fingerprinting + compute checks and store results."""
+    def _emit(phase: str, step: str, pct: int) -> None:
+        if progress_cb is not None:
+            progress_cb(phase, step, pct)
+
     env_name = str(env_override or manifest.get("env") or "default")
     noise_path = manifest.get("noise_baseline")
     if noise_path and not Path(str(noise_path)).is_absolute():
@@ -111,7 +207,9 @@ def run_inspection_into_store(
     cases: list[dict[str, Any]] = []
     findings: dict[str, Any] = {"volumes": [], "clusters": [], "noise_evaluation": {}}
 
-    for res in run_probes(targets_from_manifest(manifest)):
+    targets = targets_from_manifest(manifest)
+    _emit("probing", f"Probing {len(targets)} HTTP & TLS endpoints", 20)
+    for res in run_probes(targets):
         cid = f"mothowl:probe-{_slug(res.name)}"
         summary = f"HTTP {res.status_code} ({res.latency_s}s)"
         if res.tls_days_remaining is not None:
@@ -138,6 +236,7 @@ def run_inspection_into_store(
 
     sls_cfg = manifest.get("sls")
     if isinstance(sls_cfg, dict) and sls_cfg.get("enabled", True):
+        _emit("sls_query", "Querying white-box SLS SQL & SHA-256 fingerprints", 55)
         client = AliyunSLSClient.from_env(sls_cfg)
         if client is None:
             cases.append(
@@ -218,6 +317,7 @@ def run_inspection_into_store(
                     }
                 )
 
+    _emit("compute", "Checking compute disk & runner hygiene", 80)
     for chk in run_compute_checks(manifest):
         cid = f"mothowl:{_slug(chk.name)}"
         cases.append(
@@ -236,6 +336,7 @@ def run_inspection_into_store(
             }
         )
 
+    _emit("streaming", "Persisting evidence & streaming to Acahti Argos", 92)
     report = build_argos_report("mothowl-inspect", env_name, cases, mode="once")
     stamp = datetime.datetime.now(tz=datetime.timezone.utc).strftime("%Y%m%d-%H%M%S")
     argos_sid = ""
@@ -251,6 +352,7 @@ def run_inspection_into_store(
     run_id = store.record_inspection(
         report, findings, stamp=stamp, argos_sid=argos_sid, argos_url=argos_url
     )
+    _emit("idle", "Night-watch active", 100)
     return {
         "run_id": run_id,
         "stamp": stamp,
@@ -266,12 +368,19 @@ def run_optimization_into_store(
     store: LifecycleStore,
     *,
     root_dir: str = "",
+    progress_cb: Callable[[str, str, int], None] | None = None,
 ) -> dict[str, Any]:
     """Run TLS horizon, multi-repo drift, CI/CD coverage, and SLS volume optimization checks."""
+    def _emit(phase: str, step: str, pct: int) -> None:
+        if progress_cb is not None:
+            progress_cb(phase, step, pct)
+
     recommendations: list[dict[str, Any]] = []
     tls_warn_days = int(manifest.get("tls_warn_days", 30))
 
-    for res in run_probes(targets_from_manifest(manifest)):
+    targets = targets_from_manifest(manifest)
+    _emit("probing", f"Checking TLS renewal horizon ({len(targets)} targets)", 25)
+    for res in run_probes(targets):
         if not res.ok:
             recommendations.append(
                 {
@@ -299,6 +408,7 @@ def run_optimization_into_store(
         if isinstance(p, dict) and p.get("upstream") and p.get("downstream")
     ]
     repo_root = root_dir or str(manifest.get("workspace_root") or ".")
+    _emit("repos", "Auditing git repositories, CI coverage & upstream drift", 60)
     repo_rep = scan_workspace_repos(repo_root, pairs)
     for drift in repo_rep.drifts:
         if drift.behind_by and drift.behind_by > 0:
@@ -325,6 +435,7 @@ def run_optimization_into_store(
 
     sls_cfg = manifest.get("sls")
     if isinstance(sls_cfg, dict) and sls_cfg.get("enabled", True):
+        _emit("sls_query", "Checking SLS log-volume optimization headroom", 82)
         client = AliyunSLSClient.from_env(sls_cfg)
         if client is not None:
             try:
@@ -358,6 +469,7 @@ def run_optimization_into_store(
         "repos_dirty": repo_rep.repos_dirty,
     }
     run_id = store.record_optimization(summary, recommendations)
+    _emit("idle", "Night-watch active", 100)
     return {"run_id": run_id, "repo_summary": summary, "recommendations": recommendations}
 
 
@@ -374,6 +486,7 @@ class DashboardApp:
         out_dir: str | Path = "~/.local/state/mothowl/runs",
         require_auth: bool = False,
         auth_token: str = "",
+        patrol_interval_s: int = 600,
         orchestrator: MothowlOrchestrator | None = None,
     ) -> None:
         self.manifest_path = Path(manifest_path).expanduser()
@@ -389,6 +502,50 @@ class DashboardApp:
         self.auth_token = auth_token
         self._busy_lock = threading.Lock()
         self.busy_op = ""
+        self.started_at_iso = (
+            datetime.datetime.now(tz=datetime.timezone.utc).replace(microsecond=0).isoformat()
+        )
+        self.started_mono = time.monotonic()
+        self.patrol_interval_s = max(0, int(patrol_interval_s))
+        self.live_phase = "idle"
+        self.live_step = "Night-watch standing by"
+        self.live_progress = 100
+        latest_meta = self.store.latest_inspection_meta()
+        self.last_patrol_at = str(latest_meta["created_at"]) if latest_meta else ""
+        self.next_patrol_at = ""
+        self.patrol_cycles = 0
+        self.store.record_event(
+            "daemon.started",
+            "system",
+            f"Mothowl v{__version__} console online (interval={self.patrol_interval_s}s)",
+            status="ok",
+        )
+
+    def _set_progress(self, phase: str, step: str, pct: int) -> None:
+        self.live_phase = phase
+        self.live_step = step
+        self.live_progress = pct
+
+    def heartbeat(self) -> dict[str, Any]:
+        latest_meta = self.store.latest_inspection_meta()
+        if latest_meta and latest_meta.get("created_at"):
+            self.last_patrol_at = str(latest_meta["created_at"])
+        return {
+            "alive": True,
+            "version": __version__,
+            "started_at": self.started_at_iso,
+            "uptime_s": int(time.monotonic() - self.started_mono),
+            "busy_op": self.busy_op,
+            "live_phase": self.live_phase,
+            "live_step": self.live_step,
+            "live_progress": self.live_progress,
+            "patrol_interval_s": self.patrol_interval_s,
+            "last_patrol_at": self.last_patrol_at,
+            "next_patrol_at": self.next_patrol_at,
+            "patrol_cycles": self.patrol_cycles,
+            "latest_run": latest_meta,
+            "events": self.store.list_events(limit=16),
+        }
 
     def reload_manifest(self) -> None:
         self.manifest = load_config(self.manifest_path)
@@ -397,18 +554,22 @@ class DashboardApp:
     def overview(self) -> dict[str, Any]:
         runner = self.orchestrator.runner_status()
         sched_runs = self.orchestrator.list_schedules_and_runs()
+        history = self.store.list_inspection_history(limit=24)
+        argos_runs = sched_runs["argos_runs"]
         return {
             "version": __version__,
             "busy_op": self.busy_op,
+            "heartbeat": self.heartbeat(),
+            "patrol_timeline": _build_patrol_timeline(history, argos_runs, limit=24),
             "pipeline": self.store.pipeline_metrics(),
             "latest_inspection": self.store.latest_inspection(),
-            "inspection_history": self.store.list_inspection_history(limit=12),
+            "inspection_history": history,
             "latest_optimization": self.store.latest_optimization(),
             "tasks": self.store.list_tasks(limit=120),
             "runner": runner,
             "schedules": sched_runs["schedules"],
             "schedule_error": sched_runs["schedule_error"],
-            "argos_runs": sched_runs["argos_runs"],
+            "argos_runs": argos_runs,
             "argos_error": sched_runs["argos_error"],
         }
 
@@ -416,16 +577,23 @@ class DashboardApp:
         if not self._busy_lock.acquire(blocking=False):
             raise RuntimeError(f"Another scan is running ({self.busy_op})")
         self.busy_op = "inspect"
+        self._set_progress("probing", "Starting dual-track inspection", 5)
         try:
             self.reload_manifest()
-            return run_inspection_into_store(
+            res = run_inspection_into_store(
                 self.manifest_path,
                 self.manifest,
                 self.store,
                 out_dir=self.out_dir,
                 push_dash=push_dash,
+                progress_cb=self._set_progress,
             )
+            self.last_patrol_at = (
+                datetime.datetime.now(tz=datetime.timezone.utc).replace(microsecond=0).isoformat()
+            )
+            return res
         finally:
+            self._set_progress("idle", "Night-watch standing by", 100)
             self.busy_op = ""
             self._busy_lock.release()
 
@@ -433,12 +601,17 @@ class DashboardApp:
         if not self._busy_lock.acquire(blocking=False):
             raise RuntimeError(f"Another scan is running ({self.busy_op})")
         self.busy_op = "optimize"
+        self._set_progress("probing", "Starting fleet optimization scan", 10)
         try:
             self.reload_manifest()
             return run_optimization_into_store(
-                self.manifest, self.store, root_dir=self.workspace_root
+                self.manifest,
+                self.store,
+                root_dir=self.workspace_root,
+                progress_cb=self._set_progress,
             )
         finally:
+            self._set_progress("idle", "Night-watch standing by", 100)
             self.busy_op = ""
             self._busy_lock.release()
 
@@ -523,6 +696,9 @@ def _make_handler(app: DashboardApp) -> type[http.server.BaseHTTPRequestHandler]
                 self._send_json(401, {"error": "unauthorized"})
                 return
             try:
+                if path == "/api/heartbeat":
+                    self._send_json(200, app.heartbeat())
+                    return
                 if path == "/api/overview":
                     self._send_json(200, app.overview())
                     return
@@ -597,6 +773,9 @@ def _make_handler(app: DashboardApp) -> type[http.server.BaseHTTPRequestHandler]
                 if path.startswith("/api/schedules/") and path.endswith("/run"):
                     sid = path.removeprefix("/api/schedules/").removesuffix("/run").strip("/")
                     res = app.orchestrator.trigger_schedule(sid)
+                    app.store.record_event(
+                        "schedule.triggered", "runner", f"Triggered schedule {sid}", status="info"
+                    )
                     self._send_json(200, {"ok": True, "result": res})
                     return
                 if path.startswith("/api/tasks/"):
@@ -606,14 +785,36 @@ def _make_handler(app: DashboardApp) -> type[http.server.BaseHTTPRequestHandler]
                         action = parts[1]
                         if action == "dispatch":
                             task = app.orchestrator.dispatch_task(task_id)
+                            app.store.record_event(
+                                "runner.dispatched",
+                                "ops",
+                                f"Dispatched {task['ref']} -> {task['runner_backend']}",
+                                status="info",
+                                meta={"task_id": task_id},
+                            )
                             self._send_json(200, {"task": task})
                             return
                         if action == "wake":
                             task = app.orchestrator.wake_task(task_id, str(body.get("prompt") or ""))
+                            app.store.record_event(
+                                "runner.steered",
+                                "ops",
+                                f"Steered {task['ref']} session",
+                                status="info",
+                                meta={"task_id": task_id},
+                            )
                             self._send_json(200, {"task": task})
                             return
                         if action == "status":
-                            task = app.orchestrator.set_task_status(task_id, str(body.get("status") or ""))
+                            new_st = str(body.get("status") or "")
+                            task = app.orchestrator.set_task_status(task_id, new_st)
+                            app.store.record_event(
+                                "task.status",
+                                "ops",
+                                f"{task['ref']} marked {new_st}",
+                                status="ok" if new_st in ("done", "archived") else "info",
+                                meta={"task_id": task_id},
+                            )
                             self._send_json(200, {"task": task})
                             return
                 self._send_json(404, {"error": "not found"})
@@ -666,6 +867,7 @@ def serve_dashboard(
     host: str = "127.0.0.1",
     port: int = 7420,
     sync_on_start: bool = False,
+    patrol_interval_s: int = 600,
 ) -> int:
     require_auth = not _is_loopback(host)
     token = ""
@@ -681,8 +883,10 @@ def serve_dashboard(
         runner_config=runner_config,
         require_auth=require_auth,
         auth_token=token,
+        patrol_interval_s=patrol_interval_s,
     )
     server = create_server(app, host=host, port=port)
+    stop_event = threading.Event()
 
     if sync_on_start:
         def _warmup() -> None:
@@ -697,12 +901,43 @@ def serve_dashboard(
 
         threading.Thread(target=_warmup, daemon=True).start()
 
-    print(f"Mothowl (/motou/) dashboard listening on http://{host}:{port}/", flush=True)
+    if app.patrol_interval_s > 0:
+        def _auto_patrol() -> None:
+            interval = app.patrol_interval_s
+            while not stop_event.is_set():
+                nxt = datetime.datetime.now(tz=datetime.timezone.utc) + datetime.timedelta(
+                    seconds=interval
+                )
+                app.next_patrol_at = nxt.replace(microsecond=0).isoformat()
+                if stop_event.wait(interval):
+                    break
+                try:
+                    app.run_inspect_now(push_dash=True)
+                    app.patrol_cycles += 1
+                except RuntimeError:
+                    # Manual scan already in flight; skip this tick gracefully.
+                    pass
+                except Exception as exc:
+                    app.store.record_event(
+                        "patrol.error",
+                        "inspect",
+                        f"Auto-patrol failed: {sanitize_runner_text(str(exc), 180)}",
+                        status="fail",
+                    )
+
+        threading.Thread(target=_auto_patrol, daemon=True).start()
+
+    print(
+        f"Mothowl (/motou/) dashboard v{__version__} listening on http://{host}:{port}/ "
+        f"(interval={app.patrol_interval_s}s)",
+        flush=True,
+    )
     try:
         server.serve_forever()
     except KeyboardInterrupt:
         pass
     finally:
+        stop_event.set()
         server.server_close()
         app.store.close()
     return 0

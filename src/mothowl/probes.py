@@ -70,7 +70,10 @@ def check_tls_expiry(url: str, timeout_s: float = 6.0) -> tuple[int | None, str,
         return (None, not_after_raw, f"tls_parse_failed: {exc}")
 
 
-def probe_http(target: HttpTarget) -> ProbeResult:
+def probe_http(
+    target: HttpTarget,
+    tls_cache: dict[tuple[str, int], tuple[int | None, str, str]] | None = None,
+) -> ProbeResult:
     """Execute one HTTP probe plus optional TLS expiration check."""
     started = time.monotonic()
     status_code = 0
@@ -123,9 +126,14 @@ def probe_http(target: HttpTarget) -> ProbeResult:
     tls_days: int | None = None
     tls_not_after = ""
     if target.check_tls and target.url.startswith("https://"):
-        tls_days, tls_not_after, tls_err = check_tls_expiry(
-            target.url, timeout_s=min(target.timeout_s, 6.0)
-        )
+        parsed = urllib.parse.urlparse(target.url)
+        cache_key = (parsed.hostname, parsed.port or 443) if parsed.hostname else None
+        if tls_cache is not None and cache_key is not None and cache_key in tls_cache:
+            tls_days, tls_not_after, tls_err = tls_cache[cache_key]
+        else:
+            tls_days, tls_not_after, tls_err = check_tls_expiry(
+                target.url, timeout_s=min(target.timeout_s, 6.0)
+            )
         if tls_err and not err:
             # Corporate HTTP proxies may prevent direct raw socket TLS checks;
             # keep explicit warning text only when handshake truly fails.
@@ -186,9 +194,27 @@ def targets_from_manifest(manifest: dict[str, Any]) -> list[HttpTarget]:
 
 
 def run_probes(targets: list[HttpTarget], max_workers: int = 12) -> list[ProbeResult]:
-    """Execute HTTP and TLS probes concurrently, preserving manifest order."""
+    """Execute HTTP and host-deduplicated TLS probes concurrently, preserving manifest order."""
     if not targets:
         return []
     workers = max(1, min(max_workers, len(targets)))
+    unique_tls: dict[tuple[str, int], tuple[str, float]] = {}
+    for target in targets:
+        if not (target.check_tls and target.url.startswith("https://")):
+            continue
+        parsed = urllib.parse.urlparse(target.url)
+        if not parsed.hostname:
+            continue
+        key = (parsed.hostname, parsed.port or 443)
+        if key not in unique_tls:
+            unique_tls[key] = (target.url, min(target.timeout_s, 6.0))
+
+    tls_cache: dict[tuple[str, int], tuple[int | None, str, str]] = {}
     with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:
-        return list(pool.map(probe_http, targets))
+        if unique_tls:
+            keys = list(unique_tls.keys())
+            tls_results = list(
+                pool.map(lambda k: check_tls_expiry(unique_tls[k][0], timeout_s=unique_tls[k][1]), keys)
+            )
+            tls_cache = dict(zip(keys, tls_results))
+        return list(pool.map(lambda t: probe_http(t, tls_cache=tls_cache), targets))

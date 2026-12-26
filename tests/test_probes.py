@@ -3,6 +3,7 @@
 import http.server
 import threading
 import unittest
+from unittest import mock
 
 from mothowl.probes import HttpTarget, probe_http, run_probes
 
@@ -54,3 +55,21 @@ class ProbeTests(unittest.TestCase):
         finally:
             server.shutdown()
             server.server_close()
+
+    def test_run_probes_deduplicates_tls_handshakes_per_host(self) -> None:
+        targets = [
+            HttpTarget(name="a", url="https://example.com/a", check_tls=True),
+            HttpTarget(name="b", url="https://example.com/b", check_tls=True),
+            HttpTarget(name="c", url="https://other.example.com/c", check_tls=True),
+        ]
+        with mock.patch(
+            "mothowl.probes.check_tls_expiry", return_value=(60, "2027-02-24", "")
+        ) as m_tls, mock.patch("mothowl.probes.urllib.request.urlopen") as m_open:
+            resp = mock.MagicMock()
+            resp.status = 200
+            resp.read.return_value = b"ok"
+            resp.__enter__.return_value = resp
+            m_open.return_value = resp
+            results = run_probes(targets)
+        self.assertEqual(m_tls.call_count, 2)
+        self.assertTrue(all(r.tls_days_remaining == 60 for r in results))

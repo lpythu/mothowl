@@ -92,5 +92,37 @@ class LifecycleStoreTests(unittest.TestCase):
                 self.assertEqual(len(tasks), 1)
                 self.assertEqual(tasks[0]["ref"], "MO-1")
                 self.assertEqual(tasks[0]["category"], "tls")
+                events = st.list_events(limit=10)
+                self.assertTrue(any(ev["kind"] == "optimize.completed" for ev in events))
+            finally:
+                st.close()
+
+    def test_activity_events_ring_buffer_and_inspection_event(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            st = LifecycleStore(Path(tmp) / "state.db")
+            try:
+                for i in range(210):
+                    st.record_event("probe.tick", "inspect", f"tick {i}", status="ok")
+                events = st.list_events(limit=250)
+                self.assertEqual(len(events), 200)
+                self.assertEqual(events[0]["summary"], "tick 209")
+
+                st.record_inspection(
+                    {
+                        "env": "staging",
+                        "status": "pass",
+                        "summary": {"pass": 3, "fail": 0, "skip": 0},
+                        "cases": [],
+                    },
+                    {"volumes": [], "noise_evaluation": {}},
+                    stamp="20261226-080000",
+                    argos_sid="arg99",
+                )
+                latest_ev = st.list_events(limit=1)[0]
+                self.assertEqual(latest_ev["kind"], "inspect.completed")
+                self.assertIn("Argos #arg99", latest_ev["summary"])
+                meta = st.latest_inspection_meta()
+                assert meta is not None
+                self.assertEqual(meta["argos_sid"], "arg99")
             finally:
                 st.close()

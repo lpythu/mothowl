@@ -57,6 +57,34 @@ compute:
                     rc2 = main(["guard", "--action", "raw_sql_write"])
                 self.assertEqual(rc2, 1)
                 self.assertEqual(json.loads(g_buf.getvalue())["level"], "BLOCKED")
+
+                # Explicit --state-db persists CLI inspect runs into LifecycleStore.
+                db_path = Path(tmp) / "state.db"
+                out_buf2 = StringIO()
+                with patch("sys.stdout", out_buf2):
+                    rc3 = main(
+                        [
+                            "inspect",
+                            "--manifest",
+                            str(manifest),
+                            "--out",
+                            str(Path(tmp) / "out2"),
+                            "--state-db",
+                            str(db_path),
+                            "--json",
+                        ]
+                    )
+                self.assertEqual(rc3, 0)
+                from mothowl.store import LifecycleStore
+
+                st = LifecycleStore(db_path)
+                try:
+                    meta = st.latest_inspection_meta()
+                    assert meta is not None
+                    self.assertEqual(meta["env"], "local-test")
+                    self.assertGreaterEqual(meta["pass_count"], 1)
+                finally:
+                    st.close()
         finally:
             srv.shutdown()
             srv.server_close()
