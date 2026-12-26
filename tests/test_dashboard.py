@@ -10,7 +10,7 @@ import urllib.request
 from pathlib import Path
 from unittest import mock
 
-from mothowl.dashboard import DashboardApp, _build_patrol_timeline, create_server
+from mothowl.dashboard import DashboardApp, _build_instances_matrix, _build_patrol_timeline, create_server
 
 
 class DashboardServerTests(unittest.TestCase):
@@ -141,3 +141,25 @@ class DashboardServerTests(unittest.TestCase):
         self.assertEqual(tl[1]["sid"], "sid-cron")
         self.assertEqual(tl[1]["source"], "argos")
         self.assertEqual(tl[1]["fail_count"], 1)
+
+    def test_build_instances_matrix_aggregates_instance_checks(self) -> None:
+        manifest = {
+            "instances": [
+                {"id": "inst-a", "name": "Acahti Cloud", "product": "acahti", "tier": "cloud", "transport": "Direct HTTPS"},
+                {"id": "inst-b", "name": "Benchyard On-Prem", "product": "benchyard", "tier": "on-prem", "transport": "SOCKS5"},
+            ]
+        }
+        ins = {
+            "report": {
+                "cases": [
+                    {"id": "mothowl:probe-a1", "title": "Probe inst-a-health", "status": "pass", "elapsed_s": 0.2, "metrics": {"instance": "inst-a", "tls_days_remaining": 90}},
+                    {"id": "mothowl:probe-b1", "title": "Probe inst-b-health", "status": "fail", "elapsed_s": 1.1, "error": "timeout", "metrics": {"instance": "inst-b", "tls_days_remaining": 60}},
+                ]
+            }
+        }
+        mat = _build_instances_matrix(manifest, ins)
+        self.assertEqual(len(mat), 2)
+        self.assertEqual(mat[0]["status"], "pass")
+        self.assertEqual(mat[0]["min_tls_days"], 90)
+        self.assertEqual(mat[1]["status"], "fail")
+        self.assertEqual(mat[1]["max_latency_s"], 1.1)

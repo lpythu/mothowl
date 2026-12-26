@@ -82,6 +82,7 @@ def _cmd_inspect(args: argparse.Namespace) -> int:
                 "summary": summary,
                 "error": res.error,
                 "metrics": {
+                    "instance": res.instance,
                     "status_code": res.status_code,
                     "latency_s": res.latency_s,
                     "tls_days_remaining": res.tls_days_remaining,

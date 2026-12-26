@@ -143,6 +143,70 @@ def _build_patrol_timeline(
     return trimmed
 
 
+def _build_instances_matrix(
+    manifest: dict[str, Any],
+    latest_inspection: dict[str, Any] | None,
+) -> list[dict[str, Any]]:
+    """Aggregate probe health, latency, and TLS horizon per declared core instance."""
+    raw_inst = manifest.get("instances") or []
+    if not isinstance(raw_inst, list) or not raw_inst:
+        return []
+    cases = ((latest_inspection or {}).get("report") or {}).get("cases") or []
+    out: list[dict[str, Any]] = []
+    for item in raw_inst:
+        if not isinstance(item, dict) or not item.get("id"):
+            continue
+        iid = str(item["id"]).strip()
+        matched = [
+            c
+            for c in cases
+            if isinstance(c, dict)
+            and (
+                str((c.get("metrics") or {}).get("instance") or "") == iid
+                or str(c.get("id") or "").startswith(f"mothowl:probe-{_slug(iid)}")
+            )
+        ]
+        pass_cnt = sum(1 for c in matched if c.get("status") == "pass")
+        fail_cnt = sum(1 for c in matched if c.get("status") == "fail")
+        tls_vals = [
+            int(c["metrics"]["tls_days_remaining"])
+            for c in matched
+            if isinstance(c.get("metrics"), dict)
+            and c["metrics"].get("tls_days_remaining") is not None
+        ]
+        lat_vals = [float(c.get("elapsed_s") or 0.0) for c in matched]
+        status = (
+            "pending"
+            if not matched
+            else ("fail" if fail_cnt > 0 else "pass")
+        )
+        out.append(
+            {
+                "id": iid,
+                "name": str(item.get("name") or iid),
+                "product": str(item.get("product") or ""),
+                "tier": str(item.get("tier") or ""),
+                "transport": str(item.get("transport") or "Direct HTTPS"),
+                "notes": str(item.get("notes") or ""),
+                "status": status,
+                "pass_count": pass_cnt,
+                "fail_count": fail_cnt,
+                "total_count": len(matched),
+                "max_latency_s": round(max(lat_vals), 3) if lat_vals else 0.0,
+                "min_tls_days": min(tls_vals) if tls_vals else None,
+                "checks": [
+                    {
+                        "name": str(c.get("title") or c.get("id") or "").removeprefix("Probe "),
+                        "status": str(c.get("status") or "skip"),
+                        "summary": str(c.get("error") or c.get("summary") or ""),
+                    }
+                    for c in matched
+                ],
+            }
+        )
+    return out
+
+
 def build_openapi_spec() -> dict[str, Any]:
     """Return an OpenAPI 3.1 document compatible with Rungent and external MCP adapters."""
     def op(summary: str, method: str, tag: str) -> dict[str, Any]:
@@ -234,6 +298,7 @@ def run_inspection_into_store(
                 "summary": summary,
                 "error": res.error,
                 "metrics": {
+                    "instance": res.instance,
                     "status_code": res.status_code,
                     "latency_s": res.latency_s,
                     "tls_days_remaining": res.tls_days_remaining,
@@ -576,15 +641,17 @@ class DashboardApp:
         runner = self.orchestrator.runner_status()
         sched_runs = self.orchestrator.list_schedules_and_runs()
         history = self.store.list_inspection_history(limit=24)
+        latest_ins = self.store.latest_inspection()
         argos_runs = sched_runs["argos_runs"]
         return {
             "version": __version__,
             "busy_op": self.busy_op,
             "heartbeat": self.heartbeat(),
             "omni_summary": self.omni.summary(),
+            "instances": _build_instances_matrix(self.manifest, latest_ins),
             "patrol_timeline": _build_patrol_timeline(history, argos_runs, limit=24),
             "pipeline": self.store.pipeline_metrics(),
-            "latest_inspection": self.store.latest_inspection(),
+            "latest_inspection": latest_ins,
             "inspection_history": history,
             "latest_optimization": self.store.latest_optimization(),
             "tasks": self.store.list_tasks(limit=120),

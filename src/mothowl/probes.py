@@ -1,10 +1,14 @@
-"""Concurrent active HTTP and TLS certificate expiration probes."""
+"""Concurrent active HTTP, SOCKS5, TLS expiry, and SSO-boundary probes."""
 
 import concurrent.futures
 import datetime
+import http.client
 import json
+import os
 import socket
 import ssl
+import struct
+import subprocess
 import time
 import urllib.error
 import urllib.parse
@@ -18,13 +22,20 @@ class HttpTarget:
     name: str
     url: str
     plane: str = "default"
+    instance: str = ""
     expected_statuses: tuple[int, ...] = (200,)
     max_latency_s: float = 5.0
     min_tls_days: int = 14
     contains: str = ""
+    not_contains: tuple[str, ...] = ()
+    header_contains: tuple[tuple[str, str], ...] = ()
     json_key: str = ""
     timeout_s: float = 10.0
     check_tls: bool = True
+    proxy: str = ""
+    tls_verify: bool = True
+    follow_redirects: bool = True
+    auth_token_env: str = ""
 
 
 @dataclass(frozen=True)
@@ -38,26 +49,128 @@ class ProbeResult:
     tls_days_remaining: int | None
     tls_not_after: str
     error: str
+    instance: str = ""
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
 
 
-def check_tls_expiry(url: str, timeout_s: float = 6.0) -> tuple[int | None, str, str]:
-    """Inspect peer TLS certificate expiration days remaining via direct handshake."""
+def _recv_exact(sock: socket.socket, n: int) -> bytes:
+    buf = bytearray()
+    while len(buf) < n:
+        chunk = sock.recv(n - len(buf))
+        if not chunk:
+            raise OSError("SOCKS5 proxy closed connection unexpectedly")
+        buf.extend(chunk)
+    return bytes(buf)
+
+
+def _open_socks5_socket(
+    proxy_url: str,
+    dest_host: str,
+    dest_port: int,
+    timeout_s: float,
+) -> socket.socket:
+    """Open a TCP tunnel through an RFC 1928 SOCKS5 proxy (no-auth)."""
+    p = urllib.parse.urlparse(proxy_url)
+    proxy_host = p.hostname or "127.0.0.1"
+    proxy_port = p.port or 1080
+    sock = socket.create_connection((proxy_host, proxy_port), timeout=timeout_s)
+    try:
+        sock.settimeout(timeout_s)
+        # Greeting: VER=5, NMETHODS=1, METHOD=0 (no auth)
+        sock.sendall(b"\x05\x01\x00")
+        ver, method = _recv_exact(sock, 2)
+        if ver != 5 or method != 0:
+            raise OSError(f"SOCKS5 auth negotiation failed: ver={ver} method={method}")
+
+        if p.scheme == "socks5":
+            try:
+                ip_bytes = socket.inet_pton(socket.AF_INET, dest_host)
+                addr_part = b"\x01" + ip_bytes
+            except OSError:
+                host_b = dest_host.encode("idna")
+                addr_part = b"\x03" + bytes([len(host_b)]) + host_b
+        else:
+            host_b = dest_host.encode("idna")
+            addr_part = b"\x03" + bytes([len(host_b)]) + host_b
+
+        sock.sendall(b"\x05\x01\x00" + addr_part + struct.pack("!H", dest_port))
+        hdr = _recv_exact(sock, 4)
+        if hdr[0] != 5 or hdr[1] != 0:
+            raise OSError(f"SOCKS5 connect rejected: rep={hdr[1]}")
+        atyp = hdr[3]
+        if atyp == 1:
+            _recv_exact(sock, 4 + 2)
+        elif atyp == 3:
+            ln = _recv_exact(sock, 1)[0]
+            _recv_exact(sock, ln + 2)
+        elif atyp == 4:
+            _recv_exact(sock, 16 + 2)
+        return sock
+    except Exception:
+        sock.close()
+        raise
+
+
+def _make_ssl_context(tls_verify: bool) -> ssl.SSLContext:
+    if tls_verify:
+        return ssl.create_default_context()
+    ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    ctx.check_hostname = False
+    ctx.verify_mode = ssl.CERT_NONE
+    return ctx
+
+
+def _decode_not_after_from_der(der_bytes: bytes) -> str:
+    """Decode certificate notAfter date from DER bytes when CERT_NONE omits getpeercert() dict."""
+    pem = ssl.DER_cert_to_PEM_cert(der_bytes)
+    proc = subprocess.run(
+        ["openssl", "x509", "-noout", "-enddate"],
+        input=pem,
+        text=True,
+        capture_output=True,
+        timeout=3,
+    )
+    if proc.returncode != 0:
+        return ""
+    for line in proc.stdout.splitlines():
+        if line.startswith("notAfter="):
+            return line.split("=", 1)[1].strip()
+    return ""
+
+
+def check_tls_expiry(
+    url: str,
+    timeout_s: float = 6.0,
+    *,
+    proxy: str = "",
+    tls_verify: bool = True,
+) -> tuple[int | None, str, str]:
+    """Inspect peer TLS certificate expiration days remaining (direct or via SOCKS5)."""
     parsed = urllib.parse.urlparse(url)
     if parsed.scheme != "https" or not parsed.hostname:
         return (None, "", "")
     host = parsed.hostname
     port = parsed.port or 443
-    ctx = ssl.create_default_context()
+    ctx = _make_ssl_context(tls_verify)
+    not_after_raw = ""
     try:
-        with socket.create_connection((host, port), timeout=timeout_s) as sock:
-            with ctx.wrap_socket(sock, server_hostname=host) as tls_sock:
-                cert = tls_sock.getpeercert()
+        raw_sock = (
+            _open_socks5_socket(proxy, host, port, timeout_s)
+            if proxy.startswith("socks5")
+            else socket.create_connection((host, port), timeout=timeout_s)
+        )
+        with raw_sock:
+            with ctx.wrap_socket(raw_sock, server_hostname=host) as tls_sock:
+                cert = tls_sock.getpeercert() or {}
+                not_after_raw = str(cert.get("notAfter") or "")
+                if not not_after_raw:
+                    der = tls_sock.getpeercert(binary_form=True)
+                    if der:
+                        not_after_raw = _decode_not_after_from_der(der)
     except Exception as exc:
         return (None, "", f"tls_handshake_failed: {type(exc).__name__}: {exc}")
-    not_after_raw = str((cert or {}).get("notAfter") or "")
     if not not_after_raw:
         return (None, "", "tls_missing_not_after")
     try:
@@ -70,26 +183,79 @@ def check_tls_expiry(url: str, timeout_s: float = 6.0) -> tuple[int | None, str,
         return (None, not_after_raw, f"tls_parse_failed: {exc}")
 
 
+class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
+    def redirect_request(
+        self, req: Any, fp: Any, code: int, msg: str, headers: Any, newurl: str
+    ) -> Any:
+        return None
+
+
+def _http_request_direct(
+    target: HttpTarget,
+    headers: dict[str, str],
+) -> tuple[int, dict[str, str], str]:
+    parsed = urllib.parse.urlparse(target.url)
+    host = parsed.hostname or ""
+    port = parsed.port or (443 if parsed.scheme == "https" else 80)
+    path = parsed.path or "/"
+    if parsed.query:
+        path = f"{path}?{parsed.query}"
+
+    conn: http.client.HTTPConnection
+    if parsed.scheme == "https":
+        ctx = _make_ssl_context(target.tls_verify)
+        conn = http.client.HTTPSConnection(host, port, timeout=target.timeout_s, context=ctx)
+    else:
+        conn = http.client.HTTPConnection(host, port, timeout=target.timeout_s)
+
+    if target.proxy.startswith("socks5"):
+        raw = _open_socks5_socket(target.proxy, host, port, target.timeout_s)
+        if parsed.scheme == "https":
+            ctx = _make_ssl_context(target.tls_verify)
+            conn.sock = ctx.wrap_socket(raw, server_hostname=host)
+        else:
+            conn.sock = raw
+
+    try:
+        conn.request("GET", path, headers=headers)
+        resp = conn.getresponse()
+        status_code = int(resp.status)
+        resp_headers = {k.lower(): v for k, v in resp.getheaders()}
+        body_bytes = resp.read(65536)
+        return (status_code, resp_headers, body_bytes.decode("utf-8", errors="replace"))
+    finally:
+        conn.close()
+
+
 def probe_http(
     target: HttpTarget,
-    tls_cache: dict[tuple[str, int], tuple[int | None, str, str]] | None = None,
+    tls_cache: dict[tuple[str, int, str, bool], tuple[int | None, str, str]] | None = None,
 ) -> ProbeResult:
-    """Execute one HTTP probe plus optional TLS expiration check."""
+    """Execute one HTTP probe plus optional TLS expiration and boundary checks."""
     started = time.monotonic()
     status_code = 0
+    resp_headers: dict[str, str] = {}
     body_text = ""
     err = ""
-    req = urllib.request.Request(
-        target.url,
-        headers={"User-Agent": "mothowl-probe/0.1", "Accept": "*/*"},
-    )
+    headers = {"User-Agent": "mothowl-probe/0.5", "Accept": "*/*"}
+    if target.auth_token_env:
+        tok = os.environ.get(target.auth_token_env, "").strip()
+        if tok:
+            headers["Authorization"] = f"Bearer {tok}"
+
+    use_custom = target.proxy.startswith("socks5") or not target.tls_verify or not target.follow_redirects
     try:
-        with urllib.request.urlopen(req, timeout=target.timeout_s) as resp:
-            status_code = int(resp.status)
-            body_bytes = resp.read(65536)
-            body_text = body_bytes.decode("utf-8", errors="replace")
+        if use_custom:
+            status_code, resp_headers, body_text = _http_request_direct(target, headers)
+        else:
+            req = urllib.request.Request(target.url, headers=headers)
+            with urllib.request.urlopen(req, timeout=target.timeout_s) as resp:
+                status_code = int(resp.status)
+                resp_headers = {k.lower(): v for k, v in resp.headers.items()}
+                body_text = resp.read(65536).decode("utf-8", errors="replace")
     except urllib.error.HTTPError as exc:
         status_code = int(exc.code)
+        resp_headers = {k.lower(): v for k, v in (exc.headers.items() if exc.headers else [])}
         try:
             body_text = exc.read(16384).decode("utf-8", errors="replace")
         except Exception:
@@ -104,15 +270,24 @@ def probe_http(
     if err:
         errors.append(err)
     elif status_code not in target.expected_statuses:
-        errors.append(
-            f"status {status_code} not in {list(target.expected_statuses)}"
-        )
+        errors.append(f"status {status_code} not in {list(target.expected_statuses)}")
 
     if not err and latency > target.max_latency_s:
         errors.append(f"latency {latency}s > budget {target.max_latency_s}s")
 
     if not err and target.contains and target.contains not in body_text:
         errors.append(f"body missing expected substring '{target.contains}'")
+
+    if not err:
+        for forbidden in target.not_contains:
+            if forbidden and forbidden in body_text:
+                errors.append(f"body contains forbidden substring '{forbidden}'")
+
+    if not err:
+        for hname, hval in target.header_contains:
+            actual = resp_headers.get(hname.lower(), "")
+            if hval not in actual:
+                errors.append(f"header '{hname}' missing '{hval}'")
 
     if not err and target.json_key:
         try:
@@ -127,16 +302,21 @@ def probe_http(
     tls_not_after = ""
     if target.check_tls and target.url.startswith("https://"):
         parsed = urllib.parse.urlparse(target.url)
-        cache_key = (parsed.hostname, parsed.port or 443) if parsed.hostname else None
+        cache_key = (
+            (parsed.hostname, parsed.port or 443, target.proxy, target.tls_verify)
+            if parsed.hostname
+            else None
+        )
         if tls_cache is not None and cache_key is not None and cache_key in tls_cache:
             tls_days, tls_not_after, tls_err = tls_cache[cache_key]
         else:
             tls_days, tls_not_after, tls_err = check_tls_expiry(
-                target.url, timeout_s=min(target.timeout_s, 6.0)
+                target.url,
+                timeout_s=min(target.timeout_s, 6.0),
+                proxy=target.proxy,
+                tls_verify=target.tls_verify,
             )
         if tls_err and not err:
-            # Corporate HTTP proxies may prevent direct raw socket TLS checks;
-            # keep explicit warning text only when handshake truly fails.
             errors.append(tls_err)
         elif tls_days is not None and tls_days < target.min_tls_days:
             errors.append(
@@ -153,6 +333,7 @@ def probe_http(
         tls_days_remaining=tls_days,
         tls_not_after=tls_not_after,
         error="; ".join(errors),
+        instance=target.instance,
     )
 
 
@@ -176,45 +357,68 @@ def targets_from_manifest(manifest: dict[str, Any]) -> list[HttpTarget]:
             expected = (int(item["expected_status"]),)
         else:
             expected = (200,)
+        nc_raw = item.get("not_contains") or []
+        not_contains = tuple(str(x) for x in nc_raw if x) if isinstance(nc_raw, list) else ()
+        hc_raw = item.get("header_contains") or {}
+        header_contains = (
+            tuple((str(k), str(v)) for k, v in hc_raw.items())
+            if isinstance(hc_raw, dict)
+            else ()
+        )
         targets.append(
             HttpTarget(
                 name=name,
                 url=url,
                 plane=str(item.get("plane") or "default"),
+                instance=str(item.get("instance") or "").strip(),
                 expected_statuses=expected,
                 max_latency_s=float(item.get("max_latency_s", 5.0)),
                 min_tls_days=int(item.get("min_tls_days", 14)),
                 contains=str(item.get("contains") or ""),
+                not_contains=not_contains,
+                header_contains=header_contains,
                 json_key=str(item.get("json_key") or ""),
                 timeout_s=float(item.get("timeout_s", 10.0)),
                 check_tls=bool(item.get("check_tls", True)),
+                proxy=str(item.get("proxy") or "").strip(),
+                tls_verify=bool(item.get("tls_verify", True)),
+                follow_redirects=bool(item.get("follow_redirects", True)),
+                auth_token_env=str(item.get("auth_token_env") or "").strip(),
             )
         )
     return targets
 
 
 def run_probes(targets: list[HttpTarget], max_workers: int = 12) -> list[ProbeResult]:
-    """Execute HTTP and host-deduplicated TLS probes concurrently, preserving manifest order."""
+    """Execute HTTP and deduplicated TLS probes concurrently, preserving manifest order."""
     if not targets:
         return []
     workers = max(1, min(max_workers, len(targets)))
-    unique_tls: dict[tuple[str, int], tuple[str, float]] = {}
+    unique_tls: dict[tuple[str, int, str, bool], tuple[str, float]] = {}
     for target in targets:
         if not (target.check_tls and target.url.startswith("https://")):
             continue
         parsed = urllib.parse.urlparse(target.url)
         if not parsed.hostname:
             continue
-        key = (parsed.hostname, parsed.port or 443)
+        key = (parsed.hostname, parsed.port or 443, target.proxy, target.tls_verify)
         if key not in unique_tls:
             unique_tls[key] = (target.url, min(target.timeout_s, 6.0))
 
-    tls_cache: dict[tuple[str, int], tuple[int | None, str, str]] = {}
+    tls_cache: dict[tuple[str, int, str, bool], tuple[int | None, str, str]] = {}
     with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:
         if unique_tls:
             keys = list(unique_tls.keys())
             tls_results = list(
-                pool.map(lambda k: check_tls_expiry(unique_tls[k][0], timeout_s=unique_tls[k][1]), keys)
+                pool.map(
+                    lambda k: check_tls_expiry(
+                        unique_tls[k][0],
+                        timeout_s=unique_tls[k][1],
+                        proxy=k[2],
+                        tls_verify=k[3],
+                    ),
+                    keys,
+                )
             )
             tls_cache = dict(zip(keys, tls_results))
         return list(pool.map(lambda t: probe_http(t, tls_cache=tls_cache), targets))
