@@ -358,7 +358,7 @@ tbody tr:last-child td {{ border-bottom:0; }}
 .step.done strong {{ color:var(--good); }}
 .step.active {{ border-color:var(--primary); background:var(--primary-soft); }}
 .step.active strong {{ color:var(--primary); }}
-.ev-grid {{ display:grid; grid-template-columns:repeat(3, minmax(0,1fr)); gap:8px; }}
+.ev-grid {{ display:grid; grid-template-columns:repeat(auto-fit, minmax(120px, 1fr)); gap:8px; }}
 .ev-tile {{ border:1px solid var(--border); border-radius:10px; background:var(--card); padding:10px 12px; min-width:0; }}
 .ev-tile small {{ display:block; font:600 10.5px var(--mono); color:var(--fg-dim); text-transform:uppercase; }}
 .ev-tile strong {{ display:block; margin-top:3px; font:700 14px var(--mono); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }}
@@ -1021,7 +1021,7 @@ function renderProbes(d) {{
         <td><span class="pill ${{statusTone(c.status)}}">${{esc(c.status)}}</span></td>
         <td><span class="inline-bar"><i style="width:${{lPct}}%;background:${{lCol}}"></i></span><code>${{sec.toFixed(2)}}s</code></td>
         <td>${{days != null ? `<span class="inline-bar"><i style="width:${{tPct}}%;background:${{tCol}}"></i></span><code>${{days}}d</code>` : `<span style="color:var(--fg-dim)">—</span>`}}</td>
-        <td style="font-size:12px;color:var(--fg-dim)">${{esc(c.error || ("HTTP " + (c.metrics?.status_code ?? "")))}}</td>
+        <td style="font-size:12px;color:var(--fg-dim)">${{esc(c.error || (c.metrics?.status_code != null ? "HTTP " + c.metrics.status_code : (c.summary || "—")))}}</td>
       </tr>`;
     }}).join("")}}</tbody></table></div>
   </section>`;
@@ -1246,14 +1246,14 @@ function render() {{
   <header class="top">
     <div class="top-left">
       <span class="brand"><img src="/logo.svg" alt="Mothowl" />Mothowl</span>
-      <span class="pill pill-amber">/motou/</span>
+      <span class="pill pill-amber hide-sm">/motou/</span>
       <span class="pill ${{scanning ? "pill-info" : "pill-good"}}"><i class="live-dot${{scanning ? " scanning" : ""}}"></i>${{scanning ? "SCAN" : "LIVE"}}</span>
       <span class="pill pill-muted hide-sm">v${{VERSION}}</span>
       <span class="pill ${{rState!=="unconfigured"?"pill-good":"pill-amber"}} hide-sm">${{esc(rState)}}</span>
     </div>
     <div class="top-right">
       <button class="btn btn-primary btn-sm" id="btn-inspect" ${{state.busy?"disabled":""}}>${{state.busy ? tr("running") : tr("runInspect")}}</button>
-      <button class="btn btn-sm" id="btn-optimize" ${{state.busy?"disabled":""}}>${{tr("runOptimize")}}</button>
+      <button class="btn btn-sm hide-sm" id="btn-optimize" ${{state.busy?"disabled":""}}>${{tr("runOptimize")}}</button>
       <button class="btn btn-sm" id="btn-lang">${{state.lang==="zh"?"EN":"中文"}}</button>
       <button class="btn btn-sm" id="btn-theme">${{state.theme==="dark"?"☀":"☾"}}</button>
     </div>
