@@ -11,7 +11,7 @@ from mothowl.repos import scan_workspace_repos
 
 class RepoScanTests(unittest.TestCase):
     def test_scan_detects_ci_dirty_and_versions(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
             root = Path(tmp)
             repo = root / "sample-app"
             (repo / ".github" / "workflows").mkdir(parents=True)

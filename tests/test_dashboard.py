@@ -45,12 +45,10 @@ class DashboardServerTests(unittest.TestCase):
             base = f"http://127.0.0.1:{port}"
             try:
                 with urllib.request.urlopen(f"{base}/") as r:
-                    html = r.read().decode("utf-8")
+                    pointer = json.loads(r.read().decode("utf-8"))
                     self.assertEqual(r.status, 200)
-                    self.assertIn("Mothowl", html)
-                    self.assertNotIn("JSON.stringify(changes", html)
-                    self.assertNotIn("JSON.stringify(t.evidence", html)
-                    self.assertNotIn("<pre>", html)
+                    self.assertEqual(pointer["service"], "mothowl")
+                    self.assertEqual(pointer["plugin"], "/.well-known/acahti-plugin")
                 with urllib.request.urlopen(f"{base}/openapi.json") as r:
                     spec = json.loads(r.read().decode("utf-8"))
                     self.assertEqual(spec["openapi"], "3.1.0")

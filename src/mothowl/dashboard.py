@@ -15,22 +15,19 @@ from pathlib import Path
 from typing import Any
 
 from mothowl import __version__
-from mothowl.auth import (
-    build_authorize_redirect,
-    exchange_code_and_verify_user,
-    load_oauth_settings,
-    sign_token,
-    verify_token,
+from mothowl.acahti_plugin import (
+    ASSERTION_HEADER,
+    AcahtiActor,
+    AcahtiPluginSurface,
 )
 from mothowl.benchyard import (
     MothowlOrchestrator,
-    RunnerSettings,
     sanitize_runner_text,
     save_runner_overrides,
 )
 from mothowl.compute import run_compute_checks
 from mothowl.config import load_config
-from mothowl.dashboard_ui import LOGO_SVG, render_dashboard_html
+from mothowl.guard import classify_action
 from mothowl.noise import evaluate_clusters, load_noise_rules
 from mothowl.omni import OmniEngine, save_omni_settings
 from mothowl.probes import run_probes, targets_from_manifest
@@ -237,13 +234,12 @@ def build_openapi_spec() -> dict[str, Any]:
             ),
         },
         "paths": {
-            "/api/heartbeat": {"get": op("Get live daemon heartbeat, countdown, active scan phase, and recent events", "GET", "overview")},
+            "/health": {"get": op("Unauthenticated plugin health probe", "GET", "system")},
             "/healthz": {"get": op("Unauthenticated liveness and readiness probe", "GET", "system")},
-            "/api/auth/status": {"get": op("Inspect authentication and OAuth SSO status", "GET", "auth")},
-            "/api/auth/sso/acahti/start": {"get": op("Start OAuth 2.0 PKCE S256 SSO login flow", "GET", "auth")},
-            "/api/auth/logout": {"post": op("Clear the current session cookie", "POST", "auth")},
+            "/.well-known/acahti-plugin": {"get": op("Acahti Contract v3 plugin descriptor", "GET", "plugin")},
+            "/api/heartbeat": {"get": op("Get live daemon heartbeat, countdown, active scan phase, and recent events", "GET", "overview")},
             "/api/overview": {"get": op("Get lifecycle pipeline overview, probes, logs, tasks, schedules, and Argos runs", "GET", "overview")},
-            "/api/omni": {"get": op("Get 7-domain Omni-Watch events, 54-repo policy matrix, release canaries, and quota usage", "GET", "omni")},
+            "/api/omni": {"get": op("Get 7-domain Omni-Watch events, repo policy matrix, release canaries, and quota usage", "GET", "omni")},
             "/api/omni/ingest-repos": {"post": op("Ingest repo snapshots and policy bundles from a workspace scan", "POST", "omni")},
             "/api/omni/settings": {"put": op("Update Omni-Watch governance & PR quota settings (mode 0600)", "PUT", "omni")},
             "/api/omni/sync": {"post": op("Run an immediate 7-domain Omni-Watch sync + policy scan + canary evaluation", "POST", "omni")},
@@ -252,6 +248,17 @@ def build_openapi_spec() -> dict[str, Any]:
             "/api/inspect/run": {"post": op("Run dual-track HTTP/TLS + SLS SQL inspection cycle", "POST", "inspect")},
             "/api/optimize/run": {"post": op("Run fleet TLS, log-volume, and multi-repo drift optimization scan", "POST", "optimize")},
             "/api/logs/drilldown": {"post": op("Fetch redacted +-2m SLS log context for an app and timestamp", "POST", "logs")},
+            "/api/plugins/mothowl/search": {"get": op("Plugin search across anomalies, fingerprints, probes, and repos", "GET", "plugin")},
+            "/api/plugins/mothowl/overview": {"get": op("Plugin overview payload signed via Acahti-Plugin-Assertion", "GET", "plugin")},
+            "/api/plugins/mothowl/omni": {"get": op("Plugin Omni-Watch snapshot", "GET", "plugin")},
+            "/api/plugins/mothowl/omni/sync": {"post": op("Schedule async Omni-Watch sync", "POST", "plugin")},
+            "/api/plugins/mothowl/omni/settings": {"put": op("Update Omni-Watch 4-valve governor settings (admin)", "PUT", "plugin")},
+            "/api/plugins/mothowl/inspect/run": {"post": op("Schedule async dual-track inspection cycle (admin)", "POST", "plugin")},
+            "/api/plugins/mothowl/optimize/run": {"post": op("Schedule async fleet optimization scan (admin)", "POST", "plugin")},
+            "/api/plugins/mothowl/logs/drilldown": {"post": op("Fetch redacted +-2m log drilldown context", "POST", "plugin")},
+            "/api/plugins/mothowl/anomalies/link-item": {"post": op("Link anomaly or task to an Acahti I-N item", "POST", "plugin")},
+            "/api/plugins/mothowl/anomalies/mute": {"post": op("Mute anomaly dedup_key or task with cooldown", "POST", "plugin")},
+            "/api/plugins/mothowl/rpc/{op}": {"post": op("Execute a declared Mothowl Contract v3 RPC operation", "POST", "plugin")},
             "/api/tasks/{id}": {"get": op("Sync and read a task with sanitized Benchyard transcript and changed files", "GET", "ops")},
             "/api/tasks/{id}/dispatch": {"post": op("Dispatch an ops/optimize task to benchyard-cn MCP or Acahti runner", "POST", "ops")},
             "/api/tasks/{id}/wake": {"post": op("Send a steering/follow-up prompt to a task's Benchyard session", "POST", "ops")},
@@ -608,6 +615,7 @@ class DashboardApp:
         patrol_interval_s: int = 600,
         enable_background_workers: bool = False,
         orchestrator: MothowlOrchestrator | None = None,
+        plugin_surface: AcahtiPluginSurface | None = None,
     ) -> None:
         self.manifest_path = Path(manifest_path).expanduser()
         self.manifest = load_config(self.manifest_path)
@@ -615,6 +623,7 @@ class DashboardApp:
         self.out_dir = Path(out_dir).expanduser()
         self.runner_config_path = Path(runner_config).expanduser()
         self.store = LifecycleStore(state_db)
+        self.plugin = plugin_surface or AcahtiPluginSurface(store=self.store)
         self.orchestrator = orchestrator or MothowlOrchestrator(
             self.store, self.manifest, self.runner_config_path
         )
@@ -626,7 +635,6 @@ class DashboardApp:
             runner_config_path=self.runner_config_path,
         )
         self.enable_background_workers = enable_background_workers
-        self.oauth = load_oauth_settings(self.manifest)
         self.require_auth = require_auth
         self.auth_token = auth_token
         self._busy_lock = threading.Lock()
@@ -637,6 +645,7 @@ class DashboardApp:
         self.started_mono = time.monotonic()
         self.patrol_interval_s = max(0, int(patrol_interval_s))
         self.live_phase = "idle"
+        self._bg_threads: list[threading.Thread] = []
         self.live_step = "Night-watch standing by"
         self.live_progress = 100
         latest_meta = self.store.latest_inspection_meta()
@@ -777,11 +786,233 @@ class DashboardApp:
             self.busy_op = ""
             self._busy_lock.release()
 
+    def _spawn_bg(self, target: Callable[[], None]) -> None:
+        self._bg_threads = [t for t in self._bg_threads if t.is_alive()]
+        th = threading.Thread(target=target, daemon=True)
+        self._bg_threads.append(th)
+        th.start()
+
+    def wait_background(self, timeout_s: float = 5.0) -> None:
+        deadline = time.monotonic() + timeout_s
+        for th in list(self._bg_threads):
+            remaining = max(0.0, deadline - time.monotonic())
+            th.join(timeout=remaining)
+
+    def trigger_inspect_async(self, *, push_dash: bool = True) -> dict[str, Any]:
+        if self.busy_op:
+            return {"ok": True, "started": False, "scanning": True, "busy_op": self.busy_op}
+
+        def _worker() -> None:
+            try:
+                self.run_inspect_now(push_dash=push_dash)
+            except RuntimeError:
+                pass
+            except Exception as exc:
+                self.store.record_event(
+                    "patrol.error",
+                    "inspect",
+                    f"Async patrol failed: {sanitize_runner_text(str(exc), 180)}",
+                    status="fail",
+                )
+
+        self._spawn_bg(_worker)
+        return {"ok": True, "started": True, "scanning": True, "busy_op": "inspect"}
+
+    def trigger_optimize_async(self) -> dict[str, Any]:
+        if self.busy_op:
+            return {"ok": True, "started": False, "scanning": True, "busy_op": self.busy_op}
+
+        def _worker() -> None:
+            try:
+                self.run_optimize_now()
+            except RuntimeError:
+                pass
+            except Exception as exc:
+                self.store.record_event(
+                    "optimize.error",
+                    "optimize",
+                    f"Async optimization failed: {sanitize_runner_text(str(exc), 180)}",
+                    status="fail",
+                )
+
+        self._spawn_bg(_worker)
+        return {"ok": True, "started": True, "scanning": True, "busy_op": "optimize"}
+
+    def trigger_omni_sync_async(self) -> dict[str, Any]:
+        def _worker() -> None:
+            try:
+                self.omni.run_cycle()
+            except Exception as exc:
+                self.store.record_event(
+                    "omni.error",
+                    "system",
+                    f"Async omni sync failed: {sanitize_runner_text(str(exc), 180)}",
+                    status="fail",
+                )
+
+        self._spawn_bg(_worker)
+        return {"ok": True, "started": True, "syncing": True}
+
+    def drilldown_logs(self, *, app_name: str, around_ts: int | None = None, window_s: int = 120) -> dict[str, Any]:
+        clean_app = app_name.strip()
+        if not clean_app:
+            raise ValueError("app is required")
+        span = max(30, min(900, int(window_s or 120)))
+        around = int(around_ts or time.time())
+        sls_cfg = self.manifest.get("sls")
+        if not isinstance(sls_cfg, dict):
+            raise ValueError("No SLS section configured in manifest")
+        client = AliyunSLSClient.from_env(sls_cfg)
+        if client is None:
+            raise ValueError("SLS credentials missing in environment")
+        matched_extra = next(
+            (c for c in AliyunSLSClient.extra_clients_from_env(sls_cfg) if c.label == clean_app),
+            None,
+        )
+        if matched_extra is not None and not matched_extra.has_app_tag:
+            rows = matched_extra.query("*", around - span, around + span, line=120)
+            lines = [
+                {
+                    "timestamp": str(r.get("__time__") or ""),
+                    "pod": matched_extra.logstore,
+                    "line": sanitize_runner_text(
+                        str(
+                            r.get("content")
+                            or r.get("message")
+                            or r.get("msg")
+                            or json.dumps({k: v for k, v in r.items() if not k.startswith("__")}, ensure_ascii=False)
+                        ),
+                        400,
+                    ),
+                }
+                for r in rows
+            ]
+        else:
+            lines = client.drilldown_context(app=clean_app, around_ts=around, span_s=span)
+        return {"app": clean_app, "around_ts": around, "window_s": span, "lines": lines}
+
+    def repos_drift(self, *, only_drifted: bool = False) -> dict[str, Any]:
+        snap = self.omni.snapshot()
+        repos = snap.get("repo_matrix") or []
+        if only_drifted:
+            filtered = []
+            for r in repos:
+                ps = r.get("policy_summary") or {}
+                issues = ps.get("issues") or []
+                rules = ps.get("rules") or {}
+                has_issue = bool(issues) or any(str(v).lower() in ("fail", "warn") for v in rules.values())
+                if has_issue or int(r.get("health_score") or 100) < 95:
+                    filtered.append(r)
+            repos = filtered
+        return {
+            "repos": repos,
+            "canaries": snap.get("canaries") or [],
+            "quota_usage": snap.get("quota_usage") or {},
+        }
+
+    def search(self, query: str, *, page: int = 1, page_size: int = 20) -> dict[str, Any]:
+        q = query.strip().lower()
+        limit = max(1, min(100, int(page_size or 20)))
+        offset = max(0, (max(1, int(page or 1)) - 1) * limit)
+        hits: list[dict[str, Any]] = []
+
+        def matches(*fields: Any) -> bool:
+            return not q or any(q in str(f or "").lower() for f in fields)
+
+        for task in self.store.list_tasks(limit=120):
+            if matches(task.get("ref"), task.get("title"), task.get("target"), task.get("category"), task.get("detail")):
+                item_ref = f"I-{task['acahti_item_id']}" if task.get("acahti_item_id") else task.get("ref")
+                hits.append(
+                    {
+                        "type": "mothowl",
+                        "id": str(task.get("dedup_key") or task.get("id")),
+                        "title": f"[{item_ref}] {task.get('title')}",
+                        "url": "/mothowl",
+                        "excerpt": f"{task.get('autonomy_level')} · {task.get('target')} · {str(task.get('detail') or '')[:140]}",
+                    }
+                )
+
+        latest = self.store.latest_inspection()
+        if latest:
+            for c in (latest.get("report") or {}).get("cases") or []:
+                if matches(c.get("id"), c.get("title"), c.get("summary"), c.get("error"), c.get("group")):
+                    hits.append(
+                        {
+                            "type": "mothowl",
+                            "id": str(c.get("id") or ""),
+                            "title": f"[Probe] {c.get('title')}",
+                            "url": "/mothowl/probes",
+                            "excerpt": f"{c.get('status')} · {c.get('summary') or c.get('error')}",
+                        }
+                    )
+            noise_ev = (latest.get("findings") or {}).get("noise_evaluation") or {}
+            for bucket in ("unexpected", "expired", "suppressed"):
+                for cl in noise_ev.get(bucket) or []:
+                    if matches(cl.get("app"), cl.get("fingerprint"), cl.get("template"), cl.get("ticket")):
+                        hits.append(
+                            {
+                                "type": "mothowl",
+                                "id": str(cl.get("fingerprint") or ""),
+                                "title": f"[Log:{bucket}] {cl.get('app')} ({cl.get('count', 0)}x)",
+                                "url": "/mothowl/logs",
+                                "excerpt": str(cl.get("template") or cl.get("sample") or "")[:140],
+                            }
+                        )
+
+        for repo in self.store.list_repo_snapshots():
+            if matches(repo.get("repo"), repo.get("branch"), repo.get("remote_host"), repo.get("head_subject")):
+                hits.append(
+                    {
+                        "type": "mothowl",
+                        "id": f"repo:{repo.get('repo')}",
+                        "title": f"[Repo] {repo.get('repo')} ({repo.get('branch')})",
+                        "url": "/mothowl/repos",
+                        "excerpt": f"health={repo.get('health_score')} · {repo.get('head_subject')}",
+                    }
+                )
+
+        paged = hits[offset : offset + limit]
+        return {"items": paged, "hits": paged, "total": len(hits)}
+
+    def dispatch_rpc(self, actor: AcahtiActor, op: str, args: dict[str, Any]) -> dict[str, Any]:
+        if op == "mothowl_search":
+            q = str(args.get("q") or "")
+            if not q.strip():
+                raise ValueError("q is required")
+            return self.search(
+                q,
+                page=int(args.get("page") or 1),
+                page_size=int(args.get("page_size") or 20),
+            )
+        if op == "mothowl_overview":
+            return self.overview()
+        if op == "mothowl_logs_drilldown":
+            return self.drilldown_logs(
+                app_name=str(args.get("app") or ""),
+                around_ts=int(args["around_ts"]) if args.get("around_ts") is not None else None,
+                window_s=int(args.get("window_s") or 120),
+            )
+        if op == "mothowl_repos_drift":
+            return self.repos_drift(only_drifted=bool(args.get("only_drifted", False)))
+        if op == "mothowl_inspect_trigger":
+            if not actor.admin:
+                raise PermissionError("admin required to trigger inspection")
+            return self.trigger_inspect_async(push_dash=True)
+        if op == "mothowl_guard_check":
+            action = str(args.get("action") or "").strip()
+            if not action:
+                raise ValueError("action is required")
+            return classify_action(action).to_dict()
+        raise KeyError(f"Unknown operation: {op}")
+
 
 def _make_handler(app: DashboardApp) -> type[http.server.BaseHTTPRequestHandler]:
     class Handler(http.server.BaseHTTPRequestHandler):
         def log_message(self, fmt: str, *args: Any) -> None:
             return
+
+        def _plugin_headers(self, path: str) -> dict[str, str]:
+            return app.plugin.response_headers(path)
 
         def _send_bytes(
             self,
@@ -791,16 +1022,20 @@ def _make_handler(app: DashboardApp) -> type[http.server.BaseHTTPRequestHandler]
             extra_headers: dict[str, str] | list[tuple[str, str]] | None = None,
             *,
             head_only: bool = False,
+            default_cache: str = "no-store",
         ) -> None:
             self.send_response(status)
             self.send_header("Content-Type", content_type)
             self.send_header("Content-Length", str(len(body)))
             self.send_header("X-Content-Type-Options", "nosniff")
-            self.send_header("Cache-Control", "no-store")
-            if extra_headers:
-                items = extra_headers.items() if isinstance(extra_headers, dict) else extra_headers
-                for k, v in items:
-                    self.send_header(k, v)
+            has_cache = False
+            items = extra_headers.items() if isinstance(extra_headers, dict) else (extra_headers or [])
+            for k, v in items:
+                if k.lower() == "cache-control":
+                    has_cache = True
+                self.send_header(k, v)
+            if not has_cache:
+                self.send_header("Cache-Control", default_cache)
             self.end_headers()
             if not head_only:
                 self.wfile.write(body)
@@ -826,11 +1061,6 @@ def _make_handler(app: DashboardApp) -> type[http.server.BaseHTTPRequestHandler]
             morsel = jar.get(name)
             return morsel.value if morsel else ""
 
-        def _cookie_attrs(self) -> str:
-            xfp = self.headers.get("X-Forwarded-Proto", "").lower()
-            is_https = xfp == "https" or app.oauth.public_origin.startswith("https://")
-            return "HttpOnly; SameSite=Lax; Path=/" + ("; Secure" if is_https else "")
-
         def _current_user(self) -> dict[str, Any] | None:
             if not app.require_auth:
                 return {"login": "local", "name": "Local", "auth": "none"}
@@ -840,18 +1070,8 @@ def _make_handler(app: DashboardApp) -> type[http.server.BaseHTTPRequestHandler]
             ):
                 return {"login": "api-token", "name": "API Token", "auth": "bearer"}
             sess = self._cookie_value("mothowl_session")
-            if not sess or not app.auth_token:
-                return None
-            if hmac.compare_digest(sess, app.auth_token):
+            if sess and app.auth_token and hmac.compare_digest(sess, app.auth_token):
                 return {"login": "token", "name": "Token", "auth": "cookie_token"}
-            payload = verify_token(app.auth_token, sess)
-            if payload and payload.get("sub"):
-                return {
-                    "login": str(payload["sub"]),
-                    "name": str(payload.get("name") or payload["sub"]),
-                    "is_admin": bool(payload.get("is_admin", False)),
-                    "auth": "sso",
-                }
             return None
 
         def _authorized(self) -> bool:
@@ -867,161 +1087,173 @@ def _make_handler(app: DashboardApp) -> type[http.server.BaseHTTPRequestHandler]
                 hdrs.extend(extra_headers)
             self._send_bytes(302, b"", "text/plain; charset=utf-8", hdrs)
 
-        def _read_json(self) -> dict[str, Any]:
+        def _read_raw_body(self, max_bytes: int = 2 * 1024 * 1024) -> bytes:
+            length = int(self.headers.get("Content-Length") or 0)
+            if length < 0 or length > max_bytes:
+                raise ValueError("request body too large")
+            return self.rfile.read(length) if length > 0 else b""
+
+        def _parse_json_bytes(self, raw: bytes) -> dict[str, Any]:
+            if not raw or not raw.strip():
+                return {}
             ctype = self.headers.get("Content-Type", "")
             if "application/json" not in ctype.lower():
                 raise ValueError("Content-Type must be application/json")
-            length = int(self.headers.get("Content-Length") or 0)
-            if length <= 0:
-                return {}
-            if length > 2 * 1024 * 1024:
-                raise ValueError("request body too large")
-            raw = self.rfile.read(length).decode("utf-8")
-            parsed = json.loads(raw) if raw.strip() else {}
+            parsed = json.loads(raw.decode("utf-8"))
             if not isinstance(parsed, dict):
                 raise ValueError("JSON body must be an object")
             return parsed
 
+        def _read_json(self) -> dict[str, Any]:
+            return self._parse_json_bytes(self._read_raw_body())
+
+        def _verify_plugin_actor(self, path: str, raw_body: bytes) -> AcahtiActor | None:
+            ph = self._plugin_headers(path)
+            if not app.plugin.configured:
+                self._send_bytes(503, b"plugin identity unavailable", "text/plain; charset=utf-8", ph)
+                return None
+            header_val = self.headers.get(ASSERTION_HEADER, "")
+            try:
+                return app.plugin.verify_request(
+                    header_val,
+                    method=self.command,
+                    uri=self.path,
+                    body=raw_body,
+                )
+            except Exception:
+                self._send_bytes(401, b"unauthorized", "text/plain; charset=utf-8", ph)
+                return None
+
+        def _health_payload(self) -> dict[str, Any]:
+            return {
+                "ok": True,
+                "status": "ok",
+                "service": "mothowl",
+                "id": "mothowl",
+                "version": app.plugin.version,
+                "origin": app.plugin.origin,
+                "draining": app.plugin.is_draining(),
+                "active": app.plugin.active_count(),
+            }
+
         def do_HEAD(self) -> None:
             path = urllib.parse.urlparse(self.path).path
             if path in ("/", "/index.html"):
-                html_doc = render_dashboard_html(__version__, require_auth=app.require_auth)
-                self._send_bytes(200, html_doc.encode("utf-8"), "text/html; charset=utf-8", head_only=True)
-                return
-            if path in ("/logo.svg", "/favicon.svg"):
-                self._send_bytes(200, LOGO_SVG.encode("utf-8"), "image/svg+xml", head_only=True)
-                return
-            if path in ("/healthz", "/api/healthz"):
-                raw = json.dumps({"ok": True, "version": __version__}).encode("utf-8")
+                redirect_url = app.plugin.plugin_redirect_url()
+                if redirect_url:
+                    self._send_redirect(redirect_url)
+                    return
+                raw = json.dumps({"service": "mothowl", "version": __version__, "plugin": "/.well-known/acahti-plugin", "health": "/healthz"}).encode("utf-8")
                 self._send_bytes(200, raw, "application/json; charset=utf-8", head_only=True)
                 return
-            if path == "/api/auth/sso/acahti/start":
-                if not app.oauth.enabled:
-                    self._send_bytes(404, b"", "application/json; charset=utf-8", head_only=True)
-                    return
-                try:
-                    auth_url, state_cookie = build_authorize_redirect(app.oauth, app.auth_token or "dev")
-                    attrs = self._cookie_attrs()
-                    self._send_redirect(auth_url, [("Set-Cookie", f"mothowl_oauth_state={state_cookie}; {attrs}; Max-Age=600")])
-                except Exception:
-                    self._send_bytes(500, b"", "text/plain; charset=utf-8", head_only=True)
+            if path in ("/health", "/healthz", "/api/healthz"):
+                raw = json.dumps(self._health_payload()).encode("utf-8")
+                self._send_bytes(200, raw, "application/json; charset=utf-8", self._plugin_headers(path), head_only=True)
                 return
             self._send_bytes(404, b"", "application/json; charset=utf-8", head_only=True)
 
         def do_GET(self) -> None:
             parsed_url = urllib.parse.urlparse(self.path)
             path = parsed_url.path
+            ph = self._plugin_headers(path)
             if path in ("/", "/index.html"):
-                html_doc = render_dashboard_html(__version__, require_auth=app.require_auth)
-                self._send_bytes(200, html_doc.encode("utf-8"), "text/html; charset=utf-8")
-                return
-            if path in ("/logo.svg", "/favicon.svg"):
-                self._send_bytes(200, LOGO_SVG.encode("utf-8"), "image/svg+xml")
-                return
-            if path in ("/healthz", "/api/healthz"):
-                self._send_json(200, {"ok": True, "version": __version__})
-                return
-            if path == "/api/auth/status":
-                user = self._current_user()
+                redirect_url = app.plugin.plugin_redirect_url()
+                if redirect_url:
+                    self._send_redirect(redirect_url)
+                    return
                 self._send_json(
                     200,
                     {
-                        "require_auth": app.require_auth,
-                        "authenticated": user is not None,
-                        "user": user if app.require_auth else None,
-                        "sso_enabled": app.oauth.enabled,
-                        "sso_provider": app.oauth.provider_name,
+                        "service": "mothowl",
+                        "version": __version__,
+                        "plugin": "/.well-known/acahti-plugin",
+                        "health": "/healthz",
                     },
                 )
                 return
-            if path in ("/api/auth/sso/acahti/start", "/api/auth/sso/start"):
-                if not app.oauth.enabled:
-                    self._send_json(404, {"error": "SSO is not configured"})
-                    return
-                if not app.auth_token:
-                    self._send_json(500, {"error": "auth_token missing"})
-                    return
-                qs = urllib.parse.parse_qs(parsed_url.query)
-                next_path = (qs.get("next") or ["/"])[0]
-                auth_url, state_cookie = build_authorize_redirect(
-                    app.oauth, app.auth_token, next_path=next_path
-                )
-                attrs = self._cookie_attrs()
-                self._send_redirect(
-                    auth_url,
-                    [("Set-Cookie", f"mothowl_oauth_state={state_cookie}; {attrs}; Max-Age=600")],
-                )
+            if path in ("/health", "/healthz", "/api/healthz"):
+                self._send_json(200, self._health_payload(), ph)
                 return
-            if path == app.oauth.callback_path or path == "/api/auth/sso/acahti/callback":
-                if not app.oauth.enabled or not app.auth_token:
-                    self._send_json(404, {"error": "SSO is not configured"})
-                    return
-                qs = urllib.parse.parse_qs(parsed_url.query)
-                err_code = (qs.get("error") or [""])[0]
-                if err_code:
-                    self._send_bytes(
-                        403,
-                        (
-                            "<!doctype html><html><body style='font-family:sans-serif;padding:40px'>"
-                            "<h2>SSO Sign-in Denied</h2>"
-                            f"<p>{err_code}</p><a href='/'>Back to Mothowl</a></body></html>"
-                        ).encode("utf-8"),
-                        "text/html; charset=utf-8",
-                    )
-                    return
-                code = (qs.get("code") or [""])[0]
-                state = (qs.get("state") or [""])[0]
-                state_cookie = self._cookie_value("mothowl_oauth_state")
-                state_payload = verify_token(app.auth_token, state_cookie)
-                if (
-                    not code
-                    or not state
-                    or not state_payload
-                    or not hmac.compare_digest(str(state_payload.get("state") or ""), state)
-                ):
-                    self._send_json(400, {"error": "invalid or expired SSO state"})
-                    return
-                attrs = self._cookie_attrs()
-                clear_state = ("Set-Cookie", f"mothowl_oauth_state=; {attrs}; Max-Age=0")
+            if path == "/.well-known/acahti-plugin":
+                self._send_json(200, app.plugin.build_descriptor(), ph)
+                return
+            if path == "/plugin/release/oci.json":
+                self._send_bytes(200, app.plugin.oci_bytes, "application/json", ph)
+                return
+            if path == "/plugin/release/deployment.json":
+                self._send_bytes(200, app.plugin.deployment_bytes, "application/json", ph)
+                return
+            if path.startswith("/assets/"):
+                asset_name = path.removeprefix("/assets/")
                 try:
-                    user = exchange_code_and_verify_user(
-                        app.oauth, code, str(state_payload.get("verifier") or "")
-                    )
-                except PermissionError as exc:
-                    self._send_bytes(
-                        403,
-                        (
-                            "<!doctype html><html><body style='font-family:sans-serif;padding:40px'>"
-                            "<h2>Access Denied</h2>"
-                            f"<p>{sanitize_runner_text(str(exc), 200)}</p>"
-                            "<a href='/'>Back to Mothowl</a></body></html>"
-                        ).encode("utf-8"),
-                        "text/html; charset=utf-8",
-                        [clear_state],
-                    )
+                    raw = app.plugin.read_asset(asset_name)
+                except FileNotFoundError:
+                    self._send_bytes(404, b"not found", "text/plain; charset=utf-8", ph)
                     return
+                ctype = "text/css; charset=utf-8" if asset_name.endswith(".css") else "application/javascript; charset=utf-8"
+                hdrs = {**ph, "Cache-Control": "public, max-age=31536000, immutable"}
+                self._send_bytes(200, raw, ctype, hdrs)
+                return
+            if path.startswith("/docs/"):
+                doc_name = path.removeprefix("/docs/")
+                try:
+                    raw = app.plugin.read_doc(doc_name)
+                except FileNotFoundError:
+                    self._send_bytes(404, b"not found", "text/plain; charset=utf-8", ph)
+                    return
+                self._send_bytes(200, raw, "text/markdown; charset=utf-8", ph)
+                return
+            if path == "/lifecycle/status":
+                actor = self._verify_plugin_actor(path, b"")
+                if actor is None:
+                    return
+                if not actor.admin:
+                    self._send_bytes(403, b"forbidden", "text/plain; charset=utf-8", ph)
+                    return
+                self._send_json(200, app.plugin.lifecycle_status(), ph)
+                return
+            if path.startswith("/lifecycle/"):
+                actor = self._verify_plugin_actor(path, b"")
+                if actor is None:
+                    return
+                if not actor.admin:
+                    self._send_bytes(403, b"forbidden", "text/plain; charset=utf-8", ph)
+                    return
+                if path in ("/lifecycle/drain", "/lifecycle/resume"):
+                    self._send_bytes(405, b"method not allowed", "text/plain; charset=utf-8", ph)
+                    return
+                self._send_bytes(404, b"not found", "text/plain; charset=utf-8", ph)
+                return
+            if path.startswith("/api/plugins/mothowl/"):
+                actor = self._verify_plugin_actor(path, b"")
+                if actor is None:
+                    return
+                if not app.plugin.enter_request():
+                    self._send_bytes(503, b"plugin is draining", "text/plain; charset=utf-8", ph)
+                    return
+                try:
+                    qs = urllib.parse.parse_qs(parsed_url.query)
+                    if path == "/api/plugins/mothowl/search":
+                        q = (qs.get("q") or [""])[0]
+                        page = int((qs.get("page") or ["1"])[0] or 1)
+                        page_size = int((qs.get("page_size") or qs.get("limit") or ["20"])[0] or 20)
+                        self._send_json(200, app.search(q, page=page, page_size=page_size), ph)
+                        return
+                    if path == "/api/plugins/mothowl/overview":
+                        self._send_json(200, app.overview(), ph)
+                        return
+                    if path == "/api/plugins/mothowl/omni":
+                        dom = (qs.get("domain") or [""])[0]
+                        rep = (qs.get("repo") or [""])[0]
+                        self._send_json(200, app.omni.snapshot(domain=dom, repo=rep), ph)
+                        return
+                    self._send_json(404, {"error": "not found"}, ph)
+                except ValueError as exc:
+                    self._send_json(400, {"error": str(exc)}, ph)
                 except Exception as exc:
-                    self._send_json(502, {"error": sanitize_runner_text(str(exc), 220)}, [clear_state])
-                    return
-                sess_tok = sign_token(
-                    app.auth_token,
-                    {
-                        "sub": user["login"],
-                        "name": user["name"],
-                        "is_admin": user["is_admin"],
-                        "exp": int(time.time()) + app.oauth.session_ttl_s,
-                    },
-                )
-                target = str(state_payload.get("next") or "/")
-                if not target.startswith("/") or target.startswith("//"):
-                    target = "/"
-                self._send_redirect(
-                    target,
-                    [
-                        clear_state,
-                        ("Set-Cookie", f"mothowl_session={sess_tok}; {attrs}; Max-Age={app.oauth.session_ttl_s}"),
-                    ],
-                )
+                    self._send_json(500, {"error": sanitize_runner_text(str(exc), 260)}, ph)
+                finally:
+                    app.plugin.exit_request()
                 return
             if path == "/openapi.json":
                 if app.require_auth and not self._authorized():
@@ -1040,7 +1272,7 @@ def _make_handler(app: DashboardApp) -> type[http.server.BaseHTTPRequestHandler]
                     self._send_json(200, app.overview())
                     return
                 if path == "/api/omni":
-                    qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+                    qs = urllib.parse.parse_qs(parsed_url.query)
                     dom = (qs.get("domain") or [""])[0]
                     rep = (qs.get("repo") or [""])[0]
                     self._send_json(200, app.omni.snapshot(domain=dom, repo=rep))
@@ -1064,38 +1296,125 @@ def _make_handler(app: DashboardApp) -> type[http.server.BaseHTTPRequestHandler]
 
         def do_POST(self) -> None:
             path = urllib.parse.urlparse(self.path).path
-            if path == "/api/auth/login":
+            ph = self._plugin_headers(path)
+
+            if path.startswith("/lifecycle/"):
                 try:
-                    body = self._read_json()
+                    raw_body = self._read_raw_body()
                 except ValueError as exc:
-                    self._send_json(400, {"error": str(exc)})
+                    self._send_json(400, {"error": str(exc)}, ph)
                     return
-                if not app.require_auth or hmac.compare_digest(
-                    str(body.get("token") or ""), app.auth_token
-                ):
-                    attrs = self._cookie_attrs()
-                    cookie = f"mothowl_session={app.auth_token}; {attrs}"
-                    self._send_json(200, {"ok": True}, {"Set-Cookie": cookie})
+                actor = self._verify_plugin_actor(path, raw_body)
+                if actor is None:
                     return
-                self._send_json(401, {"error": "invalid token"})
+                if not actor.admin:
+                    self._send_bytes(403, b"forbidden", "text/plain; charset=utf-8", ph)
+                    return
+                if path == "/lifecycle/drain":
+                    self._send_json(200, app.plugin.drain(), ph)
+                    return
+                if path == "/lifecycle/resume":
+                    res = app.plugin.resume()
+                    self._send_json(200, res, self._plugin_headers(path))
+                    return
+                if path == "/lifecycle/status":
+                    self._send_bytes(405, b"method not allowed", "text/plain; charset=utf-8", ph)
+                    return
+                self._send_bytes(404, b"not found", "text/plain; charset=utf-8", ph)
                 return
 
-            if path == "/api/auth/logout":
-                attrs = self._cookie_attrs()
-                self._send_json(
-                    200,
-                    {"ok": True},
-                    {"Set-Cookie": f"mothowl_session=; {attrs}; Max-Age=0"},
-                )
+            if path.startswith("/rpc/") or path.startswith("/api/plugins/mothowl/"):
+                try:
+                    raw_body = self._read_raw_body()
+                except ValueError as exc:
+                    self._send_json(400, {"error": str(exc)}, ph)
+                    return
+                actor = self._verify_plugin_actor(path, raw_body)
+                if actor is None:
+                    return
+                if not app.plugin.enter_request():
+                    self._send_bytes(503, b"plugin is draining", "text/plain; charset=utf-8", ph)
+                    return
+                try:
+                    body = self._parse_json_bytes(raw_body)
+                    if path.startswith("/rpc/") or path.startswith("/api/plugins/mothowl/rpc/"):
+                        op = path.removeprefix("/api/plugins/mothowl/rpc/").removeprefix("/rpc/").strip("/")
+                        res = app.dispatch_rpc(actor, op, body)
+                        self._send_json(200, res, ph)
+                        return
+                    if path == "/api/plugins/mothowl/inspect/run":
+                        if not actor.admin:
+                            self._send_json(403, {"error": "admin required"}, ph)
+                            return
+                        self._send_json(200, app.trigger_inspect_async(push_dash=bool(body.get("dash", True))), ph)
+                        return
+                    if path == "/api/plugins/mothowl/optimize/run":
+                        if not actor.admin:
+                            self._send_json(403, {"error": "admin required"}, ph)
+                            return
+                        self._send_json(200, app.trigger_optimize_async(), ph)
+                        return
+                    if path == "/api/plugins/mothowl/omni/sync":
+                        if not actor.admin:
+                            self._send_json(403, {"error": "admin required"}, ph)
+                            return
+                        self._send_json(200, app.trigger_omni_sync_async(), ph)
+                        return
+                    if path == "/api/plugins/mothowl/logs/drilldown":
+                        res = app.drilldown_logs(
+                            app_name=str(body.get("app") or ""),
+                            around_ts=int(body["around_ts"]) if body.get("around_ts") is not None else None,
+                            window_s=int(body.get("window_s") or 120),
+                        )
+                        self._send_json(200, res, ph)
+                        return
+                    if path == "/api/plugins/mothowl/anomalies/link-item":
+                        item_id = int(body.get("acahti_item_id") or body.get("item_id") or 0)
+                        if item_id <= 0:
+                            raise ValueError("acahti_item_id must be a positive integer")
+                        raw_tid = body.get("task_id")
+                        tid = int(raw_tid) if raw_tid not in (None, "") else None
+                        task = app.store.link_acahti_item(
+                            item_id=item_id,
+                            task_id=tid,
+                            dedup_key=str(body.get("dedup_key") or ""),
+                            title=str(body.get("title") or ""),
+                            target=str(body.get("target") or ""),
+                            category=str(body.get("category") or "ops"),
+                            autonomy_level=str(body.get("autonomy_level") or "L2_GITOPS_PR"),
+                            approval_version=str(body.get("approval_version") or ""),
+                            actor_login=actor.login,
+                        )
+                        self._send_json(200, {"ok": True, "task": task}, ph)
+                        return
+                    if path == "/api/plugins/mothowl/anomalies/mute":
+                        days = int(body.get("days") or app.omni.settings().dismiss_cooldown_days)
+                        raw_tid = body.get("task_id")
+                        tid = int(raw_tid) if raw_tid not in (None, "") else None
+                        res = app.store.mute_by_dedup_key_or_task(
+                            task_id=tid,
+                            dedup_key=str(body.get("dedup_key") or ""),
+                            days=days,
+                            reason=f"muted_by:{actor.login}",
+                        )
+                        self._send_json(200, res, ph)
+                        return
+                    self._send_json(404, {"error": "not found"}, ph)
+                except PermissionError as exc:
+                    self._send_json(403, {"error": str(exc)}, ph)
+                except KeyError as exc:
+                    self._send_json(404, {"error": str(exc)}, ph)
+                except ValueError as exc:
+                    self._send_json(400, {"error": str(exc)}, ph)
+                except Exception as exc:
+                    self._send_json(500, {"error": sanitize_runner_text(str(exc), 260)}, ph)
+                finally:
+                    app.plugin.exit_request()
                 return
 
             if path in ("/api/webhooks/acahti", "/api/webhooks/github"):
                 try:
-                    length = int(self.headers.get("Content-Length") or 0)
-                    if length > 2 * 1024 * 1024:
-                        self._send_json(400, {"error": "webhook body too large"})
-                        return
-                    raw_body = self.rfile.read(length) if length > 0 else b""
+                    raw_body = self._read_raw_body()
                     if path == "/api/webhooks/acahti":
                         sig = self.headers.get("X-Acahti-Signature", "")
                         ev = self.headers.get("X-Acahti-Event", "")
@@ -1130,39 +1449,12 @@ def _make_handler(app: DashboardApp) -> type[http.server.BaseHTTPRequestHandler]
                     self._send_json(200, res)
                     return
                 if path == "/api/logs/drilldown":
-                    sls_cfg = app.manifest.get("sls")
-                    if not isinstance(sls_cfg, dict):
-                        self._send_json(400, {"error": "No SLS section configured in manifest"})
-                        return
-                    client = AliyunSLSClient.from_env(sls_cfg)
-                    if client is None:
-                        self._send_json(400, {"error": "SLS credentials missing in environment"})
-                        return
-                    app_name = str(body.get("app") or "").strip()
-                    if not app_name:
-                        self._send_json(400, {"error": "app is required"})
-                        return
-                    around = int(body.get("around_ts") or time.time())
-                    matched_extra = next(
-                        (c for c in AliyunSLSClient.extra_clients_from_env(sls_cfg) if c.label == app_name),
-                        None,
+                    res = app.drilldown_logs(
+                        app_name=str(body.get("app") or ""),
+                        around_ts=int(body["around_ts"]) if body.get("around_ts") is not None else None,
+                        window_s=int(body.get("window_s") or 120),
                     )
-                    if matched_extra is not None and not matched_extra.has_app_tag:
-                        rows = matched_extra.query("*", around - 120, around + 120, line=120)
-                        lines = [
-                            {
-                                "timestamp": str(r.get("__time__") or ""),
-                                "pod": matched_extra.logstore,
-                                "line": sanitize_runner_text(
-                                    str(r.get("content") or r.get("message") or r.get("msg") or json.dumps({k: v for k, v in r.items() if not k.startswith("__")}, ensure_ascii=False)),
-                                    400,
-                                ),
-                            }
-                            for r in rows
-                        ]
-                    else:
-                        lines = client.drilldown_context(app=app_name, around_ts=around, span_s=120)
-                    self._send_json(200, {"app": app_name, "around_ts": around, "lines": lines})
+                    self._send_json(200, res)
                     return
                 if path == "/api/runner/test":
                     self._send_json(200, app.orchestrator.test_connection())
@@ -1233,6 +1525,39 @@ def _make_handler(app: DashboardApp) -> type[http.server.BaseHTTPRequestHandler]
 
         def do_PUT(self) -> None:
             path = urllib.parse.urlparse(self.path).path
+            ph = self._plugin_headers(path)
+            if path == "/api/plugins/mothowl/omni/settings":
+                try:
+                    raw_body = self._read_raw_body()
+                except ValueError as exc:
+                    self._send_json(400, {"error": str(exc)}, ph)
+                    return
+                actor = self._verify_plugin_actor(path, raw_body)
+                if actor is None:
+                    return
+                if not actor.admin:
+                    self._send_json(403, {"error": "admin required"}, ph)
+                    return
+                if not app.plugin.enter_request():
+                    self._send_bytes(503, b"plugin is draining", "text/plain; charset=utf-8", ph)
+                    return
+                try:
+                    body = self._parse_json_bytes(raw_body)
+                    save_omni_settings(app.runner_config_path, body)
+                    if app.enable_background_workers:
+                        if app.omni.settings().sse_enabled:
+                            app.omni.start_sse()
+                        else:
+                            app.omni.stop_sse()
+                    self._send_json(200, app.omni.settings().to_dict(), ph)
+                except ValueError as exc:
+                    self._send_json(400, {"error": str(exc)}, ph)
+                except Exception as exc:
+                    self._send_json(500, {"error": sanitize_runner_text(str(exc), 260)}, ph)
+                finally:
+                    app.plugin.exit_request()
+                return
+
             if not self._authorized():
                 self._send_json(401, {"error": "unauthorized"})
                 return
@@ -1379,5 +1704,6 @@ def serve_dashboard(
         stop_event.set()
         app.omni.stop_sse()
         server.server_close()
+        app.wait_background(timeout_s=5.0)
         app.store.close()
     return 0

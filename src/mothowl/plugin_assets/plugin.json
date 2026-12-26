@@ -1,0 +1,194 @@
+{
+  "contract_version": 3,
+  "id": "mothowl",
+  "name": "Mothowl",
+  "publisher": "benchyard",
+  "source": "https://github.com/lpythu/mothowl",
+  "entry_path": "/mothowl",
+  "permissions": [
+    "identity.read"
+  ],
+  "dependencies": [],
+  "routes": [
+    {
+      "prefix": "/mothowl",
+      "authentication": "page"
+    },
+    {
+      "prefix": "/api/plugins/mothowl/search",
+      "authentication": "principal"
+    },
+    {
+      "prefix": "/api/plugins/mothowl/overview",
+      "authentication": "principal"
+    },
+    {
+      "prefix": "/api/plugins/mothowl/omni",
+      "authentication": "principal"
+    },
+    {
+      "prefix": "/api/plugins/mothowl/inspect",
+      "authentication": "principal"
+    },
+    {
+      "prefix": "/api/plugins/mothowl/optimize",
+      "authentication": "principal"
+    },
+    {
+      "prefix": "/api/plugins/mothowl/logs",
+      "authentication": "principal"
+    },
+    {
+      "prefix": "/api/plugins/mothowl/anomalies",
+      "authentication": "principal"
+    },
+    {
+      "prefix": "/api/plugins/mothowl/rpc",
+      "authentication": "principal"
+    }
+  ],
+  "navigation": [
+    {
+      "id": "mothowl",
+      "path": "/mothowl",
+      "label": {
+        "en": "Mothowl",
+        "zh": "捕蛾枭"
+      },
+      "icon": "owl",
+      "admin": false
+    }
+  ],
+  "slots": [
+    "sidebar"
+  ],
+  "documents": {
+    "index": "/docs/index.md",
+    "install": "/docs/install.md",
+    "usage": "/docs/usage.md",
+    "permissions": "/docs/permissions.md",
+    "operations": "/docs/operations.md",
+    "uninstall": "/docs/uninstall.md"
+  },
+  "device_identity": false,
+  "operations": [
+    {
+      "name": "mothowl_search",
+      "description": "Search active Mothowl anomalies, SHA-256 log fingerprints, monitored probes, and drifted repositories.",
+      "method": "GET",
+      "path": "/api/plugins/mothowl/search",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "q": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          },
+          "page": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "page_size": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          }
+        },
+        "required": [
+          "q"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "mothowl_overview",
+      "description": "Read Mothowl fleet inspection heartbeat, active anomalies, probe health, log fingerprints, and 4-valve governor usage.",
+      "method": "POST",
+      "path": "/api/plugins/mothowl/rpc/mothowl_overview",
+      "schema": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "mothowl_logs_drilldown",
+      "description": "Fetch redacted +-2 minute (configurable window) log context around a timestamp for an application.",
+      "method": "POST",
+      "path": "/api/plugins/mothowl/rpc/mothowl_logs_drilldown",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "app": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "around_ts": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "window_s": {
+            "type": "integer",
+            "minimum": 30,
+            "maximum": 900
+          }
+        },
+        "required": [
+          "app"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "mothowl_repos_drift",
+      "description": "List monitored repository CI/CD policy compliance, branch/worktree hygiene, upstream drift, and post-release canaries.",
+      "method": "POST",
+      "path": "/api/plugins/mothowl/rpc/mothowl_repos_drift",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "only_drifted": {
+            "type": "boolean"
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "mothowl_inspect_trigger",
+      "description": "Administrator only. Schedule an asynchronous dual-track HTTP/TLS, Prometheus, and log-fingerprint inspection cycle.",
+      "method": "POST",
+      "path": "/api/plugins/mothowl/rpc/mothowl_inspect_trigger",
+      "schema": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "mothowl_guard_check",
+      "description": "Classify an operations action under Mothowl's fail-closed L0-L3 autonomy guard (L0_OBSERVE, L1_SAFE_HEAL, L2_GITOPS_PR, L3_HUMAN_APPROVAL, or BLOCKED).",
+      "method": "POST",
+      "path": "/api/plugins/mothowl/rpc/mothowl_guard_check",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          }
+        },
+        "required": [
+          "action"
+        ],
+        "additionalProperties": false
+      }
+    }
+  ]
+}
