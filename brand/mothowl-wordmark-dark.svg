@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 280 64" fill="none" role="img" aria-label="Mothowl /motou/">
+  <defs>
+    <linearGradient id="bg-d" x1="0" y1="0" x2="64" y2="64" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#0b1120"/>
+      <stop offset="1" stop-color="#111c36"/>
+    </linearGradient>
+    <linearGradient id="wing-d" x1="10" y1="10" x2="54" y2="42" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#38bdf8"/>
+      <stop offset="1" stop-color="#818cf8"/>
+    </linearGradient>
+    <linearGradient id="moth-d" x1="22" y1="42" x2="42" y2="56" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#fef08a"/>
+      <stop offset="1" stop-color="#f59e0b"/>
+    </linearGradient>
+  </defs>
+  <rect x="2" y="2" width="60" height="60" rx="16" fill="url(#bg-d)" stroke="#334155" stroke-width="1.5"/>
+  <path d="M9 21C14 14 20 12 24 14L27 11L32 15L37 11L40 14C44 12 50 14 55 21C50 25 46 31 44 37C41 33 38 30 35 30L32 34L29 30C26 30 23 33 20 37C18 31 14 25 9 21Z" fill="url(#wing-d)" fill-opacity="0.2" stroke="url(#wing-d)" stroke-width="2.4" stroke-linejoin="round"/>
+  <path d="M23 19C23 16 27 14 32 14C37 14 41 16 41 19C41 25 38 31 32 34C26 31 23 25 23 19Z" fill="#0f172a" stroke="#38bdf8" stroke-width="2" stroke-linejoin="round"/>
+  <circle cx="27.5" cy="21.5" r="2.9" fill="#fbbf24"/>
+  <circle cx="36.5" cy="21.5" r="2.9" fill="#fbbf24"/>
+  <circle cx="27.5" cy="21.5" r="1.15" fill="#0b1120"/>
+  <circle cx="36.5" cy="21.5" r="1.15" fill="#0b1120"/>
+  <path d="M30.2 24.4L32 27.8L33.8 24.4Z" fill="#fde68a"/>
+  <path d="M26 33L28 40L25.5 42.5M28 40L29.5 43.2M38 33L36 40L38.5 42.5M36 40L34.5 43.2" stroke="#93c5fd" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M32 45.5C28.5 41.5 22.5 40.5 20.5 44C19 46.7 22.2 50 26.2 49.4C24.4 51.3 25 53.7 27.8 53.3C29.7 53 31 51 32 49.2C33 51 34.3 53 36.2 53.3C39 53.7 39.6 51.3 37.8 49.4C41.8 50 45 46.7 43.5 44C41.5 40.5 35.5 41.5 32 45.5Z" fill="url(#moth-d)"/>
+  <ellipse cx="32" cy="47.8" rx="1.6" ry="3.8" fill="#78350f"/>
+  <text x="80" y="34" fill="#f8fafc" font-family="system-ui,-apple-system,sans-serif" font-size="26" font-weight="700" letter-spacing="-0.03em">Mothowl</text>
+  <text x="81" y="51" fill="#fbbf24" font-family="ui-monospace,monospace" font-size="13" font-weight="600">/motou/</text>
+</svg>

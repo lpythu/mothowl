@@ -1,0 +1,11 @@
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+dist/
+build/
+out/
+node_modules/
+site/dist/
+site/.wrangler/
+.DS_Store
