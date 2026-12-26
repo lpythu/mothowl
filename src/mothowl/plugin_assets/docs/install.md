@@ -1,0 +1,10 @@
+# Install
+
+Deploy Mothowl as an independent container serving HTTPS at its plugin origin (`ACAHTI_PLUGIN_ORIGIN`), configured with:
+
+- `ACAHTI_PLUGIN_ORIGIN`: Public HTTPS origin for this Mothowl service (e.g. `https://mothowl.example.com`).
+- `ACAHTI_PLUGIN_ISSUER`: Acahti host origin (e.g. `https://acahti.example.com`).
+- `ACAHTI_PLUGIN_ISSUER_KEY`: Base64url-encoded 32-byte Ed25519 public key from the Acahti gateway.
+- `ACAHTI_PLUGIN_VERSION`, `ACAHTI_PLUGIN_COMMIT`, `ACAHTI_PLUGIN_IMAGE`, `ACAHTI_PLUGIN_SOURCE`, `ACAHTI_PLUGIN_PUBLISHER`.
+
+Then admit the signed release on the Acahti host so `/mothowl` appears in the header with the owl icon (`"icon": "owl"`).

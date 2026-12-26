@@ -25,7 +25,7 @@ def _commit_all(path: Path, msg: str) -> None:
 
 class PolicyScannerTests(unittest.TestCase):
     def test_nested_discovery_and_all_rules_bundle_per_repo(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
             root = Path(tmp)
 
             # Repo 1: nested under group/, GitHub remote missing CI, bad Dockerfile, FastAPI create_all, i18n CJK, dirty file

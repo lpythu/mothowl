@@ -1,0 +1,339 @@
+"""Tests for Mothowl Acahti Contract v3 plugin surface, RFC 8032 Ed25519, and i18n parity."""
+
+import base64
+import hashlib
+import json
+import os
+import secrets
+import tempfile
+import threading
+import time
+import unittest
+import urllib.error
+import urllib.request
+from pathlib import Path
+from unittest import mock
+
+from mothowl import __version__
+from mothowl.acahti_plugin import (
+    _ED_BASE,
+    _ED_Q,
+    ASSERTION_HEADER,
+    AcahtiPluginSurface,
+    ReleaseIdentity,
+    _ed_point_mul,
+    sha256_prefixed,
+    verify_ed25519,
+)
+from mothowl.dashboard import DashboardApp, create_server
+
+_REPO_ROOT = Path(__file__).resolve().parent.parent
+
+
+def _ed_point_compress(point: tuple[int, int, int, int]) -> bytes:
+    x, y, z, _ = point
+    inv_z = pow(z, -1, 2**255 - 19)
+    ax = (x * inv_z) % (2**255 - 19)
+    ay = (y * inv_z) % (2**255 - 19)
+    return (ay | ((ax & 1) << 255)).to_bytes(32, "little")
+
+
+def _ed25519_keypair(seed: bytes) -> tuple[bytes, bytes]:
+    digest = hashlib.sha512(seed).digest()
+    a = bytearray(digest[:32])
+    a[0] &= 248
+    a[31] &= 127
+    a[31] |= 64
+    scalar = int.from_bytes(a, "little")
+    pub = _ed_point_compress(_ed_point_mul(scalar, _ED_BASE))
+    return pub, seed
+
+
+def _ed25519_sign(seed: bytes, pub: bytes, msg: bytes) -> bytes:
+    digest = hashlib.sha512(seed).digest()
+    a_bytes = bytearray(digest[:32])
+    a_bytes[0] &= 248
+    a_bytes[31] &= 127
+    a_bytes[31] |= 64
+    a = int.from_bytes(a_bytes, "little")
+    prefix = digest[32:]
+    r = int.from_bytes(hashlib.sha512(prefix + msg).digest(), "little") % _ED_Q
+    r_enc = _ed_point_compress(_ed_point_mul(r, _ED_BASE))
+    k = int.from_bytes(hashlib.sha512(r_enc + pub + msg).digest(), "little") % _ED_Q
+    s = (r + k * a) % _ED_Q
+    return r_enc + s.to_bytes(32, "little")
+
+
+def _b64u(raw: bytes) -> str:
+    return base64.urlsafe_b64encode(raw).rstrip(b"=").decode("ascii")
+
+
+def _sign_assertion(
+    *,
+    seed: bytes,
+    pub: bytes,
+    issuer: str,
+    audience: str,
+    method: str,
+    uri: str,
+    body: bytes = b"",
+    admin: bool = True,
+    login: str = "alice",
+    jti: str | None = None,
+    iat_offset: int = 0,
+    extra_claim: dict[str, object] | None = None,
+) -> str:
+    now = int(time.time()) + iat_offset
+    payload: dict[str, object] = {
+        "version": 1,
+        "iss": issuer,
+        "aud": audience,
+        "plugin": "mothowl",
+        "jti": jti or secrets.token_hex(24),
+        "iat": now,
+        "exp": now + 15,
+        "method": method,
+        "uri": uri,
+        "body_sha256": hashlib.sha256(body).hexdigest(),
+        "actor": {
+            "sub": f"user:{login}",
+            "login": login,
+            "name": login.title(),
+            "org": "acme",
+            "admin": admin,
+            "teams": ["ops"],
+            "scopes": ["identity.read"],
+        },
+    }
+    if extra_claim:
+        payload.update(extra_claim)
+    raw = json.dumps(payload, separators=(",", ":")).encode("utf-8")
+    sig = _ed25519_sign(seed, pub, raw)
+    return f"{_b64u(raw)}.{_b64u(sig)}"
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+class AcahtiPluginTests(unittest.TestCase):
+    def test_rfc8032_ed25519_test_vectors(self) -> None:
+        vectors = [
+            (
+                "9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60",
+                "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a",
+                "",
+                "e5564300c360ac729086e2cc806e828a84877f1eb8e5d974d873e06522490155"
+                "5fb8821590a33bacc61e39701cf9b46bd25bf5f0595bbe24655141438e7a100b",
+            ),
+            (
+                "4ccd089b28ff96da9db6c346ec114e0f5b8a319f35aba624da8cf6ed4fb8a6fb",
+                "3d4017c3e843895a92b70aa74d1b7ebc9c982ccf2ec4968cc0cd55f12af4660c",
+                "72",
+                "92a009a9f0d4cab8720e820b5f642540a2b27b5416503f8fb3762223ebdb69da"
+                "085ac1e43e15996e458f3613d0f11d8c387b2eaeb4302aeeb00d291612bb0c00",
+            ),
+            (
+                "c5aa8df43f9f837bedb7442f31dcb7b166d38535076f094b85ce3a2e0b4458f7",
+                "fc51cd8e6218a1a38da47ed00230f0580816ed13ba3303ac5deb911548908025",
+                "af82",
+                "6291d657deec24024827e69c3abe01a30ce548a284743a445e3680d7db5ac3ac"
+                "18ff9b538d16f290ae67f760984dc6594a7c15e9716ed28dc027beceea1ec40a",
+            ),
+        ]
+        for seed_hex, pub_hex, msg_hex, sig_hex in vectors:
+            pub = bytes.fromhex(pub_hex)
+            msg = bytes.fromhex(msg_hex)
+            sig = bytes.fromhex(sig_hex)
+            seed = bytes.fromhex(seed_hex)
+            self.assertEqual(_ed25519_keypair(seed)[0], pub)
+            self.assertTrue(verify_ed25519(pub, msg, sig))
+            bad_sig = bytearray(sig)
+            bad_sig[0] ^= 0x01
+            self.assertFalse(verify_ed25519(pub, msg, bytes(bad_sig)))
+            self.assertFalse(verify_ed25519(pub, msg + b"\x00", sig))
+        # Non-canonical s >= q rejected.
+        pub = bytes.fromhex(vectors[0][1])
+        sig = bytes.fromhex(vectors[0][3])
+        self.assertFalse(verify_ed25519(pub, b"", sig[:32] + _ED_Q.to_bytes(32, "little")))
+
+    def test_plugin_manifest_sync_and_i18n_parity(self) -> None:
+        root_manifest = (_REPO_ROOT / "plugin.json").read_text(encoding="utf-8")
+        pkg_manifest = (_REPO_ROOT / "src" / "mothowl" / "plugin_assets" / "plugin.json").read_text(encoding="utf-8")
+        self.assertEqual(root_manifest, pkg_manifest)
+        parsed = json.loads(root_manifest)
+        self.assertEqual(parsed["contract_version"], 3)
+        self.assertEqual(parsed["navigation"][0]["icon"], "owl")
+        self.assertNotIn("manifest_digest", parsed)
+        self.assertNotIn("deployment_digest", parsed)
+
+        en = json.loads((_REPO_ROOT / "web" / "src" / "i18n" / "en.json").read_text(encoding="utf-8"))
+        zh = json.loads((_REPO_ROOT / "web" / "src" / "i18n" / "zh.json").read_text(encoding="utf-8"))
+        self.assertEqual(set(en.keys()), set(zh.keys()))
+
+    def test_contract_v3_http_lifecycle_auth_and_operations(self) -> None:
+        pub, seed = _ed25519_keypair(bytes.fromhex("11" * 32))
+        issuer = "https://acahti.example.com"
+        origin = "https://mothowl.example.com"
+        prev_rel = ReleaseIdentity(version="0.8.0", commit="a" * 40, image_digest="sha256:" + "0" * 64)
+
+        clean_env = {
+            k: v
+            for k, v in os.environ.items()
+            if k not in ("ACAHTI_ROOT_URL", "ACAHTI_TOKEN", "MOTHOWL_RUNNER_TOKEN")
+        }
+        with mock.patch.dict(os.environ, clean_env, clear=True), tempfile.TemporaryDirectory() as tmp:
+            tdir = Path(tmp)
+            manifest = tdir / "fleet.json"
+            manifest.write_text(json.dumps({"env": "test", "probes": []}), encoding="utf-8")
+            app = DashboardApp(
+                manifest,
+                state_db=tdir / "state.db",
+                runner_config=tdir / "runner.json",
+                out_dir=tdir / "out",
+                require_auth=True,
+                auth_token="break-glass-secret",
+            )
+            surface = AcahtiPluginSurface(
+                store=app.store,
+                origin=origin,
+                issuer=issuer,
+                issuer_key_b64url=_b64u(pub),
+                version=__version__,
+                commit="b" * 40,
+                last_active_release=prev_rel,
+            )
+            app.plugin = surface
+            app.store.create_manual_task(
+                stage="optimize",
+                category="tls",
+                priority="P2",
+                autonomy_level="L2_GITOPS_PR",
+                target="edge.example.com",
+                title="TLS cert expires in 14d",
+                detail="Renew certificate before expiry",
+            )
+            srv = create_server(app, host="127.0.0.1", port=0)
+            port = srv.server_address[1]
+            threading.Thread(target=srv.serve_forever, daemon=True).start()
+            base = f"http://127.0.0.1:{port}"
+            opener = urllib.request.build_opener(_NoRedirect)
+            try:
+                # GET / redirects to <issuer>/mothowl.
+                with self.assertRaises(urllib.error.HTTPError) as redir:
+                    opener.open(f"{base}/")
+                self.assertEqual(redir.exception.code, 302)
+                self.assertEqual(redir.exception.headers["Location"], f"{issuer}/mothowl")
+
+                # Descriptor & receipts match digests and contain no unknown keys.
+                with urllib.request.urlopen(f"{base}/.well-known/acahti-plugin") as r:
+                    desc = json.loads(r.read().decode("utf-8"))
+                    self.assertEqual(r.headers["Acahti-Plugin-ID"], "mothowl")
+                    self.assertEqual(r.headers["Acahti-Plugin-Version"], __version__)
+                    self.assertEqual(desc["contract_version"], 3)
+                    self.assertNotIn("manifest_digest", desc)
+                    self.assertNotIn("deployment_digest", desc)
+                with urllib.request.urlopen(f"{base}/plugin/release/oci.json") as r:
+                    self.assertEqual(sha256_prefixed(r.read()), desc["image_digest"])
+                with urllib.request.urlopen(f"{base}/plugin/release/deployment.json") as r:
+                    self.assertEqual(r.status, 200)
+                for asset in ("plugin.js", "plugin.css"):
+                    with urllib.request.urlopen(f"{base}/assets/{asset}") as r:
+                        self.assertEqual(sha256_prefixed(r.read()), desc["assets"][asset])
+                        self.assertIn("immutable", r.headers["Cache-Control"])
+                for doc_path in desc["documents"].values():
+                    with urllib.request.urlopen(f"{base}{doc_path}") as r:
+                        self.assertEqual(r.status, 200)
+                        self.assertIn("text/markdown", r.headers["Content-Type"])
+
+                # Live traffic stamps admitted release headers until /lifecycle/resume.
+                uri_ov = "/api/plugins/mothowl/overview"
+                tok = _sign_assertion(seed=seed, pub=pub, issuer=issuer, audience=origin, method="GET", uri=uri_ov, jti="1" * 48)
+                req = urllib.request.Request(f"{base}{uri_ov}", headers={ASSERTION_HEADER: tok})
+                with urllib.request.urlopen(req) as r:
+                    self.assertEqual(r.headers["Acahti-Plugin-Version"], "0.8.0")
+                    ov = json.loads(r.read().decode("utf-8"))
+                    self.assertEqual(len(ov["tasks"]), 1)
+
+                # Replay jti rejected with 401.
+                with self.assertRaises(urllib.error.HTTPError) as replay_err:
+                    urllib.request.urlopen(urllib.request.Request(f"{base}{uri_ov}", headers={ASSERTION_HEADER: tok}))
+                self.assertEqual(replay_err.exception.code, 401)
+
+                # Expired, wrong method, wrong uri, unknown claim rejected with 401.
+                for bad_tok in (
+                    _sign_assertion(seed=seed, pub=pub, issuer=issuer, audience=origin, method="GET", uri=uri_ov, iat_offset=-30),
+                    _sign_assertion(seed=seed, pub=pub, issuer=issuer, audience=origin, method="POST", uri=uri_ov),
+                    _sign_assertion(seed=seed, pub=pub, issuer=issuer, audience=origin, method="GET", uri="/api/plugins/mothowl/omni"),
+                    _sign_assertion(seed=seed, pub=pub, issuer=issuer, audience=origin, method="GET", uri=uri_ov, extra_claim={"evil": 1}),
+                ):
+                    with self.assertRaises(urllib.error.HTTPError) as bad_err:
+                        urllib.request.urlopen(urllib.request.Request(f"{base}{uri_ov}", headers={ASSERTION_HEADER: bad_tok}))
+                    self.assertEqual(bad_err.exception.code, 401)
+
+                # Non-admin denied on lifecycle & inspect trigger.
+                tok_mem = _sign_assertion(seed=seed, pub=pub, issuer=issuer, audience=origin, method="POST", uri="/lifecycle/drain", admin=False)
+                with self.assertRaises(urllib.error.HTTPError) as deny_err:
+                    urllib.request.urlopen(urllib.request.Request(f"{base}/lifecycle/drain", method="POST", headers={ASSERTION_HEADER: tok_mem}))
+                self.assertEqual(deny_err.exception.code, 403)
+
+                # Admin drain -> 503 on live traffic, resume -> promotes release headers to current version.
+                tok_drain = _sign_assertion(seed=seed, pub=pub, issuer=issuer, audience=origin, method="POST", uri="/lifecycle/drain", admin=True)
+                with urllib.request.urlopen(urllib.request.Request(f"{base}/lifecycle/drain", method="POST", headers={ASSERTION_HEADER: tok_drain})) as r:
+                    self.assertTrue(json.loads(r.read().decode("utf-8"))["draining"])
+
+                tok_while_drain = _sign_assertion(seed=seed, pub=pub, issuer=issuer, audience=origin, method="GET", uri=uri_ov)
+                with self.assertRaises(urllib.error.HTTPError) as drain_err:
+                    urllib.request.urlopen(urllib.request.Request(f"{base}{uri_ov}", headers={ASSERTION_HEADER: tok_while_drain}))
+                self.assertEqual(drain_err.exception.code, 503)
+
+                tok_resume = _sign_assertion(seed=seed, pub=pub, issuer=issuer, audience=origin, method="POST", uri="/lifecycle/resume", admin=True)
+                with urllib.request.urlopen(urllib.request.Request(f"{base}/lifecycle/resume", method="POST", headers={ASSERTION_HEADER: tok_resume})) as r:
+                    self.assertFalse(json.loads(r.read().decode("utf-8"))["draining"])
+
+                tok_after = _sign_assertion(seed=seed, pub=pub, issuer=issuer, audience=origin, method="GET", uri=uri_ov)
+                with urllib.request.urlopen(urllib.request.Request(f"{base}{uri_ov}", headers={ASSERTION_HEADER: tok_after})) as r:
+                    self.assertEqual(r.headers["Acahti-Plugin-Version"], __version__)
+                self.assertTrue(app.store.get_meta("acahti_admitted_release"))
+
+                # Search & RPC operations.
+                search_uri = "/api/plugins/mothowl/search?q=tls&page_size=10"
+                tok_s = _sign_assertion(seed=seed, pub=pub, issuer=issuer, audience=origin, method="GET", uri=search_uri)
+                with urllib.request.urlopen(urllib.request.Request(f"{base}{search_uri}", headers={ASSERTION_HEADER: tok_s})) as r:
+                    sdata = json.loads(r.read().decode("utf-8"))
+                    self.assertGreaterEqual(len(sdata["items"]), 1)
+
+                guard_uri = "/api/plugins/mothowl/rpc/mothowl_guard_check"
+                guard_body = json.dumps({"action": "raw_sql_write"}).encode("utf-8")
+                tok_g = _sign_assertion(seed=seed, pub=pub, issuer=issuer, audience=origin, method="POST", uri=guard_uri, body=guard_body)
+                with urllib.request.urlopen(urllib.request.Request(f"{base}{guard_uri}", data=guard_body, method="POST", headers={ASSERTION_HEADER: tok_g, "Content-Type": "application/json"})) as r:
+                    self.assertEqual(json.loads(r.read().decode("utf-8"))["level"], "BLOCKED")
+
+                link_uri = "/api/plugins/mothowl/anomalies/link-item"
+                link_body = json.dumps({"acahti_item_id": 42, "dedup_key": "manual:tls:edge.example.com:TLS cert expires in 14d", "approval_version": "v1"}).encode("utf-8")
+                tok_l = _sign_assertion(seed=seed, pub=pub, issuer=issuer, audience=origin, method="POST", uri=link_uri, body=link_body)
+                with urllib.request.urlopen(urllib.request.Request(f"{base}{link_uri}", data=link_body, method="POST", headers={ASSERTION_HEADER: tok_l, "Content-Type": "application/json"})) as r:
+                    ldata = json.loads(r.read().decode("utf-8"))
+                    self.assertEqual(ldata["task"]["acahti_item_id"], 42)
+
+                # Async inspect trigger returns immediately.
+                ins_uri = "/api/plugins/mothowl/inspect/run"
+                tok_i = _sign_assertion(seed=seed, pub=pub, issuer=issuer, audience=origin, method="POST", uri=ins_uri, body=b"{}", admin=True)
+                with urllib.request.urlopen(urllib.request.Request(f"{base}{ins_uri}", data=b"{}", method="POST", headers={ASSERTION_HEADER: tok_i, "Content-Type": "application/json"})) as r:
+                    idata = json.loads(r.read().decode("utf-8"))
+                    self.assertTrue(idata["ok"])
+                    self.assertTrue(idata["scanning"])
+                # Wait for background inspection thread to finish before closing store.
+                app.wait_background(timeout_s=5.0)
+
+                # Mute endpoint.
+                mute_uri = "/api/plugins/mothowl/anomalies/mute"
+                mute_body = json.dumps({"dedup_key": "manual:tls:edge.example.com:TLS cert expires in 14d", "days": 7}).encode("utf-8")
+                tok_m = _sign_assertion(seed=seed, pub=pub, issuer=issuer, audience=origin, method="POST", uri=mute_uri, body=mute_body)
+                with urllib.request.urlopen(urllib.request.Request(f"{base}{mute_uri}", data=mute_body, method="POST", headers={ASSERTION_HEADER: tok_m, "Content-Type": "application/json"})) as r:
+                    self.assertEqual(json.loads(r.read().decode("utf-8"))["muted_days"], 7)
+            finally:
+                srv.shutdown()
+                srv.server_close()
+                app.store.close()

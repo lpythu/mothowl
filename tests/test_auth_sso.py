@@ -125,65 +125,22 @@ class AuthAndContainerOpsTests(unittest.TestCase):
                         urllib.request.urlopen(f"{base}{gated}")
                     self.assertEqual(ctx.exception.code, 401)
 
-                # /api/auth/status advertises SSO without leaking secrets.
-                with urllib.request.urlopen(f"{base}/api/auth/status") as r:
-                    st = json.loads(r.read().decode("utf-8"))
-                    self.assertTrue(st["require_auth"])
-                    self.assertFalse(st["authenticated"])
-                    self.assertTrue(st["sso_enabled"])
-                    self.assertEqual(st["sso_provider"], "Example SSO")
+                # Standalone OAuth browser endpoints are retired (404 even when authenticated).
+                for retired in ("/api/auth/status", "/api/auth/sso/acahti/start"):
+                    with self.assertRaises(urllib.error.HTTPError) as ctx:
+                        opener.open(
+                            urllib.request.Request(
+                                f"{base}{retired}",
+                                headers={"Authorization": "Bearer test-console-secret"},
+                            )
+                        )
+                    self.assertEqual(ctx.exception.code, 404)
 
-                # Start SSO flow -> 302 with S256 PKCE + state cookie.
-                with self.assertRaises(urllib.error.HTTPError) as ctx:
-                    opener.open(f"{base}/api/auth/sso/acahti/start")
-                self.assertEqual(ctx.exception.code, 302)
-                loc = ctx.exception.headers["Location"]
-                parsed = urllib.parse.urlparse(loc)
-                qs = urllib.parse.parse_qs(parsed.query)
-                self.assertEqual(parsed.netloc, "idp.example")
-                self.assertEqual(qs["client_id"], ["mothowl-web"])
-                self.assertEqual(qs["code_challenge_method"], ["S256"])
-                self.assertEqual(qs["redirect_uri"], ["https://mothowl.example/api/auth/sso/acahti/callback"])
-                raw_sc = ctx.exception.headers["Set-Cookie"]
-                self.assertIn("Secure", raw_sc)
-                self.assertIn("SameSite=Lax", raw_sc)
-                state_cookie = raw_sc.split(";", 1)[0]
-                state_val = qs["state"][0]
-
-                # Callback with admin user sets signed session cookie and allows /api/overview + /openapi.json.
-                cb_url = f"{base}/api/auth/sso/acahti/callback?code=abc123&state={urllib.parse.quote(state_val)}"
-                cb_req = urllib.request.Request(cb_url, headers={"Cookie": state_cookie})
-                with mock.patch(
-                    "mothowl.dashboard.exchange_code_and_verify_user",
-                    return_value={"login": "adminuser", "name": "Admin", "is_admin": True},
-                ):
-                    with self.assertRaises(urllib.error.HTTPError) as cb_ctx:
-                        opener.open(cb_req)
-                self.assertEqual(cb_ctx.exception.code, 302)
-                set_cookies = cb_ctx.exception.headers.get_all("Set-Cookie") or []
-                sess_hdr = [c for c in set_cookies if c.startswith("mothowl_session=") and "Max-Age=0" not in c][0]
-                sess_cookie = sess_hdr.split(";", 1)[0]
-
+                # Bearer break-glass token continues to authorize /openapi.json and /api/omni/ingest-repos.
                 with urllib.request.urlopen(
-                    urllib.request.Request(f"{base}/api/auth/status", headers={"Cookie": sess_cookie})
-                ) as r:
-                    st2 = json.loads(r.read().decode("utf-8"))
-                    self.assertTrue(st2["authenticated"])
-                    self.assertEqual(st2["user"]["login"], "adminuser")
-
-                with urllib.request.urlopen(
-                    urllib.request.Request(f"{base}/openapi.json", headers={"Cookie": sess_cookie})
+                    urllib.request.Request(f"{base}/openapi.json", headers={"Authorization": "Bearer test-console-secret"})
                 ) as r:
                     self.assertEqual(r.status, 200)
-
-                # Callback with non-admin user returns 403.
-                with mock.patch(
-                    "mothowl.dashboard.exchange_code_and_verify_user",
-                    side_effect=PermissionError("admin required"),
-                ):
-                    with self.assertRaises(urllib.error.HTTPError) as deny_ctx:
-                        opener.open(urllib.request.Request(cb_url, headers={"Cookie": state_cookie}))
-                self.assertEqual(deny_ctx.exception.code, 403)
 
                 # Authenticated POST /api/omni/ingest-repos stores snapshot and policy bundle.
                 ingest_req = urllib.request.Request(

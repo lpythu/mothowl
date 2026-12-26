@@ -194,7 +194,7 @@ class TaxonomyAndFollowUpTests(unittest.TestCase):
         )
 
     def test_policy_excludes_branch_hygiene_from_remote_bundles(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
             repo = Path(tmp) / "sample-repo"
             repo.mkdir()
             import subprocess
