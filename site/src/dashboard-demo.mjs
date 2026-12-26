@@ -147,6 +147,12 @@ export function dashboardDemoPage(lang) {
         + '<div class="dm-node"><small>' + (zh ? "③ Benchyard" : "③ Runner") + '</small><strong>' + active + ' / 3</strong><span>MCP + Acahti</span></div>'
         + '<div class="dm-node"><small>' + (zh ? "④ 仓群优化" : "④ Optimize") + '</small><div class="dm-node-row">' + ring(0.88, "#818cf8", "88%") + '<div><strong>49</strong><span>repos</span></div></div></div>'
         + '</div>'
+        + '<div class="dm-insts">'
+        + '<div class="dm-inst is-pass"><strong>Acahti · Cloud</strong><span><i class="dm-pill is-good">3/3</i> <i class="dm-pill is-info">Direct</i></span><small>TLS 99d · SSO OK</small></div>'
+        + '<div class="dm-inst is-pass"><strong>Acahti · On-Prem</strong><span><i class="dm-pill is-good">2/2</i> <i class="dm-pill is-info">SOCKS5</i></span><small>Private CA · 180d</small></div>'
+        + '<div class="dm-inst is-pass"><strong>Benchyard · Cloud</strong><span><i class="dm-pill is-good">2/2</i> <i class="dm-pill is-info">Direct</i></span><small>prompt_host=true</small></div>'
+        + '<div class="dm-inst is-pass"><strong>Benchyard · On-Prem</strong><span><i class="dm-pill is-good">3/3</i> <i class="dm-pill is-info">SOCKS5</i></span><small>sso_only · :9443 OK</small></div>'
+        + '</div>'
         + '<div class="dm-strip-wrap"><div class="dm-bars">' + state.timeline.map((b, i) => '<button type="button" class="dm-bar is-' + b.status + (i === state.selectedSlot ? ' is-sel' : '') + '" data-dm-slot="' + i + '" title="' + esc(b.at + ' · ' + b.detail) + '"></button>').join("") + '</div><div class="dm-slot-meta"><span class="dm-pill ' + tone(slot.status) + '">' + esc(slot.status) + '</span><code>' + esc(slot.at) + '</code><span>' + esc(slot.detail) + '</span></div></div>'
         + '<div class="dm-queue">' + state.tasks.map((t) => '<div class="dm-qrow' + (state.selectedId===t.id?' is-sel':'') + '" data-dm-open="' + t.id + '"><i class="dm-rail is-' + esc(t.priority) + '"></i><div><strong>' + esc(t.target) + '</strong><small><code>' + esc(t.ref) + '</code> · ' + esc(t.detail) + '</small></div><span class="dm-pill ' + tone(t.status) + '">' + esc(t.status) + '</span></div>').join("") + '</div>'
         + renderDrawer();

@@ -464,6 +464,25 @@ tbody tr:last-child td {{ border-bottom:0; }}
 @media (max-width: 960px) {{ .gov-grid {{ grid-template-columns:repeat(2, minmax(0,1fr)); }} }}
 .chk-row {{ display:flex; align-items:center; gap:8px; font-size:12.5px; color:var(--fg); padding:6px 0; }}
 .chk-row input {{ width:16px; height:16px; accent-color:var(--primary); }}
+/* Core Managed Instances Matrix */
+.inst-grid {{ display:grid; grid-template-columns:repeat(4, minmax(0,1fr)); gap:10px; }}
+.inst-card {{
+  border:1px solid var(--border); border-radius:12px; background:var(--card); padding:12px;
+  display:grid; gap:7px; min-width:0; border-top:3px solid var(--primary);
+}}
+.inst-card.pass {{ border-top-color:var(--good); }}
+.inst-card.fail {{ border-top-color:var(--bad); background:var(--bad-soft); }}
+.inst-card.pending {{ border-top-color:var(--amber); }}
+.inst-head {{ display:flex; justify-content:space-between; align-items:center; gap:6px; min-width:0; }}
+.inst-name {{ font-weight:700; font-size:13.5px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }}
+.inst-checks {{ display:flex; flex-wrap:wrap; gap:5px; }}
+.inst-chk {{
+  display:inline-flex; align-items:center; gap:4px; font:600 10.5px var(--mono);
+  padding:2px 6px; border-radius:6px; background:var(--surface); border:1px solid var(--border); color:var(--fg-dim);
+  max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+}}
+@media (max-width: 1120px) {{ .inst-grid {{ grid-template-columns:repeat(2, minmax(0,1fr)); }} }}
+@media (max-width: 640px) {{ .inst-grid {{ grid-template-columns:minmax(0,1fr); }} }}
 </style>
 </head>
 <body>
@@ -1092,6 +1111,32 @@ function renderTaskQueue(tasks) {{
   </div>`).join("")}}</div>`;
 }}
 
+function renderInstances(d) {{
+  const list = d.instances || [];
+  if (!list.length) return "";
+  return `<section class="card"><div class="card-head">
+    <h2>${{state.lang === "zh" ? "核心受控实例矩阵（可用性 · TLS · SSO 边界）" : "Core Managed Instances Matrix"}}</h2>
+    <span class="pill ${{list.every((x) => x.status === "pass") ? "pill-good" : "pill-amber"}}">${{list.filter((x) => x.status === "pass").length}} / ${{list.length}} UP</span>
+  </div><div class="card-body"><div class="inst-grid">
+    ${{list.map((it) => `<div class="inst-card ${{esc(it.status)}}">
+      <div class="inst-head">
+        <span class="inst-name" title="${{esc(it.name)}}">${{esc(it.name)}}</span>
+        <span class="pill ${{it.status==="pass"?"pill-good":it.status==="fail"?"pill-bad":"pill-amber"}}">${{it.pass_count}}/${{it.total_count}}</span>
+      </div>
+      <div style="display:flex;flex-wrap:wrap;gap:5px;font-size:11px">
+        ${{it.product ? `<span class="pill pill-info">${{esc(it.product)}}</span>` : ""}}
+        ${{it.tier ? `<span class="pill pill-muted">${{esc(it.tier)}}</span>` : ""}}
+        <span class="pill pill-muted">${{esc(it.transport)}}</span>
+      </div>
+      <div style="display:flex;justify-content:space-between;align-items:center;font:600 11.5px var(--mono);color:var(--fg-dim)">
+        <span>TLS ${{it.min_tls_days != null ? it.min_tls_days + "d" : "—"}}</span>
+        <span>max ${{Number(it.max_latency_s || 0).toFixed(2)}}s</span>
+      </div>
+      <div class="inst-checks">${{(it.checks || []).map((ck) => `<span class="inst-chk" title="${{esc(ck.summary)}}"><i class="ev-dot ${{esc(ck.status)}}"></i>${{esc(ck.name.replace(it.id + "-", ""))}}</span>`).join("")}}</div>
+    </div>`).join("")}}
+  </div></div></section>`;
+}}
+
 function renderOverview(d) {{
   const cases = (d.latest_inspection?.report?.cases || []).filter((c) => c.group !== "logs" && c.group !== "compute");
   const tlsItems = cases
@@ -1103,6 +1148,7 @@ function renderOverview(d) {{
     .slice(0, 6);
   return `
   ${{renderTopology(d)}}
+  ${{renderInstances(d)}}
   ${{renderHeartbeatStrip(d)}}
   <div class="grid-2">
     <section class="card"><div class="card-head"><h2>${{tr("queueTitle")}}</h2><span class="pill pill-info">${{d.tasks.length}} total</span></div>
