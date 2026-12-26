@@ -4,6 +4,7 @@ import datetime
 import json
 import os
 import re
+import subprocess
 import threading
 import time
 import urllib.error
@@ -59,6 +60,7 @@ class OmniSettings:
     dismiss_cooldown_days: int = 14
     auto_heal_l1: bool = True
     auto_dispatch_l2: bool = False
+    sync_remote_repos: bool = False
     allowlist_repos: list[str] = field(default_factory=list)
     webhook_secret_env: str = "MOTHOWL_WEBHOOK_SECRET"
 
@@ -72,6 +74,7 @@ class OmniSettings:
             "dismiss_cooldown_days": self.dismiss_cooldown_days,
             "auto_heal_l1": self.auto_heal_l1,
             "auto_dispatch_l2": self.auto_dispatch_l2,
+            "sync_remote_repos": self.sync_remote_repos,
             "allowlist_repos": list(self.allowlist_repos),
             "webhook_secret_env": self.webhook_secret_env,
             "has_webhook_secret": bool(os.environ.get(self.webhook_secret_env, "").strip()),
@@ -118,6 +121,7 @@ def load_omni_settings(
         dismiss_cooldown_days=max(1, min(90, int(pick("dismiss_cooldown_days", 14)))),
         auto_heal_l1=bool(pick("auto_heal_l1", True)),
         auto_dispatch_l2=bool(pick("auto_dispatch_l2", False)),
+        sync_remote_repos=bool(pick("sync_remote_repos", False)),
         allowlist_repos=allow,
         webhook_secret_env=str(pick("webhook_secret_env", "MOTHOWL_WEBHOOK_SECRET")).strip() or "MOTHOWL_WEBHOOK_SECRET",
     )
@@ -136,7 +140,7 @@ def save_omni_settings(path: str | Path, updates: dict[str, Any]) -> None:
         except (OSError, json.JSONDecodeError):
             current = {}
     omni_obj = dict(current.get("omni")) if isinstance(current.get("omni"), dict) else {}
-    for bkey in ("enabled", "sse_enabled", "auto_heal_l1", "auto_dispatch_l2"):
+    for bkey in ("enabled", "sse_enabled", "auto_heal_l1", "auto_dispatch_l2", "sync_remote_repos"):
         if bkey in updates:
             omni_obj[bkey] = bool(updates[bkey])
     for ikey, lo, hi in (
@@ -841,11 +845,195 @@ class OmniEngine:
                 break
         return dispatched
 
+    def ingest_repo_scan(self, payload: dict[str, Any]) -> dict[str, Any]:
+        """Ingest repo snapshots and policy bundles pushed from an external workspace scan."""
+        repos = payload.get("repos") or []
+        bundles = payload.get("bundles") or []
+        if not isinstance(repos, list) or not isinstance(bundles, list):
+            raise ValueError("repos and bundles must be lists")
+        ingested = 0
+        new_commits = 0
+        new_tags = 0
+        for r in repos:
+            if not isinstance(r, dict) or not str(r.get("repo") or "").strip():
+                continue
+            repo_name = str(r["repo"]).strip()
+            findings = r.get("policy_summary") or r.get("findings") or {}
+            if not isinstance(findings, dict):
+                findings = {"rules": r.get("rules") or {}, "issues": r.get("findings") or []}
+            prev = self.store.upsert_repo_snapshot(
+                {
+                    "repo": repo_name,
+                    "path": str(r.get("path") or ""),
+                    "remote_host": str(r.get("remote_host") or ""),
+                    "branch": str(r.get("branch") or ""),
+                    "head_sha": str(r.get("head_sha") or ""),
+                    "head_subject": str(r.get("head_subject") or ""),
+                    "head_ts": r.get("head_ts") or "",
+                    "latest_tag": str(r.get("latest_tag") or ""),
+                    "commits_7d": int(r.get("commits_7d") or 0),
+                    "dirty_count": int(r.get("dirty_count") or 0),
+                    "worktrees": int(r.get("worktrees") or 0),
+                    "ci_platforms": list(r.get("ci_platforms") or []),
+                    "health_score": int(r.get("health_score") or 0),
+                    "findings": findings,
+                }
+            )
+            ingested += 1
+            head_sha = str(r.get("head_sha") or "")
+            if prev["prev_sha"] and head_sha and prev["prev_sha"] != head_sha:
+                new_commits += 1
+                self.store.record_omni_event(
+                    domain="code",
+                    source="push_ingest",
+                    kind="code.commit",
+                    title=f"Commit on {repo_name} ({r.get('branch') or ''})",
+                    summary=str(r.get("head_subject") or ""),
+                    severity="info",
+                    repo=repo_name,
+                    ref_sha=head_sha,
+                    causal_group=f"repo:{repo_name}",
+                    dedup_key=f"git-commit:{repo_name}:{head_sha}",
+                )
+            latest_tag = str(r.get("latest_tag") or "")
+            if prev["prev_tag"] and latest_tag and prev["prev_tag"] != latest_tag:
+                new_tags += 1
+                self.register_release_canary(repo_name, latest_tag)
+                self.store.record_omni_event(
+                    domain="code",
+                    source="push_ingest",
+                    kind="code.release_tag",
+                    title=f"Release tag {latest_tag} on {repo_name}",
+                    summary=f"5m post-release canary watching ({r.get('head_subject') or ''})",
+                    severity="ok",
+                    repo=repo_name,
+                    ref_sha=latest_tag,
+                    causal_group=f"release:{repo_name}:{latest_tag}",
+                    dedup_key=f"git-tag:{repo_name}:{latest_tag}",
+                )
+
+        bundles_upserted = 0
+        for b in bundles:
+            if not isinstance(b, dict) or not str(b.get("dedup_key") or "").strip():
+                continue
+            tid = self.store.upsert_governed_task(
+                dedup_key=str(b["dedup_key"]),
+                stage="optimize",
+                category=str(b.get("category") or "policy-bundle"),
+                priority=str(b.get("priority") or "P3"),
+                autonomy_level=str(b.get("level") or "L2_GITOPS_PR"),
+                target=str(b.get("target") or ""),
+                title=str(b.get("title") or ""),
+                detail=str(b.get("detail") or ""),
+                evidence={"recommendation": b, "issues": b.get("issues") or []},
+            )
+            if tid:
+                bundles_upserted += 1
+
+        now_iso = _utc_now().isoformat()
+        self.last_sync_at = now_iso
+        self.store.set_meta("last_omni_sync_at", now_iso)
+        return {
+            "ok": True,
+            "ingested_repos": ingested,
+            "bundles": bundles_upserted,
+            "new_commits": new_commits,
+            "new_tags": new_tags,
+        }
+
+    def sync_remote_acahti_repos(self) -> dict[str, Any]:
+        """Shallowly mirror remote Acahti repos into workspace_root without storing credentials."""
+        bridge = self._bridge()
+        if bridge is None or not self.workspace_root:
+            return {"synced": 0, "skipped": 0, "errors": 0}
+        cfg = self.orchestrator.settings()
+        root = Path(self.workspace_root).expanduser()
+        root.mkdir(parents=True, exist_ok=True)
+        try:
+            repos = bridge.list_repos(limit=200)
+        except Exception as exc:
+            return {"synced": 0, "skipped": 0, "errors": 1, "error": sanitize_runner_text(str(exc), 180)}
+
+        cred_helper = (
+            '!f() { test "$1" = get && echo "username=x-token" '
+            '&& echo "password=$ACAHTI_TOKEN"; }; f'
+        )
+        sub_env = {**os.environ, "ACAHTI_TOKEN": cfg.acahti_token, "GIT_TERMINAL_PROMPT": "0"}
+        synced = 0
+        skipped = 0
+        errors = 0
+        for item in repos:
+            name = str(item.get("name") or "").strip()
+            clone_url = str(item.get("clone_url") or "").strip()
+            if not name or "/" in name or ".." in name or not clone_url.startswith("https://"):
+                continue
+            ts_val = str(item.get("updated") or "").strip()
+            dest = root / name
+            meta_key = f"remote_repo_ts:{name}"
+            if (dest / ".git").exists() and ts_val and self.store.get_meta(meta_key) == ts_val:
+                skipped += 1
+                continue
+            branch = str(item.get("default_branch") or "").strip()
+            try:
+                if (dest / ".git").exists():
+                    cmd = [
+                        "git",
+                        "-c",
+                        "credential.helper=",
+                        "-c",
+                        f"credential.helper={cred_helper}",
+                        "-C",
+                        str(dest),
+                        "fetch",
+                        "--depth=1",
+                        "--filter=blob:limit=131072",
+                        "origin",
+                    ]
+                    if branch:
+                        cmd.append(branch)
+                    proc = subprocess.run(cmd, env=sub_env, capture_output=True, text=True, timeout=20)
+                    if proc.returncode == 0:
+                        subprocess.run(
+                            ["git", "-C", str(dest), "reset", "--hard", "FETCH_HEAD"],
+                            env=sub_env,
+                            capture_output=True,
+                            text=True,
+                            timeout=10,
+                        )
+                else:
+                    cmd = [
+                        "git",
+                        "-c",
+                        "credential.helper=",
+                        "-c",
+                        f"credential.helper={cred_helper}",
+                        "clone",
+                        "--depth=1",
+                        "--single-branch",
+                        "--filter=blob:limit=131072",
+                    ]
+                    if branch:
+                        cmd.extend(["--branch", branch])
+                    cmd.extend([clone_url, str(dest)])
+                    proc = subprocess.run(cmd, env=sub_env, capture_output=True, text=True, timeout=20)
+                if proc.returncode == 0:
+                    if ts_val:
+                        self.store.set_meta(meta_key, ts_val)
+                    synced += 1
+                else:
+                    errors += 1
+            except Exception:
+                errors += 1
+        return {"synced": synced, "skipped": skipped, "errors": errors}
+
     def run_cycle(self) -> dict[str, Any]:
         """Run one complete 7-domain Omni-Watch cycle (non-overlapping)."""
         if not self._sync_lock.acquire(blocking=False):
             return {"skipped": True, "reason": "sync already running"}
         try:
+            remote_repos: dict[str, Any] = {}
+            if self.settings().sync_remote_repos:
+                remote_repos = self.sync_remote_acahti_repos()
             code = self.sync_code_domain()
             canaries = self.evaluate_canaries()
             acahti = self.sync_acahti_domains()
@@ -859,7 +1047,10 @@ class OmniEngine:
                 f"Omni sync: {code.get('repo_count', 0)} repos · {len(canaries)} canaries · {len(dispatched)} dispatched",
                 status="ok",
             )
-            return {"code": code, "canaries": canaries, "acahti": acahti, "dispatched": dispatched}
+            out: dict[str, Any] = {"code": code, "canaries": canaries, "acahti": acahti, "dispatched": dispatched}
+            if remote_repos:
+                out["remote_repos"] = remote_repos
+            return out
         finally:
             self._sync_lock.release()
 

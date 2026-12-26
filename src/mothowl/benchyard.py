@@ -603,6 +603,23 @@ class AcahtiRunnerBridge:
         items = res.get("metrics") or []
         return items if isinstance(items, list) else []
 
+    def list_repos(self, limit: int = 200) -> list[dict[str, Any]]:
+        """Page through Acahti /api/repos up to limit items."""
+        out: list[dict[str, Any]] = []
+        page = 1
+        page_size = min(50, max(1, limit))
+        while len(out) < limit:
+            q = urllib.parse.urlencode({"page": page, "page_size": page_size})
+            res = self._request("GET", f"/api/repos?{q}")
+            items = res.get("items") or []
+            if not isinstance(items, list) or not items:
+                break
+            out.extend(x for x in items if isinstance(x, dict))
+            if not res.get("has_more"):
+                break
+            page += 1
+        return out[:limit]
+
     def dispatch_task_item(self, task: dict[str, Any], project: str, delegate_login: str) -> dict[str, Any]:
         item_type = "bug" if task.get("stage") == "inspect" else "ops"
         title = f"[Mothowl {task['ref']}] {task['title']}"[:180]
