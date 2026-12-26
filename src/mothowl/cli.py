@@ -421,12 +421,53 @@ def _cmd_guard(args: argparse.Namespace) -> int:
 
 
 def _cmd_omni(args: argparse.Namespace) -> int:
+    import urllib.request
+
     from mothowl.benchyard import MothowlOrchestrator
     from mothowl.omni import OmniEngine
+    from mothowl.policy import scan_fleet_policies
 
     manifest = load_config(args.manifest)
     db_path = _resolve_state_db(args.state_db, manifest) or "~/.local/state/mothowl/state.db"
     root = args.root or str(manifest.get("workspace_root") or ".")
+
+    if args.push_url:
+        token = ""
+        if args.push_token_file:
+            token = Path(args.push_token_file).expanduser().read_text(encoding="utf-8").strip()
+        if not token and args.push_token_env:
+            import os
+
+            token = os.environ.get(args.push_token_env, "").strip()
+        if not token:
+            raise SystemExit("push requires --push-token-file or env var from --push-token-env")
+        report = scan_fleet_policies(root, manifest)
+        body = json.dumps(
+            {"repos": report["repos"], "bundles": report["bundles"]},
+            ensure_ascii=False,
+        ).encode("utf-8")
+        endpoint = args.push_url.rstrip("/") + "/api/omni/ingest-repos"
+        req = urllib.request.Request(
+            endpoint,
+            data=body,
+            method="POST",
+            headers={
+                "Authorization": f"Bearer {token}",
+                "Content-Type": "application/json",
+                "User-Agent": f"mothowl/{__version__}",
+            },
+        )
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            pushed = json.loads(resp.read().decode("utf-8"))
+        if args.json:
+            print(json.dumps(pushed, indent=2, ensure_ascii=False))
+        else:
+            print(
+                f"mothowl (/motou/) pushed {pushed.get('ingested_repos', 0)} repos "
+                f"and {pushed.get('bundles', 0)} bundles to {args.push_url}"
+            )
+        return 0
+
     store = LifecycleStore(db_path)
     try:
         orch = MothowlOrchestrator(store, manifest, args.runner_config)
@@ -516,6 +557,9 @@ def build_parser() -> argparse.ArgumentParser:
     p_omni.add_argument("--root", default="", help="Workspace root for repo audits")
     p_omni.add_argument("--state-db", default="", help="SQLite state DB path")
     p_omni.add_argument("--runner-config", default="~/.config/mothowl/runner.json", help="Mode-0600 runner overrides JSON")
+    p_omni.add_argument("--push-url", default="", help="Push scanned repo matrix to remote Mothowl console URL")
+    p_omni.add_argument("--push-token-file", default="", help="File containing bearer token for --push-url")
+    p_omni.add_argument("--push-token-env", default="MOTHOWL_AUTH_TOKEN", help="Env var holding bearer token for --push-url")
     p_omni.add_argument("--json", action="store_true", help="Emit JSON output")
     p_omni.set_defaults(func=_cmd_omni)
 

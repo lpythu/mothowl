@@ -588,6 +588,9 @@ const state = {{
   busy: false,
   toast: "",
   needLogin: false,
+  ssoEnabled: false,
+  ssoProvider: "Acahti SSO",
+  user: null,
   filterStatus: "",
 }};
 document.documentElement.dataset.theme = state.theme;
@@ -668,10 +671,36 @@ function highlightTokens(text) {{
     .replace(/(\\[REDACTED\\]|&lt;(?:UUID|IP|NUM|TOKEN|TS)&gt;)/gi, '<span class="tok-mask">$1</span>');
 }}
 
+async function fetchAuthStatus() {{
+  try {{
+    const res = await fetch("/api/auth/status");
+    if (!res.ok) return null;
+    const info = await res.json();
+    state.ssoEnabled = Boolean(info.sso_enabled);
+    state.ssoProvider = info.sso_provider || "Acahti SSO";
+    state.user = info.user || null;
+    return info;
+  }} catch (_err) {{
+    return null;
+  }}
+}}
+
+async function logoutNow() {{
+  try {{
+    await fetch("/api/auth/logout", {{ method: "POST", headers: {{ "Content-Type": "application/json" }}, body: "{{}}" }});
+    state.user = null;
+    state.data = null;
+    state.needLogin = true;
+    render();
+  }} catch (err) {{
+    showToast(err.message);
+  }}
+}}
+
 async function api(path, opts = {{}}) {{
   const headers = {{ "Content-Type": "application/json", ...(opts.headers || {{}}) }};
   const res = await fetch(path, {{ ...opts, headers }});
-  if (res.status === 401) {{ state.needLogin = true; render(); throw new Error("Unauthorized"); }}
+  if (res.status === 401) {{ state.needLogin = true; await fetchAuthStatus(); render(); throw new Error("Unauthorized"); }}
   const data = await res.json().catch(() => ({{}}));
   if (!res.ok) throw new Error(data.error || ("HTTP " + res.status));
   return data;
@@ -939,6 +968,7 @@ async function loginSubmit(e) {{
   try {{
     await api("/api/auth/login", {{ method: "POST", body: JSON.stringify({{ token }}) }});
     state.needLogin = false;
+    await fetchAuthStatus();
     await loadOverview();
   }} catch (err) {{
     showToast(err.message);
@@ -1521,7 +1551,16 @@ function renderDrawer() {{
 function render() {{
   const root = document.getElementById("app");
   if (state.needLogin) {{
-    root.innerHTML = `<div class="login-box"><h2 style="margin-top:0">Mothowl <code>/motou/</code></h2><p style="color:var(--fg-dim)">Enter dashboard bearer token to continue.</p><form id="login-form"><input name="token" type="password" style="width:100%;margin-bottom:10px;padding:8px;border-radius:8px;border:1px solid var(--border);background:var(--card)" placeholder="token" /><button type="submit" class="btn btn-primary" style="width:100%">Sign in</button></form></div>${{state.toast ? `<div class="toast">${{esc(state.toast)}}</div>` : ""}}`;
+    const ssoBtn = state.ssoEnabled
+      ? `<a class="btn btn-primary" href="/api/auth/sso/acahti/start" style="display:flex;justify-content:center;align-items:center;text-decoration:none;width:100%;margin-bottom:12px">Sign in with ${{esc(state.ssoProvider)}}</a>`
+      : "";
+    const divider = state.ssoEnabled
+      ? `<div style="text-align:center;color:var(--fg-dim);font-size:11.5px;margin:8px 0">or bearer token</div>`
+      : "";
+    const hint = state.ssoEnabled
+      ? `Sign in with ${{esc(state.ssoProvider)}} (admin access required).`
+      : "Enter dashboard bearer token to continue.";
+    root.innerHTML = `<div class="login-box"><h2 style="margin-top:0;display:flex;align-items:center;gap:8px"><img src="/logo.svg" alt="" width="24" height="24" />Mothowl <code>/motou/</code></h2><p style="color:var(--fg-dim)">${{hint}}</p>${{ssoBtn}}${{divider}}<form id="login-form"><input name="token" type="password" style="width:100%;margin-bottom:10px;padding:8px;border-radius:8px;border:1px solid var(--border);background:var(--card);color:var(--fg)" placeholder="token" /><button type="submit" class="btn ${{state.ssoEnabled ? "" : "btn-primary"}}" style="width:100%">Sign in with token</button></form></div>${{state.toast ? `<div class="toast">${{esc(state.toast)}}</div>` : ""}}`;
     document.getElementById("login-form")?.addEventListener("submit", loginSubmit);
     return;
   }}
@@ -1567,6 +1606,7 @@ function render() {{
       <button class="btn btn-sm hide-sm" id="btn-optimize" ${{state.busy?"disabled":""}}>${{tr("runOptimize")}}</button>
       <button class="btn btn-sm" id="btn-lang">${{state.lang==="zh"?"EN":"中文"}}</button>
       <button class="btn btn-sm" id="btn-theme">${{state.theme==="dark"?"☀":"☾"}}</button>
+      ${{state.user?.login ? `<span class="pill pill-muted hide-sm">${{esc(state.user.login)}}</span><button class="btn btn-sm hide-sm" id="btn-logout">${{state.lang==="zh"?"退出":"Logout"}}</button>` : ""}}
     </div>
   </header>
   <div class="shell">
@@ -1595,6 +1635,7 @@ function render() {{
     document.documentElement.dataset.theme = state.theme;
     render();
   }});
+  document.getElementById("btn-logout")?.addEventListener("click", logoutNow);
   root.querySelectorAll("[data-view]").forEach((el) => el.addEventListener("click", () => {{
     state.view = el.dataset.view;
     if (["events", "matrix", "runner"].includes(state.view)) loadOmni(state.omniDomain);
@@ -1623,7 +1664,17 @@ function render() {{
   document.getElementById("btn-test-runner")?.addEventListener("click", testRunner);
 }}
 
-loadOverview();
+async function bootstrap() {{
+  const auth = await fetchAuthStatus();
+  if (auth && auth.require_auth && !auth.authenticated) {{
+    state.needLogin = true;
+    render();
+    return;
+  }}
+  await loadOverview();
+}}
+
+bootstrap();
 setInterval(() => {{ patchLiveClocks(); }}, 1000);
 setInterval(() => {{ pollHeartbeat(); }}, 4000);
 setInterval(() => {{ if (!state.needLogin && !state.busy) loadOverview(); }}, 30000);

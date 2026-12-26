@@ -122,22 +122,96 @@ def _make_ssl_context(tls_verify: bool) -> ssl.SSLContext:
     return ctx
 
 
+def _read_der_tlv(buf: bytes, pos: int) -> tuple[int, bytes, int]:
+    if pos + 2 > len(buf):
+        raise ValueError("truncated DER element")
+    tag = buf[pos]
+    length = buf[pos + 1]
+    pos += 2
+    if length & 0x80:
+        nbytes = length & 0x7F
+        if nbytes == 0 or pos + nbytes > len(buf):
+            raise ValueError("invalid DER length")
+        length = int.from_bytes(buf[pos : pos + nbytes], "big")
+        pos += nbytes
+    end = pos + length
+    if end > len(buf):
+        raise ValueError("DER element exceeds buffer")
+    return (tag, buf[pos:end], end)
+
+
+def _parse_x509_not_after_der(der_bytes: bytes) -> str:
+    """Pure-Python DER parser extracting X.509 validity.notAfter for environments without openssl."""
+    try:
+        tag, cert_body, _ = _read_der_tlv(der_bytes, 0)
+        if tag != 0x30:
+            return ""
+        tag, tbs, _ = _read_der_tlv(cert_body, 0)
+        if tag != 0x30:
+            return ""
+        pos = 0
+        tag, _, nxt = _read_der_tlv(tbs, pos)
+        if tag == 0xA0:
+            # Explicit [0] version tag is optional in X.509 v1 certs.
+            pos = nxt
+        for _ in range(3):
+            # Skip serialNumber, signature AlgorithmIdentifier, issuer Name.
+            _, _, pos = _read_der_tlv(tbs, pos)
+        tag, validity, _ = _read_der_tlv(tbs, pos)
+        if tag != 0x30:
+            return ""
+        _, _, vpos = _read_der_tlv(validity, 0)
+        na_tag, na_val, _ = _read_der_tlv(validity, vpos)
+        text = na_val.decode("ascii").rstrip("Z")
+        if na_tag == 0x17 and len(text) >= 12:
+            yy = int(text[0:2])
+            year = 1900 + yy if yy >= 50 else 2000 + yy
+            dt = datetime.datetime(
+                year,
+                int(text[2:4]),
+                int(text[4:6]),
+                int(text[6:8]),
+                int(text[8:10]),
+                int(text[10:12]),
+                tzinfo=datetime.timezone.utc,
+            )
+            return dt.strftime("%b %d %H:%M:%S %Y GMT")
+        if na_tag == 0x18 and len(text) >= 14:
+            dt = datetime.datetime(
+                int(text[0:4]),
+                int(text[4:6]),
+                int(text[6:8]),
+                int(text[8:10]),
+                int(text[10:12]),
+                int(text[12:14]),
+                tzinfo=datetime.timezone.utc,
+            )
+            return dt.strftime("%b %d %H:%M:%S %Y GMT")
+    except Exception:
+        return ""
+    return ""
+
+
 def _decode_not_after_from_der(der_bytes: bytes) -> str:
     """Decode certificate notAfter date from DER bytes when CERT_NONE omits getpeercert() dict."""
-    pem = ssl.DER_cert_to_PEM_cert(der_bytes)
-    proc = subprocess.run(
-        ["openssl", "x509", "-noout", "-enddate"],
-        input=pem,
-        text=True,
-        capture_output=True,
-        timeout=3,
-    )
-    if proc.returncode != 0:
-        return ""
-    for line in proc.stdout.splitlines():
-        if line.startswith("notAfter="):
-            return line.split("=", 1)[1].strip()
-    return ""
+    try:
+        pem = ssl.DER_cert_to_PEM_cert(der_bytes)
+        proc = subprocess.run(
+            ["openssl", "x509", "-noout", "-enddate"],
+            input=pem,
+            text=True,
+            capture_output=True,
+            timeout=3,
+        )
+        if proc.returncode == 0:
+            for line in proc.stdout.splitlines():
+                if line.startswith("notAfter="):
+                    val = line.split("=", 1)[1].strip()
+                    if val:
+                        return val
+    except OSError:
+        pass
+    return _parse_x509_not_after_der(der_bytes)
 
 
 def check_tls_expiry(

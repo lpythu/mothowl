@@ -15,6 +15,13 @@ from pathlib import Path
 from typing import Any
 
 from mothowl import __version__
+from mothowl.auth import (
+    build_authorize_redirect,
+    exchange_code_and_verify_user,
+    load_oauth_settings,
+    sign_token,
+    verify_token,
+)
 from mothowl.benchyard import (
     MothowlOrchestrator,
     RunnerSettings,
@@ -229,8 +236,13 @@ def build_openapi_spec() -> dict[str, Any]:
         },
         "paths": {
             "/api/heartbeat": {"get": op("Get live daemon heartbeat, countdown, active scan phase, and recent events", "GET", "overview")},
+            "/healthz": {"get": op("Unauthenticated liveness and readiness probe", "GET", "system")},
+            "/api/auth/status": {"get": op("Inspect authentication and OAuth SSO status", "GET", "auth")},
+            "/api/auth/sso/acahti/start": {"get": op("Start OAuth 2.0 PKCE S256 SSO login flow", "GET", "auth")},
+            "/api/auth/logout": {"post": op("Clear the current session cookie", "POST", "auth")},
             "/api/overview": {"get": op("Get lifecycle pipeline overview, probes, logs, tasks, schedules, and Argos runs", "GET", "overview")},
             "/api/omni": {"get": op("Get 7-domain Omni-Watch events, 54-repo policy matrix, release canaries, and quota usage", "GET", "omni")},
+            "/api/omni/ingest-repos": {"post": op("Ingest repo snapshots and policy bundles from a workspace scan", "POST", "omni")},
             "/api/omni/settings": {"put": op("Update Omni-Watch governance & PR quota settings (mode 0600)", "PUT", "omni")},
             "/api/omni/sync": {"post": op("Run an immediate 7-domain Omni-Watch sync + policy scan + canary evaluation", "POST", "omni")},
             "/api/webhooks/acahti": {"post": op("Receive HMAC-signed Acahti report/alert/chat webhooks", "POST", "webhooks")},
@@ -579,6 +591,7 @@ class DashboardApp:
             runner_config_path=self.runner_config_path,
         )
         self.enable_background_workers = enable_background_workers
+        self.oauth = load_oauth_settings(self.manifest)
         self.require_auth = require_auth
         self.auth_token = auth_token
         self._busy_lock = threading.Lock()
@@ -715,7 +728,9 @@ def _make_handler(app: DashboardApp) -> type[http.server.BaseHTTPRequestHandler]
             status: int,
             body: bytes,
             content_type: str,
-            extra_headers: dict[str, str] | None = None,
+            extra_headers: dict[str, str] | list[tuple[str, str]] | None = None,
+            *,
+            head_only: bool = False,
         ) -> None:
             self.send_response(status)
             self.send_header("Content-Type", content_type)
@@ -723,36 +738,74 @@ def _make_handler(app: DashboardApp) -> type[http.server.BaseHTTPRequestHandler]
             self.send_header("X-Content-Type-Options", "nosniff")
             self.send_header("Cache-Control", "no-store")
             if extra_headers:
-                for k, v in extra_headers.items():
+                items = extra_headers.items() if isinstance(extra_headers, dict) else extra_headers
+                for k, v in items:
                     self.send_header(k, v)
             self.end_headers()
-            self.wfile.write(body)
+            if not head_only:
+                self.wfile.write(body)
 
         def _send_json(
             self,
             status: int,
             payload: Any,
-            extra_headers: dict[str, str] | None = None,
+            extra_headers: dict[str, str] | list[tuple[str, str]] | None = None,
         ) -> None:
             raw = json.dumps(payload, ensure_ascii=False).encode("utf-8")
             self._send_bytes(status, raw, "application/json; charset=utf-8", extra_headers)
 
-        def _authorized(self) -> bool:
+        def _cookie_value(self, name: str) -> str:
+            raw_cookie = self.headers.get("Cookie", "")
+            if not raw_cookie:
+                return ""
+            jar = http.cookies.SimpleCookie()
+            try:
+                jar.load(raw_cookie)
+            except Exception:
+                return ""
+            morsel = jar.get(name)
+            return morsel.value if morsel else ""
+
+        def _cookie_attrs(self) -> str:
+            xfp = self.headers.get("X-Forwarded-Proto", "").lower()
+            is_https = xfp == "https" or app.oauth.public_origin.startswith("https://")
+            return "HttpOnly; SameSite=Lax; Path=/" + ("; Secure" if is_https else "")
+
+        def _current_user(self) -> dict[str, Any] | None:
             if not app.require_auth:
-                return True
+                return {"login": "local", "name": "Local", "auth": "none"}
             auth = self.headers.get("Authorization", "")
-            if auth.startswith("Bearer ") and hmac.compare_digest(
+            if auth.startswith("Bearer ") and app.auth_token and hmac.compare_digest(
                 auth[7:].strip(), app.auth_token
             ):
-                return True
-            raw_cookie = self.headers.get("Cookie", "")
-            if raw_cookie:
-                jar = http.cookies.SimpleCookie()
-                jar.load(raw_cookie)
-                morsel = jar.get("mothowl_session")
-                if morsel and hmac.compare_digest(morsel.value, app.auth_token):
-                    return True
-            return False
+                return {"login": "api-token", "name": "API Token", "auth": "bearer"}
+            sess = self._cookie_value("mothowl_session")
+            if not sess or not app.auth_token:
+                return None
+            if hmac.compare_digest(sess, app.auth_token):
+                return {"login": "token", "name": "Token", "auth": "cookie_token"}
+            payload = verify_token(app.auth_token, sess)
+            if payload and payload.get("sub"):
+                return {
+                    "login": str(payload["sub"]),
+                    "name": str(payload.get("name") or payload["sub"]),
+                    "is_admin": bool(payload.get("is_admin", False)),
+                    "auth": "sso",
+                }
+            return None
+
+        def _authorized(self) -> bool:
+            return self._current_user() is not None
+
+        def _send_redirect(
+            self,
+            location: str,
+            extra_headers: list[tuple[str, str]] | None = None,
+        ) -> None:
+            hdrs: list[tuple[str, str]] = [("Location", location)]
+            if extra_headers:
+                hdrs.extend(extra_headers)
+            self._send_bytes(302, b"", "text/plain; charset=utf-8", hdrs)
 
         def _read_json(self) -> dict[str, Any]:
             ctype = self.headers.get("Content-Type", "")
@@ -769,8 +822,35 @@ def _make_handler(app: DashboardApp) -> type[http.server.BaseHTTPRequestHandler]
                 raise ValueError("JSON body must be an object")
             return parsed
 
-        def do_GET(self) -> None:
+        def do_HEAD(self) -> None:
             path = urllib.parse.urlparse(self.path).path
+            if path in ("/", "/index.html"):
+                html_doc = render_dashboard_html(__version__, require_auth=app.require_auth)
+                self._send_bytes(200, html_doc.encode("utf-8"), "text/html; charset=utf-8", head_only=True)
+                return
+            if path in ("/logo.svg", "/favicon.svg"):
+                self._send_bytes(200, LOGO_SVG.encode("utf-8"), "image/svg+xml", head_only=True)
+                return
+            if path in ("/healthz", "/api/healthz"):
+                raw = json.dumps({"ok": True, "version": __version__}).encode("utf-8")
+                self._send_bytes(200, raw, "application/json; charset=utf-8", head_only=True)
+                return
+            if path == "/api/auth/sso/acahti/start":
+                if not app.oauth.enabled:
+                    self._send_bytes(404, b"", "application/json; charset=utf-8", head_only=True)
+                    return
+                try:
+                    auth_url, state_cookie = build_authorize_redirect(app.oauth, app.auth_token or "dev")
+                    attrs = self._cookie_attrs()
+                    self._send_redirect(auth_url, [("Set-Cookie", f"mothowl_oauth_state={state_cookie}; {attrs}; Max-Age=600")])
+                except Exception:
+                    self._send_bytes(500, b"", "text/plain; charset=utf-8", head_only=True)
+                return
+            self._send_bytes(404, b"", "application/json; charset=utf-8", head_only=True)
+
+        def do_GET(self) -> None:
+            parsed_url = urllib.parse.urlparse(self.path)
+            path = parsed_url.path
             if path in ("/", "/index.html"):
                 html_doc = render_dashboard_html(__version__, require_auth=app.require_auth)
                 self._send_bytes(200, html_doc.encode("utf-8"), "text/html; charset=utf-8")
@@ -778,7 +858,115 @@ def _make_handler(app: DashboardApp) -> type[http.server.BaseHTTPRequestHandler]
             if path in ("/logo.svg", "/favicon.svg"):
                 self._send_bytes(200, LOGO_SVG.encode("utf-8"), "image/svg+xml")
                 return
+            if path in ("/healthz", "/api/healthz"):
+                self._send_json(200, {"ok": True, "version": __version__})
+                return
+            if path == "/api/auth/status":
+                user = self._current_user()
+                self._send_json(
+                    200,
+                    {
+                        "require_auth": app.require_auth,
+                        "authenticated": user is not None,
+                        "user": user if app.require_auth else None,
+                        "sso_enabled": app.oauth.enabled,
+                        "sso_provider": app.oauth.provider_name,
+                    },
+                )
+                return
+            if path in ("/api/auth/sso/acahti/start", "/api/auth/sso/start"):
+                if not app.oauth.enabled:
+                    self._send_json(404, {"error": "SSO is not configured"})
+                    return
+                if not app.auth_token:
+                    self._send_json(500, {"error": "auth_token missing"})
+                    return
+                qs = urllib.parse.parse_qs(parsed_url.query)
+                next_path = (qs.get("next") or ["/"])[0]
+                auth_url, state_cookie = build_authorize_redirect(
+                    app.oauth, app.auth_token, next_path=next_path
+                )
+                attrs = self._cookie_attrs()
+                self._send_redirect(
+                    auth_url,
+                    [("Set-Cookie", f"mothowl_oauth_state={state_cookie}; {attrs}; Max-Age=600")],
+                )
+                return
+            if path == app.oauth.callback_path or path == "/api/auth/sso/acahti/callback":
+                if not app.oauth.enabled or not app.auth_token:
+                    self._send_json(404, {"error": "SSO is not configured"})
+                    return
+                qs = urllib.parse.parse_qs(parsed_url.query)
+                err_code = (qs.get("error") or [""])[0]
+                if err_code:
+                    self._send_bytes(
+                        403,
+                        (
+                            "<!doctype html><html><body style='font-family:sans-serif;padding:40px'>"
+                            "<h2>SSO Sign-in Denied</h2>"
+                            f"<p>{err_code}</p><a href='/'>Back to Mothowl</a></body></html>"
+                        ).encode("utf-8"),
+                        "text/html; charset=utf-8",
+                    )
+                    return
+                code = (qs.get("code") or [""])[0]
+                state = (qs.get("state") or [""])[0]
+                state_cookie = self._cookie_value("mothowl_oauth_state")
+                state_payload = verify_token(app.auth_token, state_cookie)
+                if (
+                    not code
+                    or not state
+                    or not state_payload
+                    or not hmac.compare_digest(str(state_payload.get("state") or ""), state)
+                ):
+                    self._send_json(400, {"error": "invalid or expired SSO state"})
+                    return
+                attrs = self._cookie_attrs()
+                clear_state = ("Set-Cookie", f"mothowl_oauth_state=; {attrs}; Max-Age=0")
+                try:
+                    user = exchange_code_and_verify_user(
+                        app.oauth, code, str(state_payload.get("verifier") or "")
+                    )
+                except PermissionError as exc:
+                    self._send_bytes(
+                        403,
+                        (
+                            "<!doctype html><html><body style='font-family:sans-serif;padding:40px'>"
+                            "<h2>Access Denied</h2>"
+                            f"<p>{sanitize_runner_text(str(exc), 200)}</p>"
+                            "<a href='/'>Back to Mothowl</a></body></html>"
+                        ).encode("utf-8"),
+                        "text/html; charset=utf-8",
+                        [clear_state],
+                    )
+                    return
+                except Exception as exc:
+                    self._send_json(502, {"error": sanitize_runner_text(str(exc), 220)}, [clear_state])
+                    return
+                sess_tok = sign_token(
+                    app.auth_token,
+                    {
+                        "sub": user["login"],
+                        "name": user["name"],
+                        "is_admin": user["is_admin"],
+                        "exp": int(time.time()) + app.oauth.session_ttl_s,
+                    },
+                )
+                target = str(state_payload.get("next") or "/")
+                if not target.startswith("/") or target.startswith("//"):
+                    target = "/"
+                self._send_redirect(
+                    target,
+                    [
+                        clear_state,
+                        ("Set-Cookie", f"mothowl_session={sess_tok}; {attrs}; Max-Age={app.oauth.session_ttl_s}"),
+                    ],
+                )
+                return
             if path == "/openapi.json":
+                if app.require_auth and not self._authorized():
+                    self._send_json(401, {"error": "unauthorized"})
+                    return
                 self._send_json(200, build_openapi_spec())
                 return
             if path.startswith("/api/") and not self._authorized():
@@ -825,10 +1013,20 @@ def _make_handler(app: DashboardApp) -> type[http.server.BaseHTTPRequestHandler]
                 if not app.require_auth or hmac.compare_digest(
                     str(body.get("token") or ""), app.auth_token
                 ):
-                    cookie = f"mothowl_session={app.auth_token}; HttpOnly; SameSite=Strict; Path=/"
+                    attrs = self._cookie_attrs()
+                    cookie = f"mothowl_session={app.auth_token}; {attrs}"
                     self._send_json(200, {"ok": True}, {"Set-Cookie": cookie})
                     return
                 self._send_json(401, {"error": "invalid token"})
+                return
+
+            if path == "/api/auth/logout":
+                attrs = self._cookie_attrs()
+                self._send_json(
+                    200,
+                    {"ok": True},
+                    {"Set-Cookie": f"mothowl_session=; {attrs}; Max-Age=0"},
+                )
                 return
 
             if path in ("/api/webhooks/acahti", "/api/webhooks/github"):
@@ -859,6 +1057,9 @@ def _make_handler(app: DashboardApp) -> type[http.server.BaseHTTPRequestHandler]
                 body = self._read_json()
                 if path == "/api/omni/sync":
                     self._send_json(200, app.omni.run_cycle())
+                    return
+                if path == "/api/omni/ingest-repos":
+                    self._send_json(200, app.omni.ingest_repo_scan(body))
                     return
                 if path == "/api/inspect/run":
                     res = app.run_inspect_now(push_dash=bool(body.get("dash", True)))
@@ -1003,12 +1204,23 @@ def serve_dashboard(
     sync_on_start: bool = False,
     patrol_interval_s: int = 600,
 ) -> int:
-    require_auth = not _is_loopback(host)
+    env_req_auth = os.environ.get("MOTHOWL_REQUIRE_AUTH", "").strip().lower() in (
+        "1",
+        "true",
+        "yes",
+        "on",
+    )
+    require_auth = env_req_auth or (not _is_loopback(host))
     token = ""
     if require_auth:
-        token_file = Path("~/.config/mothowl/dashboard.token").expanduser()
-        token = _load_or_create_token(token_file)
-        print(f"Non-loopback bind: bearer/cookie auth enabled (token stored in {token_file})")
+        env_tok = os.environ.get("MOTHOWL_AUTH_TOKEN", "").strip()
+        if env_tok:
+            token = env_tok
+            print("Bearer/cookie auth enabled (token loaded from MOTHOWL_AUTH_TOKEN)")
+        else:
+            token_file = Path("~/.config/mothowl/dashboard.token").expanduser()
+            token = _load_or_create_token(token_file)
+            print(f"Non-loopback bind: bearer/cookie auth enabled (token stored in {token_file})")
 
     app = DashboardApp(
         manifest_path,
