@@ -14,6 +14,7 @@ Monitoring tells you when something broke. `mothowl optimize` turns telemetry an
 - **Log volume storms (P2)**: Services exceeding `optimize_volume_threshold` lines per 15-minute window, flagging runaway verbosity and unnecessary cloud log cost.
 - **Upstream drift (P2)**: Forked repositories falling behind `upstream/main`.
 - **Dependency skew (P3)**: Multiple framework or protocol versions scattered across repositories.
+- **Policy-as-Code bundle (P2/P3)**: Deterministic CI coverage, Dockerfile base-registry pinning, FastAPI Alembic migration hygiene, frontend i18n hardcoded text checks, and dirty/merged branch cleanup — aggregated into at most 1 PR bundle per repository.
 
 ## Running weekly reviews
 

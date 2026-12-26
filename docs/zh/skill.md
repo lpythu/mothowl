@@ -28,6 +28,9 @@ mothowl repos --root ~/workspace --manifest ~/.config/mothowl/fleet.yaml --json
 
 # 输出按优先级排序的优化建议（证书续期、日志风暴、依赖分裂）
 mothowl optimize --manifest ~/.config/mothowl/fleet.yaml --root ~/workspace
+
+# 7 域全事件同步、仓群 7 规则扫描、发版金丝雀回测与防风暴 PR 治理
+mothowl omni --manifest ~/.config/mothowl/fleet.yaml --root ~/workspace --json
 ```
 
 ## 安全红线

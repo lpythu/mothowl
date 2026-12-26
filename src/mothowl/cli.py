@@ -419,6 +419,34 @@ def _cmd_guard(args: argparse.Namespace) -> int:
     return 0 if decision.level.value != "BLOCKED" else 1
 
 
+def _cmd_omni(args: argparse.Namespace) -> int:
+    from mothowl.benchyard import MothowlOrchestrator
+    from mothowl.omni import OmniEngine
+
+    manifest = load_config(args.manifest)
+    db_path = _resolve_state_db(args.state_db, manifest) or "~/.local/state/mothowl/state.db"
+    root = args.root or str(manifest.get("workspace_root") or ".")
+    store = LifecycleStore(db_path)
+    try:
+        orch = MothowlOrchestrator(store, manifest, args.runner_config)
+        engine = OmniEngine(
+            store, orch, manifest, workspace_root=root, runner_config_path=args.runner_config
+        )
+        res = engine.run_cycle()
+    finally:
+        store.close()
+    if args.json:
+        print(json.dumps(res, indent=2, ensure_ascii=False))
+    else:
+        code = res.get("code") or {}
+        print(
+            f"mothowl (/motou/) omni: {code.get('repo_count', 0)} repos, "
+            f"{code.get('bundles', 0)} bundles, {len(res.get('canaries') or [])} canaries, "
+            f"{len(res.get('dispatched') or [])} dispatched"
+        )
+    return 0
+
+
 def _cmd_dashboard(args: argparse.Namespace) -> int:
     from mothowl.dashboard import serve_dashboard
 
@@ -481,6 +509,14 @@ def build_parser() -> argparse.ArgumentParser:
     p_guard.add_argument("--body", default="")
     p_guard.add_argument("--body-file", default="")
     p_guard.set_defaults(func=_cmd_guard)
+
+    p_omni = sub.add_parser("omni", help="Run 7-domain Omni-Watch event sync, 54-repo policy scan, canaries, and governor")
+    p_omni.add_argument("--manifest", required=True, help="Path to fleet.yaml/json")
+    p_omni.add_argument("--root", default="", help="Workspace root for repo audits")
+    p_omni.add_argument("--state-db", default="", help="SQLite state DB path")
+    p_omni.add_argument("--runner-config", default="~/.config/mothowl/runner.json", help="Mode-0600 runner overrides JSON")
+    p_omni.add_argument("--json", action="store_true", help="Emit JSON output")
+    p_omni.set_defaults(func=_cmd_omni)
 
     p_dash = sub.add_parser("dashboard", help="Serve the Mothowl full-lifecycle Web Console & REST API")
     p_dash.add_argument("--manifest", required=True, help="Path to fleet.yaml/json")

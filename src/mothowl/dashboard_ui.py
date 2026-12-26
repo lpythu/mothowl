@@ -410,7 +410,60 @@ tbody tr:last-child td {{ border-bottom:0; }}
   .diff-bar {{ grid-column:1 / -1; }}
   .hb-clocks {{ width:100%; }}
   .hb-metric {{ flex:1 1 calc(50% - 4px); }}
+  .repo-grid {{ grid-template-columns:minmax(0,1fr); }}
+  .omni-dom-grid {{ grid-template-columns:repeat(2, minmax(0,1fr)); }}
 }}
+
+/* Omni-Watch: 7-Domain Causal Events & 54-Repo Policy Matrix */
+.omni-dom-grid {{ display:grid; grid-template-columns:repeat(auto-fit, minmax(118px, 1fr)); gap:8px; margin-bottom:12px; }}
+.dom-chip {{
+  border:1px solid var(--border); border-radius:10px; background:var(--card); padding:8px 10px;
+  display:flex; flex-direction:column; gap:2px; cursor:pointer; text-align:left;
+}}
+.dom-chip:hover {{ border-color:var(--primary); }}
+.dom-chip.active {{ border-color:var(--primary); background:var(--primary-soft); }}
+.dom-chip small {{ font:600 10.5px var(--mono); color:var(--fg-dim); }}
+.dom-chip strong {{ font:700 17px/1.2 var(--mono); }}
+.canary-grid {{ display:grid; grid-template-columns:repeat(auto-fill, minmax(220px, 1fr)); gap:10px; margin-bottom:12px; }}
+.canary-card {{ border:1px solid var(--border); border-radius:11px; background:var(--card); padding:10px 12px; display:grid; gap:4px; }}
+.canary-card.watching {{ border-left:3px solid var(--primary); }}
+.canary-card.verified_pass {{ border-left:3px solid var(--good); }}
+.canary-card.regression_detected {{ border-left:3px solid var(--bad); background:var(--bad-soft); }}
+.oe-list {{ display:grid; gap:8px; }}
+.oe-item {{
+  border:1px solid var(--border); border-left:3px solid var(--primary); border-radius:10px;
+  background:var(--card); padding:10px 12px; display:grid; gap:5px;
+}}
+.oe-item.bad {{ border-left-color:var(--bad); }}
+.oe-item.warning {{ border-left-color:var(--amber); }}
+.oe-item.ok {{ border-left-color:var(--good); }}
+.oe-head {{ display:flex; flex-wrap:wrap; align-items:center; gap:6px; font-size:11px; color:var(--fg-dim); }}
+.oe-title {{ font-weight:650; font-size:13.5px; overflow-wrap:anywhere; }}
+.repo-grid {{ display:grid; grid-template-columns:repeat(auto-fill, minmax(250px, 1fr)); gap:10px; }}
+.repo-card {{
+  border:1px solid var(--border); border-radius:12px; background:var(--card); padding:12px;
+  display:grid; gap:8px; cursor:pointer; min-width:0; transition:border-color .15s;
+}}
+.repo-card:hover {{ border-color:var(--primary); }}
+.repo-top {{ display:flex; justify-content:space-between; align-items:center; gap:8px; min-width:0; }}
+.repo-name {{ font:700 13.5px var(--mono); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }}
+.score-badge {{ font:700 12px var(--mono); padding:2px 7px; border-radius:999px; flex-shrink:0; }}
+.score-badge.good {{ background:var(--good-soft); color:var(--good); }}
+.score-badge.mid {{ background:var(--primary-soft); color:var(--primary); }}
+.score-badge.low {{ background:var(--amber-soft); color:var(--amber); }}
+.rule-dots {{ display:grid; grid-template-columns:repeat(7, minmax(0,1fr)); gap:3px; }}
+.rdot {{
+  height:18px; border-radius:4px; display:grid; place-items:center;
+  font:700 9.5px var(--mono); color:var(--fg-dim); background:var(--muted);
+}}
+.rdot.pass {{ background:var(--good-soft); color:var(--good); border:1px solid rgba(52,211,153,.35); }}
+.rdot.warn {{ background:var(--amber-soft); color:var(--amber); border:1px solid rgba(245,158,11,.4); }}
+.rdot.fail {{ background:var(--bad-soft); color:var(--bad); border:1px solid rgba(248,113,113,.45); }}
+.rdot.na {{ opacity:.45; }}
+.gov-grid {{ display:grid; grid-template-columns:repeat(4, minmax(0,1fr)); gap:8px; margin-bottom:12px; }}
+@media (max-width: 960px) {{ .gov-grid {{ grid-template-columns:repeat(2, minmax(0,1fr)); }} }}
+.chk-row {{ display:flex; align-items:center; gap:8px; font-size:12.5px; color:var(--fg); padding:6px 0; }}
+.chk-row input {{ width:16px; height:16px; accent-color:var(--primary); }}
 </style>
 </head>
 <body>
@@ -430,11 +483,15 @@ const I18N = {{
     runOptimize: "扫描优化",
     running: "巡检中…",
     nav_overview: "全景闭环",
+    nav_events: "全域事件",
+    nav_matrix: "仓群矩阵",
     nav_probes: "主动探针",
     nav_logs: "日志指纹",
     nav_ops: "运维队列",
     nav_optimize: "持续优化",
-    nav_runner: "调度与集成",
+    nav_runner: "调度与治理",
+    syncOmni: "同步全事件",
+    mute14: "静默 14 天",
     topoTitle: "四段式自治闭环实时拓扑（点击节点下钻）",
     stripTitle: "24 格巡检心跳时间轴（本地 + Acahti Argos 定时实证）",
     queueTitle: "运维与优化任务流（点击打开图形抽屉）",
@@ -465,11 +522,15 @@ const I18N = {{
     runOptimize: "Scan optimize",
     running: "Running…",
     nav_overview: "Overview",
+    nav_events: "Omni Events",
+    nav_matrix: "Repo Matrix",
     nav_probes: "Probes",
     nav_logs: "Log intelligence",
     nav_ops: "Benchyard Ops",
     nav_optimize: "Optimization",
-    nav_runner: "Schedules & Runner",
+    nav_runner: "Schedules & Gov",
+    syncOmni: "Sync omni",
+    mute14: "Mute 14d",
     topoTitle: "Live 4-Stage Autonomous Loop (click any node)",
     stripTitle: "24-Slot Patrol Heartbeat Strip (local + Acahti Argos runs)",
     queueTitle: "Ops & Optimization Queue (click for Execution Drawer)",
@@ -496,6 +557,9 @@ const state = {{
   theme: localStorage.getItem("mo_theme") || "dark",
   view: "overview",
   data: null,
+  omni: null,
+  omniDomain: "",
+  repoFilter: "all",
   hb: null,
   lastSeenRunId: null,
   selectedTask: null,
@@ -605,9 +669,69 @@ async function loadOverview() {{
     if (qp && !state.selectedTask) {{
       await openTask(Number(qp), false);
     }}
+    if (state.view === "events" || state.view === "matrix" || state.view === "runner") {{
+      state.omni = await api(`/api/omni${{state.omniDomain ? "?domain=" + encodeURIComponent(state.omniDomain) : ""}}`);
+    }}
     render();
   }} catch (err) {{
     if (!state.needLogin) showToast(err.message);
+  }}
+}}
+
+async function loadOmni(dom = "") {{
+  state.omniDomain = dom;
+  try {{
+    state.omni = await api(`/api/omni${{dom ? "?domain=" + encodeURIComponent(dom) : ""}}`);
+    render();
+  }} catch (err) {{
+    showToast(err.message);
+  }}
+}}
+
+async function syncOmniNow() {{
+  state.busy = true; render();
+  try {{
+    await api("/api/omni/sync", {{ method: "POST", body: "{{}}" }});
+    showToast(state.lang === "zh" ? "7 域全事件与 54 仓规则扫描已完成" : "Omni 7-domain sync complete");
+    await loadOmni(state.omniDomain);
+    await loadOverview();
+  }} catch (err) {{
+    showToast(err.message);
+  }} finally {{
+    state.busy = false; render();
+  }}
+}}
+
+async function muteTask(id) {{
+  try {{
+    const res = await api(`/api/tasks/${{id}}/mute`, {{ method: "POST", body: JSON.stringify({{ days: 14 }}) }});
+    state.selectedTask = res.task;
+    showToast(state.lang === "zh" ? `已归档并静默 ${{res.muted_days}} 天` : `Muted for ${{res.muted_days}}d`);
+    await loadOverview();
+  }} catch (err) {{
+    showToast(err.message);
+  }}
+}}
+
+async function saveOmniSettings(e) {{
+  e.preventDefault();
+  const f = e.target;
+  const payload = {{
+    sse_enabled: f.sse_enabled.checked,
+    auto_heal_l1: f.auto_heal_l1.checked,
+    auto_dispatch_l2: f.auto_dispatch_l2.checked,
+    per_repo_open_pr_cap: Number(f.per_repo_open_pr_cap.value || 1),
+    daily_dispatch_budget: Number(f.daily_dispatch_budget.value || 3),
+    dismiss_cooldown_days: Number(f.dismiss_cooldown_days.value || 14),
+    allowlist_repos: f.allowlist_repos.value,
+  }};
+  try {{
+    await api("/api/omni/settings", {{ method: "PUT", body: JSON.stringify(payload) }});
+    showToast(state.lang === "zh" ? "Omni-Watch 限流与自愈策略已保存（0600）" : "Omni-Watch governor saved (0600)");
+    await loadOmni(state.omniDomain);
+    await loadOverview();
+  }} catch (err) {{
+    showToast(err.message);
   }}
 }}
 
@@ -1095,10 +1219,122 @@ function renderOptimize(d) {{
   <section class="card"><div class="card-head"><h2>${{tr("nav_optimize")}}</h2></div>${{renderTaskQueue(tasks)}}</section>`;
 }}
 
+function renderEvents(d) {{
+  const o = state.omni || {{ domain_counts: d.omni_summary?.domain_counts || {{}}, events: [], canaries: [], sse_status: d.omni_summary?.sse || {{}} }};
+  const labels = state.lang === "zh"
+    ? {{ code: "代码发版", pipeline: "流水线", work: "事项跟踪", argos: "Argos", approval_docs: "知识审批", metrics_cost: "度量成本", chat: "对话指令" }}
+    : {{ code: "Code", pipeline: "Pipeline", work: "Work", argos: "Argos", approval_docs: "Approvals", metrics_cost: "Metrics", chat: "Chat" }};
+  const doms = ["code", "pipeline", "work", "argos", "approval_docs", "metrics_cost", "chat"];
+  const totalEv = Object.values(o.domain_counts || {{}}).reduce((a, b) => a + Number(b || 0), 0);
+  const canaries = o.canaries || [];
+  const evs = o.events || [];
+  const sse = o.sse_status || {{}};
+  return `
+  <section class="card"><div class="card-head">
+    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+      <h2>${{state.lang === "zh" ? "7 域全事件实时账本" : "7-Domain Omni Event Ledger"}}</h2>
+      <span class="pill ${{sse.connected ? "pill-good" : "pill-muted"}}"><i class="live-dot${{sse.connected ? "" : " warn"}}"></i>SSE ${{sse.connected ? "ON" : "OFF"}} · ${{sse.events_received || 0}}</span>
+    </div>
+    <button class="btn btn-primary btn-sm" id="btn-sync-omni" ${{state.busy ? "disabled" : ""}}>${{tr("syncOmni")}}</button>
+  </div><div class="card-body">
+    <div class="omni-dom-grid">
+      <button type="button" class="dom-chip${{!state.omniDomain ? " active" : ""}}" data-dom=""><small>ALL</small><strong>${{totalEv}}</strong></button>
+      ${{doms.map((k) => `<button type="button" class="dom-chip${{state.omniDomain === k ? " active" : ""}}" data-dom="${{k}}"><small>${{labels[k]}}</small><strong>${{(o.domain_counts || {{}})[k] || 0}}</strong></button>`).join("")}}
+    </div>
+    ${{canaries.length ? `<h3 style="margin:8px 0 6px;font-size:12.5px;color:var(--fg-dim)">${{state.lang === "zh" ? "发版后 5m 金丝雀回测" : "Post-Release 5m Canaries"}}</h3>
+    <div class="canary-grid">${{canaries.slice(0, 6).map((c) => `<div class="canary-card ${{esc(c.status)}}"><div style="display:flex;justify-content:space-between;gap:6px"><code style="font-weight:700">${{esc(c.repo)}}</code><span class="pill ${{c.status==="verified_pass"?"pill-good":c.status==="regression_detected"?"pill-bad":"pill-info"}}">${{esc(c.status)}}</span></div><div style="font:500 11.5px var(--mono);color:var(--fg-dim)">${{esc(c.tag_or_sha)}} · after ${{esc(fmtClock(c.check_after))}}</div></div>`).join("")}}</div>` : ""}}
+    ${{evs.length ? `<div class="oe-list">${{evs.slice(0, 40).map((ev) => `<div class="oe-item ${{esc(ev.severity)}}">
+      <div class="oe-head">
+        <span class="pill pill-info">${{esc(labels[ev.domain] || ev.domain)}}</span>
+        <span class="pill pill-muted">${{esc(ev.source)}}</span>
+        <code>${{esc(fmtClock(ev.created_at))}}</code>
+        ${{ev.repo ? `<code>${{esc(ev.repo)}}</code>` : ""}}
+        ${{ev.item_id ? `<span class="pill pill-amber">I-${{ev.item_id}}</span>` : ""}}
+        ${{ev.ref_sha ? `<code>${{esc(ev.ref_sha)}}</code>` : ""}}
+      </div>
+      <div class="oe-title">${{esc(ev.title)}}</div>
+      ${{ev.summary ? `<div style="font-size:12px;color:var(--fg-dim);overflow-wrap:anywhere">${{highlightTokens(ev.summary)}}</div>` : ""}}
+    </div>`).join("")}}</div>` : `<p class="notice">${{state.lang === "zh" ? "点击右上角「同步全事件」采集 54 仓、流水线、事项、Argos 与审批流。" : "Click Sync omni to pull 54 repos, pipelines, items, Argos, and approvals."}}</p>`}}
+  </div></section>`;
+}}
+
+function renderMatrix(d) {{
+  const o = state.omni || {{ repo_matrix: [] }};
+  const all = o.repo_matrix || [];
+  const filtered = all.filter((r) => {{
+    if (state.repoFilter === "warn") return r.health_score < 95;
+    if (state.repoFilter === "github") return String(r.remote_host).includes("github");
+    if (state.repoFilter === "acahti") return String(r.remote_host).includes("acahti");
+    return true;
+  }});
+  const rulesMeta = [["ci", "CI"], ["docker", "DK"], ["alembic", "AL"], ["i18n", "I1"], ["skew", "SK"], ["drift", "DR"], ["branch", "BR"]];
+  const avg = all.length ? Math.round(all.reduce((a, b) => a + (b.health_score || 0), 0) / all.length) : 0;
+  const tasksByTarget = {{}};
+  for (const t of (d.tasks || [])) {{
+    if (!tasksByTarget[t.target] && t.runner_status !== "archived") tasksByTarget[t.target] = t;
+  }}
+  return `<div class="kpis">
+    <div class="kpi"><span>Repositories</span><strong>${{all.length}}</strong></div>
+    <div class="kpi"><span>Avg Health Score</span><strong>${{avg}}</strong></div>
+    <div class="kpi is-amber"><span>Needs Attention</span><strong>${{all.filter((r) => r.health_score < 95).length}}</strong></div>
+    <div class="kpi"><span>Tagged Releases</span><strong>${{all.filter((r) => r.latest_tag).length}}</strong></div>
+  </div>
+  <section class="card"><div class="card-head">
+    <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+      <h2>${{state.lang === "zh" ? "仓群 7 规则健康热力矩阵" : "Fleet 7-Rule Policy Heatmap"}}</h2>
+      ${{[["all", "ALL"], ["warn", "<95"], ["github", "GitHub"], ["acahti", "Acahti"]].map(([k, lbl]) => `<button class="btn btn-sm${{state.repoFilter===k?" btn-primary":""}}" data-rfilter="${{k}}">${{lbl}}</button>`).join("")}}
+    </div>
+    <button class="btn btn-primary btn-sm" id="btn-sync-omni" ${{state.busy ? "disabled" : ""}}>${{tr("syncOmni")}}</button>
+  </div><div class="card-body">
+    ${{filtered.length ? `<div class="repo-grid">${{filtered.map((r) => {{
+      const sc = Number(r.health_score || 0);
+      const scls = sc >= 90 ? "good" : sc >= 75 ? "mid" : "low";
+      const rules = r.policy?.rules || {{}};
+      const linked = tasksByTarget[r.repo];
+      return `<div class="repo-card" ${{linked ? `data-task="${{linked.id}}"` : ""}}>
+        <div class="repo-top"><span class="repo-name" title="${{esc(r.repo)}}">${{esc(r.repo)}}</span><span class="score-badge ${{scls}}">${{sc}}</span></div>
+        <div style="display:flex;flex-wrap:wrap;gap:5px;font-size:11px">
+          <span class="pill pill-muted">${{esc(String(r.remote_host).includes("github") ? "GitHub" : String(r.remote_host).includes("acahti") ? "Acahti" : "Local")}}</span>
+          <span class="pill pill-info">${{r.commits_7d || 0}}c/7d</span>
+          ${{r.latest_tag ? `<span class="pill pill-good">${{esc(r.latest_tag)}}</span>` : ""}}
+        </div>
+        <div class="rule-dots">${{rulesMeta.map(([k, code]) => {{
+          const st = rules[k] || "na";
+          return `<i class="rdot ${{st}}" title="${{k}}: ${{st}}">${{code}}</i>`;
+        }}).join("")}}</div>
+        <div style="font:500 11px var(--mono);color:var(--fg-dim);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${{esc(r.head_sha)}} · ${{esc(r.head_subject || r.branch)}}</div>
+      </div>`;
+    }}).join("")}}</div>` : `<p class="notice">${{state.lang === "zh" ? "点击右上角「同步全事件」生成 54 仓健康热力矩阵。" : "Click Sync omni to scan workspace repositories."}}</p>`}}
+  </div></section>`;
+}}
+
 function renderRunner(d) {{
   const r = d.runner;
   const scheds = d.schedules || [];
+  const o = state.omni || {{ settings: {{}}, quota_usage: d.omni_summary?.quota || {{}} }};
+  const os = o.settings || {{}};
+  const q = o.quota_usage || {{}};
   return `
+  <section class="card"><div class="card-head"><h2>${{state.lang === "zh" ? "Omni-Watch 四道防风暴门禁配额" : "Omni-Watch 4-Valve PR Governor"}}</h2>
+    <span class="pill ${{os.auto_dispatch_l2 ? "pill-good" : "pill-amber"}}">${{os.auto_dispatch_l2 ? "AUTO L2 ON" : "MANUAL L2"}}</span>
+  </div><div class="card-body">
+    <div class="gov-grid">
+      <div class="kpi"><span>Daily Auto PR Budget</span><strong>${{q.dispatched_today || 0}} / ${{q.daily_dispatch_budget ?? 3}}</strong></div>
+      <div class="kpi"><span>Active Worktree Slots</span><strong>${{q.active_sessions || 0}} / ${{q.max_concurrent || 3}}</strong></div>
+      <div class="kpi"><span>Per-Repo Open PR Cap</span><strong>≤ ${{q.per_repo_open_pr_cap || 1}}</strong></div>
+      <div class="kpi"><span>Dismiss Cooldown</span><strong>${{q.dismiss_cooldown_days || 14}}d</strong></div>
+    </div>
+    <form id="omni-form" class="form-grid">
+      <div class="chk-row"><input type="checkbox" name="sse_enabled" ${{os.sse_enabled !== false ? "checked" : ""}} /><span>Acahti SSE 实时事件流（<code>/api/events</code>）</span></div>
+      <div class="chk-row"><input type="checkbox" name="auto_heal_l1" ${{os.auto_heal_l1 !== false ? "checked" : ""}} /><span>L1 抖动流水线自动重跑 1 次</span></div>
+      <div class="chk-row"><input type="checkbox" name="auto_dispatch_l2" ${{os.auto_dispatch_l2 ? "checked" : ""}} /><span>L2 限流自动派发 GitOps PR 会话</span></div>
+      <div class="field"><label>Auto-PR Allowlist Repos (comma or *)</label><input name="allowlist_repos" value="${{esc((os.allowlist_repos || []).join(","))}}" placeholder="mothowl,my-service" /></div>
+      <div class="field"><label>Per-Repo PR Cap</label><input name="per_repo_open_pr_cap" type="number" min="1" max="5" value="${{q.per_repo_open_pr_cap || 1}}" /></div>
+      <div class="field"><label>Daily Dispatch Budget</label><input name="daily_dispatch_budget" type="number" min="0" max="50" value="${{q.daily_dispatch_budget ?? 3}}" /></div>
+      <div class="field"><label>Dismiss Cooldown (days)</label><input name="dismiss_cooldown_days" type="number" min="1" max="90" value="${{q.dismiss_cooldown_days || 14}}" /></div>
+      <div class="field" style="justify-content:flex-end"><button type="submit" class="btn btn-primary">${{tr("save")}}</button></div>
+    </form>
+  </div></section>
   <section class="card"><div class="card-head"><h2>Benchyard-CN Execution Runner (/api/mcp)</h2>
     <div style="display:flex;gap:8px;align-items:center"><span class="pill ${{r.active_backend !== "unconfigured" ? "pill-good" : "pill-amber"}}">${{esc(r.active_backend)}}</span><button class="btn btn-sm" id="btn-test-runner">${{tr("test")}}</button></div>
   </div><div class="card-body">
@@ -1184,6 +1420,8 @@ function renderDrawer() {{
   const acLink = (runner.acahti_url && t.acahti_item_id) ? `${{runner.acahti_url}}/items?item=${{t.acahti_item_id}}` : "";
   const isDone = ["done", "archived"].includes(t.runner_status);
   const hasSession = Boolean(t.session_id || t.acahti_item_id);
+  const isHygiene = ["policy-bundle","dockerfile-base","frontend-i18n","log-volume","tls","dependency-skew","branch-hygiene"].includes(t.category) && t.priority !== "P1";
+  const tierLabel = isHygiene ? "Cursor Free Pool" : "Reasoning + Codex Review";
   return `<div class="drawer-mask" id="drawer-mask">
     <aside class="drawer" role="dialog" aria-label="Task execution drawer">
       <div class="drawer-head">
@@ -1216,8 +1454,10 @@ function renderDrawer() {{
           <div style="display:flex;gap:6px;flex-wrap:wrap">
             ${{!hasSession ? `<button class="btn btn-sm btn-primary" data-dispatch="${{t.id}}">${{tr("dispatch")}}</button>` : ""}}
             ${{!isDone ? `<button class="btn btn-sm" data-status="${{t.id}}:done">${{tr("done")}}</button>` : ""}}
+            ${{!isDone ? `<button class="btn btn-sm" data-mute="${{t.id}}">${{tr("mute14")}}</button>` : ""}}
           </div>
         </div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap"><span class="pill pill-info">Tier: ${{tierLabel}}</span></div>
         ${{t.last_error ? `<div class="sig-card">${{esc(t.last_error)}}</div>` : ""}}
         <div><h3 style="margin:0 0 6px;font-size:13px">Evidence Snapshot</h3>${{renderEvidenceVisual(t)}}</div>
         ${{renderChangesVisual(changes)}}
@@ -1241,8 +1481,11 @@ function render() {{
   }}
   const d = state.data;
   const p = d?.pipeline || {{}};
+  const evTotal = Object.values(d?.omni_summary?.domain_counts || {{}}).reduce((a, b) => a + Number(b || 0), 0);
   const views = [
     ["overview", tr("nav_overview"), ""],
+    ["events", tr("nav_events"), evTotal || ""],
+    ["matrix", tr("nav_matrix"), d?.omni_summary?.repo_count || ""],
     ["probes", tr("nav_probes"), d?.latest_inspection ? d.latest_inspection.pass_count + d.latest_inspection.fail_count : ""],
     ["logs", tr("nav_logs"), d?.latest_inspection ? d.latest_inspection.unexpected_clusters : ""],
     ["ops", tr("nav_ops"), p.open_tasks ? p.open_tasks : ""],
@@ -1252,6 +1495,8 @@ function render() {{
   let content = `<p class="notice">Connecting to Mothowl live heartbeat…</p>`;
   if (d) {{
     if (state.view === "overview") content = renderOverview(d);
+    else if (state.view === "events") content = renderEvents(d);
+    else if (state.view === "matrix") content = renderMatrix(d);
     else if (state.view === "probes") content = renderProbes(d);
     else if (state.view === "logs") content = renderLogs(d);
     else if (state.view === "ops") content = renderOps(d);
@@ -1259,6 +1504,7 @@ function render() {{
     else if (state.view === "runner") content = renderRunner(d);
   }}
   const rState = d?.runner?.active_backend || "loading";
+  const sseOn = Boolean(state.hb?.sse_connected);
   const scanning = Boolean(state.hb?.busy_op || (state.hb?.live_phase && state.hb.live_phase !== "idle"));
   root.innerHTML = `
   <header class="top">
@@ -1266,6 +1512,7 @@ function render() {{
       <span class="brand"><img src="/logo.svg" alt="Mothowl" />Mothowl</span>
       <span class="pill pill-amber hide-sm">/motou/</span>
       <span class="pill ${{scanning ? "pill-info" : "pill-good"}}"><i class="live-dot${{scanning ? " scanning" : ""}}"></i>${{scanning ? "SCAN" : "LIVE"}}</span>
+      <span class="pill ${{sseOn ? "pill-good" : "pill-muted"}} hide-sm">SSE ${{sseOn ? "ON" : "OFF"}}</span>
       <span class="pill pill-muted hide-sm">v${{VERSION}}</span>
       <span class="pill ${{rState!=="unconfigured"?"pill-good":"pill-amber"}} hide-sm">${{esc(rState)}}</span>
     </div>
@@ -1302,8 +1549,17 @@ function render() {{
     document.documentElement.dataset.theme = state.theme;
     render();
   }});
-  root.querySelectorAll("[data-view]").forEach((el) => el.addEventListener("click", () => {{ state.view = el.dataset.view; render(); }}));
+  root.querySelectorAll("[data-view]").forEach((el) => el.addEventListener("click", () => {{
+    state.view = el.dataset.view;
+    if (["events", "matrix", "runner"].includes(state.view)) loadOmni(state.omniDomain);
+    else render();
+  }}));
   root.querySelectorAll("[data-go]").forEach((el) => el.addEventListener("click", () => {{ state.view = el.dataset.go; render(); }}));
+  root.querySelectorAll("[data-dom]").forEach((el) => el.addEventListener("click", () => loadOmni(el.dataset.dom)));
+  root.querySelectorAll("[data-rfilter]").forEach((el) => el.addEventListener("click", () => {{ state.repoFilter = el.dataset.rfilter; render(); }}));
+  root.querySelectorAll("[data-mute]").forEach((el) => el.addEventListener("click", () => muteTask(Number(el.dataset.mute))));
+  document.getElementById("btn-sync-omni")?.addEventListener("click", syncOmniNow);
+  document.getElementById("omni-form")?.addEventListener("submit", saveOmniSettings);
   root.querySelectorAll("[data-slot]").forEach((el) => el.addEventListener("click", () => {{ state.selectedSlot = Number(el.dataset.slot); render(); }}));
   root.querySelectorAll("[data-task]").forEach((el) => el.addEventListener("click", () => openTask(Number(el.dataset.task))));
   root.querySelectorAll("[data-filter]").forEach((el) => el.addEventListener("click", () => {{ state.filterStatus = el.dataset.filter; render(); }}));
