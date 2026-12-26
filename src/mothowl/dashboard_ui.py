@@ -140,7 +140,8 @@ code {{ font-family:var(--mono); font-size:12px; }}
   display:flex; flex-direction:column; gap:4px; cursor:pointer;
 }}
 .stage:hover {{ border-color:var(--primary); }}
-.stage-top {{ display:flex; align-items:center; justify-content:space-between; font:600 11px var(--mono); color:var(--fg-dim); }}
+.stage-top {{ display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:4px; font:600 11px var(--mono); color:var(--fg-dim); }}
+.stage-top span {{ white-space:nowrap; }}
 .stage strong {{ font-size:20px; font-family:var(--mono); }}
 .stage small {{ color:var(--fg-dim); font-size:12px; }}
 
@@ -210,13 +211,20 @@ pre {{ margin:0; padding:10px 12px; border-radius:8px; background:var(--bg); bor
 .login-box {{ max-width:380px; margin:12vh auto; padding:24px; border:1px solid var(--border); border-radius:14px; background:var(--surface); }}
 
 @media (max-width: 960px) {{
-  .shell {{ grid-template-columns:1fr; }}
-  .side {{ position:static; height:auto; flex-direction:row; overflow-x:auto; border-right:0; border-bottom:1px solid var(--border); padding:8px; }}
+  .shell {{ grid-template-columns:minmax(0,1fr); }}
+  .side {{ position:static; height:auto; max-width:100%; flex-direction:row; overflow-x:auto; border-right:0; border-bottom:1px solid var(--border); padding:8px; }}
   .side-lbl {{ display:none; }}
   .nav-btn {{ width:auto; white-space:nowrap; gap:6px; }}
+  .main {{ padding:12px; max-width:100%; overflow-x:hidden; }}
   .rail, .kpis {{ grid-template-columns:repeat(2, minmax(0,1fr)); }}
   .grid-2, .form-grid {{ grid-template-columns:1fr; }}
   .bar-row {{ grid-template-columns:110px minmax(0,1fr) 70px; }}
+}}
+@media (max-width: 640px) {{
+  .top {{ padding:0 10px; gap:6px; }}
+  .hide-sm {{ display:none !important; }}
+  .top-right {{ gap:4px; }}
+  .top-right .btn-sm {{ padding:0 7px; font-size:11.5px; }}
 }}
 </style>
 </head>
@@ -707,8 +715,8 @@ function render() {{
     <div class="top-left">
       <span class="brand"><img src="/logo.svg" alt="Mothowl" />Mothowl</span>
       <span class="pill pill-amber">/motou/</span>
-      <span class="pill pill-muted">v${{VERSION}}</span>
-      <span class="pill ${{rState!=="unconfigured"?"pill-good":"pill-amber"}}">${{esc(rState)}}</span>
+      <span class="pill pill-muted hide-sm">v${{VERSION}}</span>
+      <span class="pill ${{rState!=="unconfigured"?"pill-good":"pill-amber"}} hide-sm">${{esc(rState)}}</span>
     </div>
     <div class="top-right">
       <button class="btn btn-primary btn-sm" id="btn-inspect" ${{state.busy?"disabled":""}}>${{state.busy ? tr("running") : tr("runInspect")}}</button>
