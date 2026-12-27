@@ -116,6 +116,8 @@ for (const [lang, list] of Object.entries(docsByLang)) {
 
 rmSync(out, { recursive: true, force: true });
 cpSync(join(root, "public"), out, { recursive: true });
+write("skills/owl/SKILL.md", read("skills/owl/SKILL.md"));
+write("owl-perched.svg", read("brand/owl-perched.svg"));
 
 const assets = {};
 function publish(name, body) {

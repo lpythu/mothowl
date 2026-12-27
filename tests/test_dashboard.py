@@ -30,7 +30,8 @@ class DashboardServerTests(unittest.TestCase):
                 runner_config=tdir / "runner.json",
                 out_dir=tdir / "out",
             )
-            task = app.store.create_manual_task(
+            task = app.store.upsert_governed_task(
+                dedup_key="tls:api.acme.example",
                 stage="optimize",
                 category="tls",
                 priority="P2",
@@ -62,7 +63,7 @@ class DashboardServerTests(unittest.TestCase):
                 with urllib.request.urlopen(f"{base}/api/overview") as r:
                     ov = json.loads(r.read().decode("utf-8"))
                     self.assertEqual(len(ov["tasks"]), 1)
-                    self.assertEqual(ov["tasks"][0]["id"], task["id"])
+                    self.assertEqual(ov["tasks"][0]["id"], task)
                     self.assertIn("heartbeat", ov)
                     self.assertIn("patrol_timeline", ov)
 
@@ -88,7 +89,7 @@ class DashboardServerTests(unittest.TestCase):
 
                 # Reject missing JSON Content-Type on mutations (CSRF protection).
                 bad_req = urllib.request.Request(
-                    f"{base}/api/tasks/{task['id']}/status",
+                    f"{base}/api/items/dispatch",
                     data=b"status=done",
                     method="POST",
                     headers={"Content-Type": "application/x-www-form-urlencoded"},
@@ -99,6 +100,59 @@ class DashboardServerTests(unittest.TestCase):
             finally:
                 srv.shutdown()
                 srv.server_close()
+                app.store.close()
+
+    def test_dispatch_rest_routes_are_authenticated_and_use_stored_status(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            manifest = root / "fleet.json"
+            manifest.write_text("{}", encoding="utf-8")
+            app = DashboardApp(
+                manifest, state_db=root / "state.db", runner_config=root / "runner.json",
+                require_auth=True, auth_token="test-dashboard-token",
+            )
+            server = create_server(app, host="127.0.0.1", port=0)
+            thread = threading.Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            base = f"http://127.0.0.1:{server.server_address[1]}"
+            auth = {"Authorization": "Bearer test-dashboard-token", "Content-Type": "application/json"}
+
+            def request(path, body=None, headers=auth):
+                data = json.dumps(body).encode() if body is not None else None
+                with urllib.request.urlopen(urllib.request.Request(base + path, data=data, headers=headers)) as response:
+                    return json.load(response)
+
+            try:
+                for path, body in (
+                    ("/api/agents", None), ("/api/attention", None), ("/api/items/runs", None),
+                    ("/api/items/dispatch", {"item_id": 42}),
+                ):
+                    with self.assertRaises(urllib.error.HTTPError) as unauthenticated:
+                        request(path, body, {"Content-Type": "application/json"})
+                    self.assertEqual(unauthenticated.exception.code, 401)
+                    unauthenticated.exception.close()
+                self.assertEqual(request("/api/attention")["needs_human_count"], 0)
+                with mock.patch.object(app.orchestrator, "_direct_client", return_value=None):
+                    run = request("/api/items/dispatch", {"item_id": 42, "title": "Verify rollout"})["run"]
+                self.assertEqual((run["ref"], run["state"]), ("I-42", "queued"))
+                self.assertEqual(request("/api/items/runs"), {"runs": {"42": run}})
+                row = app.store.latest_dispatch("I-42")
+                app.store.update_dispatch(
+                    row["id"], state="awaiting_approval", waiting_kind="permission",
+                    waiting_prompt="Review the release plan", session_url="https://benchyard.example.com/w/ws/s/sid",
+                )
+                attention = request("/api/attention")
+                self.assertEqual(attention["needs_human_count"], 1)
+                self.assertEqual(attention["attention_items"][0]["waiting_kind"], "permission")
+                self.assertEqual(request("/api/agents")["dispatches"][0]["waiting_prompt"], "Review the release plan")
+                with self.assertRaises(urllib.error.HTTPError) as invalid:
+                    request("/api/items/dispatch", {"item_id": True})
+                self.assertEqual(invalid.exception.code, 400)
+                invalid.exception.close()
+            finally:
+                server.shutdown()
+                thread.join()
+                server.server_close()
                 app.store.close()
 
     def test_patrol_timeline_merges_and_deduplicates_argos_runs(self) -> None:

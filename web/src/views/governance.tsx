@@ -1,5 +1,5 @@
 import { useSession } from "@acahti/host/session";
-import { BotIcon, CalendarClockIcon, PlayIcon, ShieldCheckIcon } from "lucide-react";
+import { CalendarClockIcon, PlayIcon, ShieldCheckIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 
@@ -8,6 +8,7 @@ import { useMothowlData } from "../context.tsx";
 import { useT } from "../i18n/index.tsx";
 import type { GuardDecision } from "../types.ts";
 import { StatusBadge, TierBadge } from "./badges.tsx";
+import { OwlIcon } from "./owl-icon.tsx";
 
 export function GovernanceView() {
   const t = useT();
@@ -26,7 +27,8 @@ export function GovernanceView() {
   const [runnerModel, setRunnerModel] = useState(runner?.model ?? "");
   const [runnerEffort, setRunnerEffort] = useState(runner?.effort ?? "");
   const [projectRoot, setProjectRoot] = useState(runner?.project_root ?? "/workspace/project");
-  const [maxConcurrent, setMaxConcurrent] = useState(runner?.max_concurrent ?? 3);
+  const [itemsConcurrent, setItemsConcurrent] = useState(runner?.items_max_concurrent ?? 6);
+  const [opsConcurrent, setOpsConcurrent] = useState(runner?.ops_max_concurrent ?? 4);
   const [runnerToken, setRunnerToken] = useState("");
   const [clearToken, setClearToken] = useState(false);
   const [testingRunner, setTestingRunner] = useState(false);
@@ -50,7 +52,8 @@ export function GovernanceView() {
     setRunnerModel(runner.model || "");
     setRunnerEffort(runner.effort || "");
     setProjectRoot(runner.project_root || "/workspace/project");
-    setMaxConcurrent(runner.max_concurrent || 3);
+    setItemsConcurrent(runner.items_max_concurrent ?? 6);
+    setOpsConcurrent(runner.ops_max_concurrent ?? 4);
   }, [runner]);
 
   useEffect(() => {
@@ -84,7 +87,8 @@ export function GovernanceView() {
         model: runnerModel.trim(),
         effort: runnerEffort.trim(),
         project_root: projectRoot.trim() || "/workspace/project",
-        max_concurrent: Number(maxConcurrent),
+        items_max_concurrent: itemsConcurrent,
+        ops_max_concurrent: opsConcurrent,
         ...(runnerToken.trim() ? { token: runnerToken.trim() } : {}),
         ...(clearToken ? { clear_token: true } : {}),
       });
@@ -165,7 +169,7 @@ export function GovernanceView() {
       <section className="rounded-lg border border-border bg-card p-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="flex items-center gap-1.5 text-sm font-medium">
-            <BotIcon className="size-4" />
+            <OwlIcon className="size-4" />
             {t("runnerTitle")}
           </h2>
           <StatusBadge status={runner?.active_backend === "benchyard_mcp" ? "ok" : "pending"} />
@@ -195,8 +199,12 @@ export function GovernanceView() {
               <span className="font-mono">{runner?.project_root || "/workspace/project"}</span>
             </div>
             <div>
-              <span className="text-muted-foreground">{t("labelRunnerMaxConcurrent")}: </span>
-              <span className="font-mono">{runner?.max_concurrent ?? 3}</span>
+              <span className="text-muted-foreground">{t("labelRunnerOpsConcurrent")}: </span>
+              <span className="font-mono">{runner?.ops_max_concurrent ?? 4}</span>
+            </div>
+            <div>
+              <span className="text-muted-foreground">{t("labelRunnerItemsConcurrent")}: </span>
+              <span className="font-mono">{runner?.items_max_concurrent ?? 6}</span>
             </div>
           </div>
         ) : (
@@ -293,13 +301,24 @@ export function GovernanceView() {
               />
             </label>
             <label className="flex flex-col gap-1 text-xs">
-              <span className="text-muted-foreground">{t("labelRunnerMaxConcurrent")}</span>
+              <span className="text-muted-foreground">{t("labelRunnerOpsConcurrent")}</span>
               <input
                 type="number"
                 min={1}
                 max={20}
-                value={maxConcurrent}
-                onChange={(e) => setMaxConcurrent(Number(e.target.value))}
+                value={opsConcurrent}
+                onChange={(e) => setOpsConcurrent(Number(e.target.value))}
+                className="rounded-md border border-input bg-background px-2.5 py-1.5 font-mono text-xs"
+              />
+            </label>
+            <label className="flex flex-col gap-1 text-xs">
+              <span className="text-muted-foreground">{t("labelRunnerItemsConcurrent")}</span>
+              <input
+                type="number"
+                min={1}
+                max={20}
+                value={itemsConcurrent}
+                onChange={(e) => setItemsConcurrent(Number(e.target.value))}
                 className="rounded-md border border-input bg-background px-2.5 py-1.5 font-mono text-xs"
               />
             </label>

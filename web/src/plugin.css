@@ -29,3 +29,13 @@
   --radius-lg: var(--radius);
   --radius-xl: calc(var(--radius) * 1.4);
 }
+
+.mothowl-attention-badge {
+  display: inline-flex;
+  gap: 0.25rem;
+  min-width: max-content;
+  padding-inline: 0.35rem;
+  color: #451a03;
+  background: #fcd34d;
+  pointer-events: auto;
+}

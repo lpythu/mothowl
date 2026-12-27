@@ -19,6 +19,36 @@ def _utc_now() -> str:
 
 
 _SCHEMA = """
+CREATE TABLE IF NOT EXISTS dispatches (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    dispatch_key TEXT NOT NULL,
+    source_kind TEXT NOT NULL CHECK (source_kind IN ('item', 'patrol', 'playbook')),
+    ref TEXT NOT NULL,
+    title TEXT NOT NULL,
+    target TEXT NOT NULL,
+    item_id INTEGER,
+    task_id INTEGER,
+    brief_json TEXT NOT NULL,
+    state TEXT NOT NULL DEFAULT 'queued',
+    workspace_id TEXT NOT NULL DEFAULT '',
+    session_id TEXT NOT NULL DEFAULT '',
+    session_url TEXT NOT NULL DEFAULT '',
+    waiting_kind TEXT NOT NULL DEFAULT '',
+    waiting_prompt TEXT NOT NULL DEFAULT '',
+    agent TEXT NOT NULL DEFAULT '',
+    model TEXT NOT NULL DEFAULT '',
+    fallback_used INTEGER NOT NULL DEFAULT 0,
+    last_error TEXT NOT NULL DEFAULT '',
+    idle_since REAL,
+    started_at TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS dispatch_latest ON dispatches (dispatch_key, id DESC);
+CREATE UNIQUE INDEX IF NOT EXISTS dispatch_active_key ON dispatches (dispatch_key)
+    WHERE state NOT IN ('failed', 'archived');
+CREATE INDEX IF NOT EXISTS dispatch_state ON dispatches (state, id);
+
 CREATE TABLE IF NOT EXISTS inspection_runs (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     stamp TEXT NOT NULL,
@@ -68,8 +98,6 @@ CREATE TABLE IF NOT EXISTS ops_tasks (
     acahti_item_id INTEGER,
     argos_sid TEXT NOT NULL DEFAULT '',
     last_error TEXT NOT NULL DEFAULT '',
-    transcript_json TEXT NOT NULL DEFAULT '[]',
-    changes_json TEXT NOT NULL DEFAULT '[]',
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL,
     last_seen_at TEXT NOT NULL
@@ -227,6 +255,81 @@ class LifecycleStore:
                 if col not in existing_cols:
                     self._conn.execute(f"ALTER TABLE ops_tasks ADD COLUMN {col} {col_def}")
             self._conn.commit()
+
+    def enqueue_dispatch(
+        self, key: str, source_kind: str, brief: dict[str, Any], *,
+        item_id: int | None = None, task_id: int | None = None,
+    ) -> dict[str, Any]:
+        now = _utc_now()
+        with self._lock, self._conn:
+            self._conn.execute(
+                """INSERT INTO dispatches (
+                       dispatch_key, source_kind, ref, title, target, item_id, task_id,
+                       brief_json, created_at, updated_at
+                   ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                   ON CONFLICT DO NOTHING""",
+                (key, source_kind, brief["ref"], brief["title"], brief["target"], item_id,
+                 task_id, json.dumps(brief, ensure_ascii=False), now, now),
+            )
+            row = self._conn.execute(
+                "SELECT * FROM dispatches WHERE dispatch_key=? ORDER BY id DESC LIMIT 1", (key,),
+            ).fetchone()
+        return dict(row)
+
+    def latest_dispatch(self, key: str) -> dict[str, Any] | None:
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT * FROM dispatches WHERE dispatch_key=? ORDER BY id DESC LIMIT 1", (key,),
+            ).fetchone()
+        return dict(row) if row is not None else None
+
+    def update_dispatch(self, dispatch_id: int, **updates: Any) -> dict[str, Any]:
+        allowed = {
+            "title", "target", "brief_json", "state", "workspace_id", "session_id", "session_url",
+            "waiting_kind", "waiting_prompt", "agent", "model", "fallback_used", "last_error",
+            "idle_since", "started_at",
+        }
+        if updates.keys() - allowed:
+            raise ValueError("Unknown dispatch field")
+        with self._lock, self._conn:
+            row = self._conn.execute("SELECT * FROM dispatches WHERE id=?", (dispatch_id,)).fetchone()
+            changed = {key: val for key, val in updates.items() if row[key] != val}
+            if changed:
+                changed["updated_at"] = _utc_now()
+                assignments = ", ".join(f"{key}=?" for key in changed)
+                self._conn.execute(
+                    f"UPDATE dispatches SET {assignments} WHERE id=?", (*changed.values(), dispatch_id),
+                )
+        return {**dict(row), **changed}
+
+    def list_dispatches(self, *, recent: int = 0) -> list[dict[str, Any]]:
+        with self._lock:
+            active = self._conn.execute(
+                "SELECT * FROM dispatches WHERE state NOT IN ('failed','archived') ORDER BY id",
+            ).fetchall()
+            finished = self._conn.execute(
+                "SELECT * FROM dispatches WHERE state IN ('failed','archived') "
+                "ORDER BY updated_at DESC, id DESC LIMIT ?", (recent,),
+            ).fetchall()
+        return [dict(row) for row in (*active, *finished)]
+
+    def latest_item_dispatches(self) -> list[dict[str, Any]]:
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT * FROM dispatches WHERE id IN "
+                "(SELECT MAX(id) FROM dispatches WHERE source_kind='item' GROUP BY item_id)",
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def untracked_patrol_sessions(self) -> list[dict[str, Any]]:
+        with self._lock:
+            rows = self._conn.execute(
+                """SELECT * FROM ops_tasks AS task
+                   WHERE runner_backend='benchyard_mcp' AND session_id<>''
+                     AND runner_status NOT IN ('archived', 'failed')
+                     AND NOT EXISTS (SELECT 1 FROM dispatches WHERE task_id=task.id)""",
+            ).fetchall()
+        return [self._row_to_task(row) for row in rows]
 
     def close(self) -> None:
         with self._lock:
@@ -638,16 +741,18 @@ class LifecycleStore:
         with self._lock:
             rows = self._conn.execute(
                 "SELECT target FROM ops_tasks WHERE runner_status IN ('queued','running','idle','blocked') "
-                "AND (session_id != '' OR acahti_item_id IS NOT NULL)"
+                "AND (session_id != '' OR acahti_item_id IS NOT NULL OR runner_backend = 'benchyard_mcp')"
             ).fetchall()
         return any(str(r["target"]).strip().lower() == norm for r in rows)
 
     def count_dispatched_since(self, since_iso: str) -> int:
-        """Count distinct dispatched sessions updated since since_iso (daily PR budget valve)."""
+        """Count patrol dispatches reserved or started since the daily budget reset."""
         with self._lock:
             row = self._conn.execute(
                 "SELECT COUNT(*) FROM ops_tasks "
-                "WHERE (session_id != '' OR acahti_item_id IS NOT NULL) AND updated_at >= ?",
+                "WHERE (session_id != '' OR acahti_item_id IS NOT NULL "
+                "OR (runner_backend='benchyard_mcp' AND dispatched_at != '')) "
+                "AND COALESCE(NULLIF(dispatched_at, ''), updated_at) >= ?",
                 (since_iso,),
             ).fetchone()
         return int(row[0]) if row is not None else 0
@@ -1418,8 +1523,6 @@ class LifecycleStore:
             "acahti_item_id": int(row["acahti_item_id"]) if row["acahti_item_id"] is not None else None,
             "argos_sid": str(row["argos_sid"]),
             "last_error": str(row["last_error"]),
-            "messages": json.loads(row["transcript_json"] or "[]"),
-            "changes": json.loads(row["changes_json"] or "[]"),
             "dispatched_at": str(row["dispatched_at"]) if "dispatched_at" in keys else "",
             "resolved_at": str(row["resolved_at"]) if "resolved_at" in keys else "",
             "resolution": resolution,
@@ -1454,17 +1557,6 @@ class LifecycleStore:
     def get_task(self, task_id: int) -> dict[str, Any] | None:
         with self._lock:
             row = self._conn.execute("SELECT * FROM ops_tasks WHERE id = ?", (task_id,)).fetchone()
-        return self._row_to_task(row) if row is not None else None
-
-    def get_task_by_session(self, session_id: str) -> dict[str, Any] | None:
-        sid = (session_id or "").strip()
-        if not sid:
-            return None
-        with self._lock:
-            row = self._conn.execute(
-                "SELECT * FROM ops_tasks WHERE session_id = ? ORDER BY id DESC LIMIT 1",
-                (sid,),
-            ).fetchone()
         return self._row_to_task(row) if row is not None else None
 
     def get_task_by_dedup_key(self, dedup_key: str) -> dict[str, Any] | None:
@@ -1510,38 +1602,6 @@ class LifecycleStore:
         )
         return {"ok": True, "task": task, "dedup_key": dedup_key, "expires_at": exp_iso, "muted_days": days}
 
-    def create_manual_task(
-        self,
-        *,
-        stage: str,
-        category: str,
-        priority: str,
-        autonomy_level: str,
-        target: str,
-        title: str,
-        detail: str,
-        evidence: dict[str, Any] | None = None,
-    ) -> dict[str, Any]:
-        now = _utc_now()
-        dedup = f"manual:{category}:{target}:{title[:60]}"
-        with self._lock:
-            tid = self._upsert_task_locked(
-                dedup_key=dedup,
-                stage=stage,
-                category=category,
-                priority=priority,
-                autonomy_level=autonomy_level,
-                target=target,
-                title=title,
-                detail=detail,
-                evidence=evidence or {},
-                now=now,
-            )
-            self._conn.commit()
-            row = self._conn.execute("SELECT * FROM ops_tasks WHERE id = ?", (tid,)).fetchone()
-        assert row is not None
-        return self._row_to_task(row)
-
     def update_task(self, task_id: int, **fields: Any) -> dict[str, Any] | None:
         allowed = {
             "stage",
@@ -1552,8 +1612,6 @@ class LifecycleStore:
             "session_title",
             "acahti_item_id",
             "last_error",
-            "transcript_json",
-            "changes_json",
             "dispatched_at",
             "resolved_at",
             "resolution_json",
@@ -1561,11 +1619,7 @@ class LifecycleStore:
         now = _utc_now()
         updates: dict[str, Any] = {}
         for k, v in fields.items():
-            if k == "messages":
-                updates["transcript_json"] = json.dumps(v, ensure_ascii=False)
-            elif k == "changes":
-                updates["changes_json"] = json.dumps(v, ensure_ascii=False)
-            elif k == "resolution":
+            if k == "resolution":
                 updates["resolution_json"] = json.dumps(v, ensure_ascii=False)
             elif k in allowed:
                 updates[k] = v

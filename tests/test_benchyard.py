@@ -1,364 +1,315 @@
-"""Tests for BenchyardMCPClient, AcahtiTelemetryClient, and MothowlOrchestrator."""
+"""Owl dispatcher tests with an in-process Benchyard MCP transport double."""
 
-import http.server
-import json
+import os
 import tempfile
 import threading
+import time
 import unittest
 from pathlib import Path
-from typing import Any
+from unittest.mock import patch
 
 from mothowl.benchyard import (
     AcahtiTelemetryClient,
+    BenchyardMCPClient,
     MothowlOrchestrator,
+    RunnerSettings,
+    load_runner_settings,
     sanitize_runner_text,
-    save_runner_overrides,
     validate_https_or_local_url,
 )
+from mothowl.config import load_config
 from mothowl.store import LifecycleStore
 
 
-class _MockMCPServer(http.server.ThreadingHTTPServer):
-    def __init__(self, addr: tuple[str, int], handler: type[http.server.BaseHTTPRequestHandler]) -> None:
-        super().__init__(addr, handler)
-        self.calls: list[tuple[str, dict[str, Any]]] = []
-        self.work_item_hits: list[str] = []
-        self.fail_first_worktree: bool = False
+class FakeBenchyard(BenchyardMCPClient):
+    def __init__(self) -> None:
+        super().__init__("https://benchyard.example.com", "test")
+        self.calls: list[tuple[str, dict]] = []
+        self.sessions: dict[str, dict] = {}
+        self.failures: list[str] = []
+        self.first_starts: threading.Barrier | None = None
+        self._lock = threading.Lock()
 
-
-def _start_mock_server(*, fail_first_worktree: bool = False) -> tuple[_MockMCPServer, str, threading.Thread]:
-    class Handler(http.server.BaseHTTPRequestHandler):
-        def log_message(self, fmt: str, *args: Any) -> None:
-            return
-
-        def do_GET(self) -> None:
-            srv: _MockMCPServer = self.server  # type: ignore[assignment]
-            if self.path.startswith("/api/work/items"):
-                srv.work_item_hits.append(f"GET {self.path}")
-                self.send_response(410)
-                self.end_headers()
-                return
-            if self.path.startswith("/api/argos/runs"):
-                body = json.dumps(
-                    {"items": [{"sid": "run1", "env": "staging", "status": "pass", "slug": "mothowl-inspect"}]}
-                ).encode()
+    def call_tool(self, tool: str, arguments: dict | None = None) -> dict:
+        args = arguments or {}
+        with self._lock:
+            self.calls.append((tool, dict(args)))
+            if tool == "sessions_start":
+                if self.failures:
+                    raise RuntimeError(self.failures.pop(0))
+                sid = f"s-{len(self.sessions) + 1}"
+                self.sessions[sid] = {"id": sid, "state": "running", "agent": args["agent"]}
+            elif tool == "sessions_list":
+                return {"sessions": [dict(row) for row in self.sessions.values()]}
+            elif tool == "sessions_message":
+                self.sessions[args["session"]]["state"] = "running"
+                return {}
+            elif tool == "sessions_archive":
+                for sid in args["sessions"]:
+                    self.sessions[sid]["archived"] = True
+                return {}
             else:
-                self.send_response(404)
-                self.end_headers()
-                return
-            self.send_response(200)
-            self.send_header("Content-Type", "application/json")
-            self.send_header("Content-Length", str(len(body)))
-            self.end_headers()
-            self.wfile.write(body)
+                raise AssertionError(f"Unexpected MCP tool {tool}")
+        if self.first_starts:
+            self.first_starts.wait(timeout=3)
+        return {"session_id": sid, "workspace_id": "ops-ws"}
 
-        def do_POST(self) -> None:
-            length = int(self.headers.get("Content-Length") or 0)
-            raw = self.rfile.read(length).decode("utf-8")
-            payload = json.loads(raw)
-            srv: _MockMCPServer = self.server  # type: ignore[assignment]
-
-            if self.path.startswith("/api/work/items"):
-                srv.work_item_hits.append(f"POST {self.path}")
-                self.send_response(410)
-                self.end_headers()
-                return
-
-            if self.path == "/api/mcp":
-                tool = payload["params"]["name"]
-                args = payload["params"].get("arguments") or {}
-                srv.calls.append((tool, args))
-                is_error = False
-                if tool == "workspaces_list":
-                    res_obj: Any = [{"id": "ws-1", "name": "runner-1", "connected": True, "phase": "running"}]
-                    sse = True
-                elif tool == "schedules_list":
-                    res_obj = [{"id": "sch-1", "name": "nightly", "cron": "0 2 * * *", "agent": "codex", "enabled": True}]
-                    sse = False
-                elif tool == "schedules_run":
-                    res_obj = {"ok": True, "id": args.get("id")}
-                    sse = False
-                elif tool == "sessions_start":
-                    if srv.fail_first_worktree and args.get("worktree"):
-                        srv.fail_first_worktree = False
-                        is_error = True
-                        res_obj = {"error": "not a git repository at /workspace/project/api"}
-                    else:
-                        res_obj = {
-                            "session_id": "sess-99",
-                            "workspace_id": "ws-1",
-                            "title": args["title"],
-                            "agent": args.get("agent") or "codex",
-                            "model": args.get("model") or "gpt-5",
-                        }
-                    sse = False
-                elif tool == "sessions_list":
-                    res_obj = {
-                        "sessions": [
-                            {
-                                "id": "sess-99",
-                                "workspace_id": "ws-1",
-                                "title": "MO-1 [inspect/api] Timeout spike",
-                                "state": "running",
-                                "agent": "codex",
-                                "model": "gpt-5",
-                                "cwd": "/workspace/project/api",
-                                "active_at": "2026-12-27T01:00:00Z",
-                            }
-                        ]
-                    }
-                    sse = False
-                elif tool == "sessions_read":
-                    res_obj = {
-                        "state": "running",
-                        "messages": [
-                            {"seq": 1, "role": "assistant", "text": "fixed with key sk-1234567890abcdef1234", "at": "now"}
-                        ],
-                        "usage": {"input_tokens": 1200, "output_tokens": 350, "total_tokens": 1550},
-                    }
-                    sse = False
-                elif tool == "sessions_shells":
-                    res_obj = {
-                        "shells": [
-                            {"pid": 4242, "command": "pytest -q tests/", "elapsed": "12s", "waiting": False, "has_output": True}
-                        ]
-                    }
-                    sse = False
-                elif tool == "sessions_shell_output":
-                    res_obj = {"output": "3 passed token=bya_hidden123456"}
-                    sse = False
-                elif tool == "sessions_changes":
-                    if args.get("path"):
-                        res_obj = {"diff": "@@ -1 +1 @@\n-old\n+new bya_diffsecret999\n"}
-                    else:
-                        res_obj = {"files": [{"path": "app.py", "status": "M", "added": 5, "removed": 1}]}
-                    sse = False
-                elif tool in ("sessions_interrupt", "sessions_stop", "sessions_message", "sessions_archive"):
-                    res_obj = {"ok": True}
-                    sse = False
-                else:
-                    res_obj = {"ok": True}
-                    sse = False
-                rpc_json = json.dumps(
-                    {
-                        "jsonrpc": "2.0",
-                        "id": 1,
-                        "result": {
-                            "isError": is_error,
-                            "content": [
-                                {
-                                    "type": "text",
-                                    "text": res_obj["error"] if is_error else json.dumps(res_obj),
-                                }
-                            ],
-                        },
-                    }
-                )
-                if sse:
-                    body = f"event: message\ndata: {rpc_json}\n\n".encode()
-                    ctype = "text/event-stream"
-                else:
-                    body = rpc_json.encode()
-                    ctype = "application/json"
-            else:
-                self.send_response(404)
-                self.end_headers()
-                return
-
-            self.send_response(200)
-            self.send_header("Content-Type", ctype)
-            self.send_header("Content-Length", str(len(body)))
-            self.end_headers()
-            self.wfile.write(body)
-
-    srv = _MockMCPServer(("127.0.0.1", 0), Handler)
-    srv.fail_first_worktree = fail_first_worktree
-    port = srv.server_address[1]
-    th = threading.Thread(target=srv.serve_forever, daemon=True)
-    th.start()
-    return srv, f"http://127.0.0.1:{port}", th
+    def starts(self) -> list[dict]:
+        return [args for tool, args in self.calls if tool == "sessions_start"]
 
 
-class BenchyardIntegrationTests(unittest.TestCase):
-    def test_url_validation_and_redaction(self) -> None:
-        self.assertEqual(validate_https_or_local_url("https://benchyard.example.com/"), "https://benchyard.example.com")
-        self.assertEqual(validate_https_or_local_url("http://127.0.0.1:7420"), "http://127.0.0.1:7420")
-        with self.assertRaises(ValueError):
-            validate_https_or_local_url("http://remote.example.com")
-        with self.assertRaises(ValueError):
-            validate_https_or_local_url("https://user:pass@benchyard.example.com")
-        cleaned = sanitize_runner_text("Authorization: Bearer bya_abc123456 token=secretvalue")
-        self.assertNotIn("bya_abc123456", cleaned)
-        self.assertNotIn("secretvalue", cleaned)
+class DispatcherTests(unittest.TestCase):
+    def setUp(self) -> None:
+        tmp = self.enterContext(tempfile.TemporaryDirectory())
+        self.path = Path(tmp)
+        self.store = LifecycleStore(self.path / "state.db")
+        self.addCleanup(self.store.close)
+        self.fake = FakeBenchyard()
+        self.settings = RunnerSettings(
+            benchyard_url=self.fake.base_url, benchyard_token="test", workspace="ops-ws", folder="",
+            items_max_concurrent=1, ops_max_concurrent=1, auto_archive_after_s=20,
+        )
+        self.orch = MothowlOrchestrator(self.store, {})
+        self.enterContext(patch.object(self.orch, "settings", return_value=self.settings))
+        self.enterContext(patch.object(self.orch, "_direct_client", return_value=self.fake))
 
-    def test_direct_mcp_spinup_observability_and_controls(self) -> None:
-        srv, url, _ = _start_mock_server()
-        try:
-            with tempfile.TemporaryDirectory() as tmp:
-                st = LifecycleStore(Path(tmp) / "state.db")
-                cfg_file = Path(tmp) / "runner.json"
-                save_runner_overrides(
-                    cfg_file,
-                    {
-                        "enabled": True,
-                        "benchyard_url": url,
-                        "token": "bya_unit_test_tok",
-                        "workspace": "runner-1",
-                        "folder": "mothowl",
-                        "project_root": "/workspace/project",
-                        "max_concurrent": 3,
-                    },
-                )
-                orch = MothowlOrchestrator(st, {"acahti": {"url": url}}, cfg_file)
-                self.assertEqual(orch.active_backend(), "benchyard_mcp")
-                self.assertEqual(orch.test_connection()["workspace_id"], "ws-1")
-                self.assertEqual(orch.list_schedules_and_runs()["schedules"][0]["id"], "sch-1")
-                self.assertTrue(orch.trigger_schedule("sch-1")["ok"])
+    def patrol(self, category: str = "branch-hygiene", level: str = "L2_GITOPS_PR") -> dict:
+        task_id = self.store.upsert_governed_task(
+            dedup_key=f"probe:{category}", stage="inspect", category=category, priority="P2",
+            autonomy_level=level, target="sample", title="Fix repository hygiene", detail="old branches",
+        )
+        task = self.store.get_task(task_id)
+        assert task is not None
+        return task
 
-                # Ad-hoc spinup creates local MO-N task and starts Benchyard session with zero Work Item calls.
-                adhoc = orch.spinup_adhoc(
-                    title="Audit latency",
-                    target="api",
-                    autonomy_level="L0_OBSERVE",
-                    prompt="Check ingress p99",
-                )
-                self.assertEqual(adhoc["runner_backend"], "benchyard_mcp")
-                self.assertEqual(adhoc["session_id"], "sess-99")
+    def test_dual_lanes_start_concurrently_and_each_enforces_capacity(self) -> None:
+        self.settings.enabled = False
+        for item_id in (5, 6):
+            run = self.orch.dispatch_item({"item_id": item_id, "title": "Implement feature"})["run"]
+            self.assertEqual(run["state"], "queued")
+        patrol_a = self.orch.queue_patrol(self.patrol(), "sample")
+        patrol_b = self.orch.queue_patrol(self.patrol("policy-bundle"), "sample")
+        self.settings.enabled = True
+        # A start in either lane waits for the other, so a serial dispatcher fails this test.
+        self.fake.first_starts = threading.Barrier(2)
+        self.orch.dispatch_cycle()
+        self.fake.first_starts = None
+        fleet = self.orch.list_agents()
+        self.assertEqual((fleet["items_running"], fleet["ops_running"]), (1, 1))
+        states = {row["ref"]: row["state"] for row in fleet["dispatches"]}
+        self.assertEqual(states, {
+            "I-5": "running", "I-6": "queued", patrol_a["ref"]: "running", patrol_b["ref"]: "queued",
+        })
+        by_agent = {args["agent"]: args for args in self.fake.starts()}
+        self.assertEqual(by_agent["cursor"]["model"], "composer-2.5")
+        self.assertIn("owl skill", by_agent["codex"]["prompt"])
+        self.assertIn("$HOME/wt/I-5", by_agent["codex"]["prompt"])
+        self.assertIn("sample", by_agent["cursor"]["prompt"])
+        with self.assertRaises(PermissionError):
+            self.orch.queue_patrol(self.patrol("unsafe", "BLOCKED"), "sample")
 
-                # Signal spinup deduplicates active running session.
-                sig = orch.spinup_from_signal(
-                    dedup_key="log-fp:api:deadbeef",
-                    category="log-fingerprint",
-                    target="api",
-                    title="Unexpected error spike",
-                    detail="500 errors",
-                )
-                sig_dup = orch.spinup_from_signal(
-                    dedup_key="log-fp:api:deadbeef",
-                    category="log-fingerprint",
-                    target="api",
-                    title="Unexpected error spike",
-                    detail="500 errors",
-                )
-                self.assertEqual(sig["id"], sig_dup["id"])
+    def test_item_reuses_existing_session_then_starts_new_after_archive(self) -> None:
+        first = self.orch.dispatch_item({
+            "item_id": 9, "project": "example", "repos": ["acme/example"], "title": "Update docs",
+            "description": "Review edit paths", "acceptance": "Build passes", "assignee": "owl",
+        })["run"]
+        second = self.orch.dispatch_item({"item_id": "I-9", "prompt": "Focus on the CLI"})["run"]
+        self.assertEqual(first["session_id"], second["session_id"])
+        sent = [args for tool, args in self.fake.calls if tool == "sessions_message"]
+        self.assertIn("Focus on the CLI", sent[0]["text"])
+        self.assertIn("Build passes", sent[0]["text"])
+        self.assertIn("acme/example", sent[0]["text"])
+        self.fake.sessions[first["session_id"]]["archived"] = True
+        third = self.orch.dispatch_item({"item_id": 9})["run"]
+        self.assertNotEqual(third["session_id"], first["session_id"])
+        self.assertEqual(len(self.fake.starts()), 2)
+        self.assertEqual(self.orch.item_runs(), {"runs": {"9": third}})
 
-                # Live list_agents enriches active command & changed files count.
-                fleet = orch.list_agents(include_archived=False, limit=10)
-                self.assertEqual(fleet["running_count"], 1)
-                self.assertEqual(fleet["agents"][0]["active_command"], "pytest -q tests/")
-                self.assertEqual(fleet["agents"][0]["changed_files_count"], 1)
+    def test_status_waiting_fields_url_fallback_and_auto_archive(self) -> None:
+        first = self.orch.dispatch_item({"item_id": 1, "title": "Decide migration"})["run"]
+        sid = first["session_id"]
+        self.fake.sessions[sid].update(
+            state="awaiting_approval", waiting_kind="plan", waiting_prompt="Review the migration plan",
+            url="/w/ops-ws/s/hand-off",
+        )
+        self.orch.dispatch_cycle()
+        summary = self.orch.attention()
+        self.assertEqual(summary["needs_human_count"], 1)
+        self.assertEqual(summary["running_count"], 0)
+        self.assertEqual(summary["attention_items"][0]["waiting_kind"], "plan")
+        self.assertEqual(summary["attention_items"][0]["waiting_prompt"], "Review the migration plan")
+        self.assertEqual(summary["attention_items"][0]["session_url"], f"{self.fake.base_url}/w/ops-ws/s/hand-off")
 
-                # inspect_agent fetches shells + shell_output + read(usage=true) + changes, redacting secrets.
-                inspected = orch.inspect_agent("sess-99")
-                self.assertEqual(inspected["state"], "running")
-                self.assertEqual(inspected["usage"]["total_tokens"], 1550)
-                self.assertNotIn("sk-1234567890abcdef1234", inspected["messages"][0]["text"])
-                self.assertNotIn("bya_hidden123456", inspected["shells"][0]["output_tail"])
-                self.assertEqual(inspected["changes"][0]["path"], "app.py")
+        self.fake.sessions[sid] = {"id": sid, "state": "awaiting_approval", "url": "javascript:alert(1)"}
+        self.orch.dispatch_cycle()
+        summary = self.orch.attention()
+        self.assertEqual(summary["attention_items"][0]["waiting_kind"], "approval")
+        self.assertIn("Open Benchyard", summary["attention_items"][0]["waiting_prompt"])
+        self.assertEqual(summary["attention_items"][0]["session_url"], f"{self.fake.base_url}/w/ops-ws/s/{sid}")
+        self.assertEqual(len(self.fake.calls), 3)
 
-                diff_res = orch.agent_file_diff("sess-99", "app.py")
-                self.assertIn("@@ -1 +1 @@", diff_res["diff"])
-                self.assertNotIn("bya_diffsecret999", diff_res["diff"])
+        self.orch.dispatch_item({"item_id": 2})
+        self.fake.sessions[sid]["state"] = "idle"
+        now = time.time()
+        for elapsed in (0, 10, 20):
+            with patch("mothowl.benchyard.time.time", return_value=now + elapsed):
+                self.orch.dispatch_cycle()
+            if elapsed < 20:
+                self.assertNotIn("archived", self.fake.sessions[sid])
+        self.assertTrue(self.fake.sessions[sid]["archived"])
+        self.assertEqual(self.orch.item_runs()["runs"]["1"]["state"], "archived")
+        self.assertEqual(self.orch.item_runs()["runs"]["2"]["state"], "running")
+        self.assertEqual(self.orch.attention()["needs_human_count"], 0)
 
-                self.assertEqual(orch.steer_agent("sess-99", "add retry test")["state"], "running")
-                self.assertEqual(orch.stop_agent("sess-99", interrupt=True)["state"], "idle")
-                self.assertEqual(orch.stop_agent("sess-99", interrupt=False)["state"], "stopped")
-                self.assertEqual(orch.archive_agent("sess-99")["state"], "archived")
+    def test_quota_fallback_for_startup_and_runtime_is_bounded(self) -> None:
+        self.fake.failures = ["HTTP 429: rate limit", "quota exceeded"]
+        failed = self.orch.dispatch_item({"item_id": 77})
+        self.assertFalse(failed["ok"])
+        self.assertEqual(failed["run"]["state"], "failed")
+        self.assertEqual([start["agent"] for start in self.fake.starts()], ["codex", "cursor"])
+        self.orch.dispatch_cycle()
+        self.assertEqual(len(self.fake.starts()), 2)
 
-                names = [c[0] for c in srv.calls]
-                for expected in (
-                    "workspaces_list",
-                    "schedules_list",
-                    "schedules_run",
-                    "sessions_start",
-                    "folders_create",
-                    "sessions_move_to_folder",
-                    "sessions_list",
-                    "sessions_read",
-                    "sessions_shells",
-                    "sessions_shell_output",
-                    "sessions_changes",
-                    "sessions_message",
-                    "sessions_interrupt",
-                    "sessions_stop",
-                    "sessions_archive",
-                ):
-                    self.assertIn(expected, names)
-                self.assertEqual(srv.work_item_hits, [])
-                st.close()
-        finally:
-            srv.shutdown()
-            srv.server_close()
+        patrol = self.orch.queue_patrol(self.patrol(), "sample")
+        self.orch.dispatch_cycle()
+        row = self.store.latest_dispatch(patrol["ref"])
+        sid = row["session_id"]
+        self.fake.sessions[sid].update(state="error", last_error="Upgrade your plan to continue")
+        self.orch.dispatch_cycle()
+        self.assertTrue(self.fake.sessions[sid]["archived"])
+        self.assertEqual([start["agent"] for start in self.fake.starts()][2:], ["cursor", "codex"])
+        row = self.store.latest_dispatch(patrol["ref"])
+        self.fake.sessions[row["session_id"]].update(state="error", limited=True)
+        self.settings.auto_archive_after_s = 0
+        self.orch.dispatch_cycle()
+        self.assertEqual(self.store.latest_dispatch(patrol["ref"])["state"], "failed")
+        self.assertEqual(len(self.fake.starts()), 4)
 
-    def test_worktree_fallback_and_blocked_guard(self) -> None:
-        srv, url, _ = _start_mock_server(fail_first_worktree=True)
-        try:
-            with tempfile.TemporaryDirectory() as tmp:
-                st = LifecycleStore(Path(tmp) / "state.db")
-                st.upsert_repo_snapshot(
-                    {
-                        "repo": "api",
-                        "path": "/workspace/project/api",
-                        "remote_host": "github.com",
-                        "branch": "main",
-                        "head_sha": "abc",
-                    }
-                )
-                cfg_file = Path(tmp) / "runner.json"
-                save_runner_overrides(
-                    cfg_file,
-                    {
-                        "enabled": True,
-                        "benchyard_url": url,
-                        "token": "bya_unit_test_tok",
-                        "workspace": "runner-1",
-                        "folder": "mothowl",
-                        "project_root": "/workspace/project",
-                    },
-                )
-                orch = MothowlOrchestrator(st, {}, cfg_file)
+    def test_playbook_interval_persists_and_deduplicates_active_runs(self) -> None:
+        config = self.path / "fleet.yaml"
+        config.write_text(
+            "playbooks:\n"
+            "  - id: idle-compute\n"
+            "    title: Inspect idle compute\n"
+            "    target: compute\n"
+            "    interval_s: 60\n"
+            "    playbook_url: https://ops.example.com/skill.md\n"
+            "    playbook_token_env: OPS_PLAYBOOK_TOKEN\n"
+            "    prompt: Run a smoke test\n"
+            "  - id: disabled\n"
+            "    enabled: false\n",
+            encoding="utf-8",
+        )
+        self.orch.manifest = load_config(config)
+        self.orch.dispatch_cycle()
+        first = self.store.latest_dispatch("playbook:idle-compute")
+        self.assertEqual(first["source_kind"], "playbook")
+        started = self.fake.starts()[0]
+        self.assertEqual(started["agent"], "codex")
+        self.assertIn("https://ops.example.com/skill.md", started["prompt"])
+        self.assertIn("OPS_PLAYBOOK_TOKEN", started["prompt"])
+        self.assertIn("Run a smoke test", started["prompt"])
+        now = time.time()
+        with patch("mothowl.benchyard.time.time", return_value=now + 100):
+            self.orch.dispatch_cycle()
+        self.assertEqual(len(self.fake.starts()), 1)
+        self.fake.sessions[first["session_id"]]["state"] = "stopped"
+        self.settings.auto_archive_after_s = 0
+        self.orch.dispatch_cycle()
+        self.assertEqual(len(self.fake.starts()), 1)
+        with patch("mothowl.benchyard.time.time", return_value=now + 100):
+            self.orch.dispatch_cycle()
+        self.assertEqual(len(self.fake.starts()), 2)
+        self.assertEqual(len(self.orch.list_agents()["dispatches"]), 2)
 
-                blocked = st.create_manual_task(
-                    stage="ops",
-                    category="db",
-                    priority="P1",
-                    autonomy_level="BLOCKED",
-                    target="prod-db",
-                    title="Drop table",
-                    detail="raw sql mutation",
-                )
-                with self.assertRaises(PermissionError):
-                    orch.dispatch_task(blocked["id"])
+    def test_acahti_poll_fetches_open_assignments_pages_and_deduplicates(self) -> None:
+        self.settings.acahti_url = "https://acahti.example.com"
+        self.settings.acahti_token = "test"
+        self.settings.delegate_login = "owl"
+        self.settings.items_max_concurrent = 2
+        item = {"id": 20, "title": "Build it", "project": "sample", "assignee_login": "owl"}
+        other = {"id": 21, "title": "Review it", "assignee_login": "owl"}
 
-                task = st.create_manual_task(
-                    stage="inspect",
-                    category="probe",
-                    priority="P1",
-                    autonomy_level="L2_GITOPS_PR",
-                    target="api",
-                    title="Fix timeout",
-                    detail="504 on /health",
-                )
-                disp = orch.dispatch_task(task["id"])
-                self.assertEqual(disp["session_id"], "sess-99")
-                start_calls = [args for name, args in srv.calls if name == "sessions_start"]
-                self.assertEqual(len(start_calls), 2)
-                self.assertTrue(start_calls[0].get("worktree"))
-                self.assertNotIn("worktree", start_calls[1])
-                self.assertEqual(srv.work_item_hits, [])
-                st.close()
-        finally:
-            srv.shutdown()
-            srv.server_close()
+        def response(_bridge, method, path):
+            self.assertEqual(method, "GET")
+            self.assertTrue(path.startswith("/api/work/items?view=global_open&assignee=owl&closed=false"))
+            if "&page=1&" in path:
+                return {"items": [item, {**item, "id": 99, "status": "done"},
+                                  {**item, "id": 98, "assignee_login": "someone"}], "has_more": True}
+            return {"items": [other], "has_more": False}
 
-    def test_unconfigured_and_telemetry_client_readonly(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            st = LifecycleStore(Path(tmp) / "state.db")
-            orch = MothowlOrchestrator(st, {"benchyard": {"enabled": False}})
-            self.assertEqual(orch.active_backend(), "unconfigured")
-            self.assertEqual(orch.test_connection()["status"], "failed")
-            tel = AcahtiTelemetryClient("https://acahti.example.com", "tok")
-            self.assertFalse(hasattr(tel, "dispatch_task_item"))
-            self.assertFalse(hasattr(tel, "create_governance_item"))
-            self.assertFalse(hasattr(tel, "close_verified_item"))
-            st.close()
+        with patch.object(AcahtiTelemetryClient, "_request", autospec=True, side_effect=response) as request:
+            self.orch.dispatch_cycle()
+            self.orch.dispatch_cycle()
+            self.assertEqual(len(self.fake.starts()), 2)
+            self.assertEqual(set(self.orch.item_runs()["runs"]), {"20", "21"})
+            self.assertIn("/items/20", self.fake.starts()[0]["prompt"] + self.fake.starts()[1]["prompt"])
+            self.settings.auto_archive_after_s = 0
+            for session in self.fake.sessions.values():
+                session["state"] = "idle"
+            self.orch.dispatch_cycle()
+            self.assertEqual(len(self.fake.starts()), 2)
+            self.assertEqual(request.call_count, 6)
+            item["description"] = "Revised requirements"
+            self.orch.dispatch_cycle()
+            self.assertEqual(len(self.fake.starts()), 3)
+            self.assertIn("Revised requirements", self.fake.starts()[-1]["prompt"])
+
+    def test_closed_or_reassigned_item_is_removed_from_queue_before_dispatch(self) -> None:
+        first = self.orch.dispatch_item({"item_id": 1})["run"]
+        self.settings.acahti_url = "https://acahti.example.com"
+        self.settings.acahti_token = "test"
+        self.settings.delegate_login = "owl"
+        self.settings.auto_archive_after_s = 0
+        item = {"id": 2, "title": "Follow up", "assignee_login": "owl"}
+        with patch.object(AcahtiTelemetryClient, "list_assigned_items", side_effect=[[item], [], [item]]):
+            self.orch.dispatch_cycle()
+            self.assertEqual(self.orch.item_runs()["runs"]["2"]["state"], "queued")
+            self.fake.sessions[first["session_id"]]["state"] = "idle"
+            self.orch.dispatch_cycle()
+            self.assertEqual(self.orch.item_runs()["runs"]["2"]["state"], "archived")
+            self.assertEqual(len(self.fake.starts()), 1)
+            self.orch.dispatch_cycle()
+            self.assertEqual(self.orch.item_runs()["runs"]["2"]["state"], "running")
+
+    def test_legacy_patrol_adoption_preserves_verification_state(self) -> None:
+        patrol = self.patrol()
+        self.store.update_task(
+            patrol["id"], runner_backend="benchyard_mcp", runner_status="done",
+            session_id="legacy", workspace_id="ops-ws",
+        )
+        self.fake.sessions["legacy"] = {"id": "legacy", "state": "idle"}
+        self.settings.auto_archive_after_s = 0
+        self.orch.dispatch_cycle()
+        self.assertTrue(self.fake.sessions["legacy"]["archived"])
+        self.assertEqual(self.store.get_task(patrol["id"])["runner_status"], "done")
+        self.assertEqual(self.store.latest_dispatch(patrol["ref"])["state"], "archived")
+
+
+class ClientTests(unittest.TestCase):
+    def test_url_validation_redaction_and_defaults(self) -> None:
+        self.assertEqual(validate_https_or_local_url(" http://localhost:7420/ "), "http://localhost:7420")
+        for url in ("http://ops.example.com", "https://x@y.example.com", "javascript:alert(1)"):
+            with self.assertRaises(ValueError):
+                validate_https_or_local_url(url)
+        self.assertNotIn("bya_example1234", sanitize_runner_text("token=bya_example1234"))
+        cfg = load_runner_settings({})
+        self.assertEqual((cfg.items_max_concurrent, cfg.ops_max_concurrent, cfg.auto_archive_after_s), (6, 4, 300))
+        with patch.dict(os.environ, {"OWL_TEST_TOKEN": "token"}):
+            cfg = load_runner_settings({"benchyard": {"max_concurrent": 3}, "acahti": {
+                "url": "https://acahti.example.com", "token_env": "OWL_TEST_TOKEN", "delegate_login": "owl",
+            }})
+        self.assertEqual((cfg.items_max_concurrent, cfg.ops_max_concurrent, cfg.delegate_login), (6, 3, "owl"))
+        self.assertEqual(cfg.acahti_url, "https://acahti.example.com")
+        self.assertTrue(cfg.to_public_dict()["has_acahti_token"])
+        self.assertNotIn("acahti_token", cfg.to_public_dict())
+
+    def test_sessions_list_pages_only_until_tracked_sessions_are_found(self) -> None:
+        client = BenchyardMCPClient("https://benchyard.example.com", "test")
+        with patch.object(client, "call_tool", side_effect=[
+            {"sessions": [{"id": "person-session"}], "next": "two"},
+            {"sessions": [{"id": "tracked"}], "next": "three"},
+        ]) as call:
+            self.assertEqual(client.list_sessions("workspace", {"tracked"}), {"tracked": {"id": "tracked"}})
+        self.assertEqual([entry.args[0] for entry in call.call_args_list], ["sessions_list", "sessions_list"])
+        self.assertEqual(call.call_args.args[1]["cursor"], "two")

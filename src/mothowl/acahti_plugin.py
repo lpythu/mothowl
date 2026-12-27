@@ -489,6 +489,14 @@ class AcahtiPluginSurface:
             self._draining = False
         self._active = 0
 
+    def has_rpc_operation(self, name: str) -> bool:
+        return any(
+            operation.get("name") == name
+            and operation.get("method") == "POST"
+            and operation.get("path") == f"/api/plugins/{PLUGIN_ID}/rpc/{name}"
+            for operation in self.base_manifest.get("operations", [])
+        )
+
     def _load_admitted_release(self) -> ReleaseIdentity | None:
         if self.store is not None:
             raw_meta = self.store.get_meta("acahti_admitted_release", "")

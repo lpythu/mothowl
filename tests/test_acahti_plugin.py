@@ -168,6 +168,21 @@ class AcahtiPluginTests(unittest.TestCase):
         self.assertNotIn("manifest_digest", parsed)
         self.assertNotIn("deployment_digest", parsed)
 
+        from mothowl.dashboard import build_openapi_spec
+
+        paths = build_openapi_spec()["paths"]
+        public_routes = {route["prefix"] for route in parsed["routes"] if route["authentication"] == "principal"}
+        surface = AcahtiPluginSurface(plugin_json_path=_REPO_ROOT / "plugin.json")
+        for operation in parsed["operations"]:
+            path, method = operation["path"], operation["method"]
+            self.assertTrue(any(path == route or path.startswith(route + "/") for route in public_routes))
+            if method == "POST":
+                self.assertTrue(surface.has_rpc_operation(operation["name"]))
+            else:
+                self.assertIn("get", paths[path])
+        for path in ("/api/plugins/mothowl/attention", "/api/plugins/mothowl/items/runs"):
+            self.assertIn(path, public_routes)
+
         en = json.loads((_REPO_ROOT / "web" / "src" / "i18n" / "en.json").read_text(encoding="utf-8"))
         zh = json.loads((_REPO_ROOT / "web" / "src" / "i18n" / "zh.json").read_text(encoding="utf-8"))
         self.assertEqual(set(en.keys()), set(zh.keys()))
@@ -205,7 +220,8 @@ class AcahtiPluginTests(unittest.TestCase):
                 last_active_release=prev_rel,
             )
             app.plugin = surface
-            app.store.create_manual_task(
+            app.store.upsert_governed_task(
+                dedup_key="tls:edge.example.com",
                 stage="optimize",
                 category="tls",
                 priority="P2",
@@ -313,7 +329,8 @@ class AcahtiPluginTests(unittest.TestCase):
                 # Check new Contract v3 operations and routes exist in plugin.json.
                 op_names = {op["name"] for op in desc["operations"]}
                 self.assertIn("mothowl_agents_list", op_names)
-                self.assertIn("mothowl_agent_spinup", op_names)
+                self.assertTrue({"mothowl_attention", "mothowl_item_runs", "mothowl_item_dispatch"} <= op_names)
+                self.assertNotIn("mothowl_agent_spinup", op_names)
                 route_prefixes = {rt["prefix"] for rt in desc["routes"]}
                 self.assertIn("/api/plugins/mothowl/agents", route_prefixes)
                 self.assertIn("/api/plugins/mothowl/runner", route_prefixes)
@@ -350,59 +367,60 @@ class AcahtiPluginTests(unittest.TestCase):
                     self.assertEqual(saved["workspace"], "ops-runner")
                     self.assertEqual(saved["active_backend"], "benchyard_mcp")
 
-                # Agents list & live spinup/inspect/diff/steer/stop/archive endpoints via fake MCP client.
                 class _FakeMCP:
-                    def list_sessions(self, *a, **kw):
-                        return [{"id": "s-101", "workspace_id": "ops-runner", "title": "MO-1 TLS", "state": "running", "agent": "codex", "model": "gpt-5", "cwd": "/workspace/project"}]
-                    def start_session(self, *a, **kw):
-                        return {"workspace_id": "ops-runner", "session_id": "s-101", "session_title": "MO-1 TLS", "agent": "codex", "model": "gpt-5"}
-                    def read_session(self, *a, **kw):
-                        return {"state": "running", "messages": [{"seq": 1, "role": "assistant", "text": "renewing cert", "at": "now"}], "usage": {"total_tokens": 900}}
-                    def list_shells(self, *a, **kw):
-                        return [{"pid": 1, "command": "pytest -q", "elapsed": "3s", "waiting": False, "has_output": True, "output_tail": "1 passed"}]
-                    def list_changes(self, *a, **kw):
-                        if kw.get("path"):
-                            return {"path": kw["path"], "diff": "@@ -1 +1 @@\n-a\n+b\n"}
-                        return {"files": [{"path": "tls.yaml", "status": "M", "added": 1, "removed": 1}]}
-                    def steer_session(self, *a, **kw):
-                        return {"ok": True}
-                    def stop_session(self, *a, **kw):
-                        return {"ok": True}
-                    def archive_session(self, *a, **kw):
-                        return None
+                    def start_session(self, *args, **kwargs):
+                        return {"workspace_id": "ops-runner", "session_id": "s-101",
+                                "session_url": "https://benchyard.example.com/w/ops-runner/s/s-101",
+                                "agent": "codex", "model": ""}
+
+                    def list_sessions(self, *args, **kwargs):
+                        return {"s-101": {"state": "awaiting_approval", "waiting_kind": "question",
+                                          "waiting_prompt": "Which repository?", "url": "/s/s-101"}}
+
+                def plugin_call(uri, body=None, admin=False):
+                    method = "POST" if body is not None else "GET"
+                    token = _sign_assertion(
+                        seed=seed, pub=pub, issuer=issuer, audience=origin, method=method,
+                        uri=uri, body=body or b"", admin=admin,
+                    )
+                    return urllib.request.urlopen(urllib.request.Request(
+                        f"{base}{uri}", data=body, method=method,
+                        headers={ASSERTION_HEADER: token, "Content-Type": "application/json"},
+                    ))
 
                 with mock.patch.object(app.orchestrator, "_direct_client", return_value=_FakeMCP()):
-                    spin_uri = "/api/plugins/mothowl/agents/spinup"
-                    spin_body = json.dumps({"adhoc": True, "title": "Check TLS", "target": "edge", "prompt": "verify expiry"}).encode("utf-8")
-                    tok_sp = _sign_assertion(seed=seed, pub=pub, issuer=issuer, audience=origin, method="POST", uri=spin_uri, body=spin_body)
-                    with urllib.request.urlopen(urllib.request.Request(f"{base}{spin_uri}", data=spin_body, method="POST", headers={ASSERTION_HEADER: tok_sp, "Content-Type": "application/json"})) as r:
-                        self.assertEqual(json.loads(r.read().decode("utf-8"))["session_id"], "s-101")
+                    uri = "/api/plugins/mothowl/rpc/mothowl_item_dispatch"
+                    body = b'{"item_id":42,"title":"Renew certificate"}'
+                    with self.assertRaises(urllib.error.HTTPError) as forbidden:
+                        plugin_call(uri, body)
+                    self.assertEqual(forbidden.exception.code, 403)
+                    forbidden.exception.close()
+                    with plugin_call(uri, body, admin=True) as response:
+                        self.assertEqual(json.load(response)["run"]["session_id"], "s-101")
+                    app.orchestrator.dispatch_cycle()
 
-                    ag_uri = "/api/plugins/mothowl/agents"
-                    tok_ag = _sign_assertion(seed=seed, pub=pub, issuer=issuer, audience=origin, method="GET", uri=ag_uri)
-                    with urllib.request.urlopen(urllib.request.Request(f"{base}{ag_uri}", headers={ASSERTION_HEADER: tok_ag})) as r:
-                        adata = json.loads(r.read().decode("utf-8"))
-                        self.assertEqual(adata["running_count"], 1)
-                        self.assertEqual(adata["agents"][0]["active_command"], "pytest -q")
+                    with plugin_call("/api/plugins/mothowl/agents") as response:
+                        data = json.load(response)
+                        self.assertEqual(data["needs_human_count"], 1)
+                        self.assertEqual(data["dispatches"][0]["ref"], "I-42")
+                        self.assertNotIn("messages", data["dispatches"][0])
+                    with plugin_call("/api/plugins/mothowl/attention") as response:
+                        attention = json.load(response)["attention_items"][0]
+                        self.assertEqual(attention["waiting_kind"], "question")
+                        self.assertEqual(attention["waiting_prompt"], "Which repository?")
+                    with plugin_call("/api/plugins/mothowl/items/runs") as response:
+                        self.assertEqual(json.load(response)["runs"]["42"]["state"], "awaiting_approval")
 
-                    det_uri = "/api/plugins/mothowl/agents/s-101"
-                    tok_det = _sign_assertion(seed=seed, pub=pub, issuer=issuer, audience=origin, method="GET", uri=det_uri)
-                    with urllib.request.urlopen(urllib.request.Request(f"{base}{det_uri}", headers={ASSERTION_HEADER: tok_det})) as r:
-                        ddata = json.loads(r.read().decode("utf-8"))
-                        self.assertEqual(ddata["usage"]["total_tokens"], 900)
-                        self.assertEqual(ddata["shells"][0]["output_tail"], "1 passed")
-
-                    diff_uri = "/api/plugins/mothowl/agents/s-101/diff?path=tls.yaml"
-                    tok_df = _sign_assertion(seed=seed, pub=pub, issuer=issuer, audience=origin, method="GET", uri=diff_uri)
-                    with urllib.request.urlopen(urllib.request.Request(f"{base}{diff_uri}", headers={ASSERTION_HEADER: tok_df})) as r:
-                        self.assertIn("+b", json.loads(r.read().decode("utf-8"))["diff"])
-
-                    for sub, payload in (("steer", {"prompt": "continue"}), ("stop", {"interrupt": False}), ("archive", {})):
-                        suri = f"/api/plugins/mothowl/agents/s-101/{sub}"
-                        sbody = json.dumps(payload).encode("utf-8")
-                        ts = _sign_assertion(seed=seed, pub=pub, issuer=issuer, audience=origin, method="POST", uri=suri, body=sbody)
-                        with urllib.request.urlopen(urllib.request.Request(f"{base}{suri}", data=sbody, method="POST", headers={ASSERTION_HEADER: ts, "Content-Type": "application/json"})) as r:
-                            self.assertTrue(json.loads(r.read().decode("utf-8"))["ok"])
+                    for gone, payload in (
+                        ("/agents/s-101", None), ("/agents/s-101/diff", None),
+                        ("/agents/spinup", b"{}"), ("/agents/s-101/steer", b"{}"),
+                        ("/agents/s-101/stop", b"{}"), ("/agents/s-101/archive", b"{}"),
+                        ("/rpc/mothowl_agent_spinup", b"{}"),
+                    ):
+                        with self.assertRaises(urllib.error.HTTPError) as missing:
+                            plugin_call("/api/plugins/mothowl" + gone, payload, admin=True)
+                        self.assertEqual(missing.exception.code, 404)
+                        missing.exception.close()
 
                 # Legacy link-item endpoint is removed (404).
                 link_uri = "/api/plugins/mothowl/anomalies/link-item"
@@ -424,7 +442,7 @@ class AcahtiPluginTests(unittest.TestCase):
 
                 # Mute endpoint.
                 mute_uri = "/api/plugins/mothowl/anomalies/mute"
-                mute_body = json.dumps({"dedup_key": "manual:tls:edge.example.com:TLS cert expires in 14d", "days": 7}).encode("utf-8")
+                mute_body = json.dumps({"dedup_key": "tls:edge.example.com", "days": 7}).encode("utf-8")
                 tok_m = _sign_assertion(seed=seed, pub=pub, issuer=issuer, audience=origin, method="POST", uri=mute_uri, body=mute_body)
                 with urllib.request.urlopen(urllib.request.Request(f"{base}{mute_uri}", data=mute_body, method="POST", headers={ASSERTION_HEADER: tok_m, "Content-Type": "application/json"})) as r:
                     self.assertEqual(json.loads(r.read().decode("utf-8"))["muted_days"], 7)

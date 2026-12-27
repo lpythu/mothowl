@@ -1,31 +1,23 @@
-"""Direct Benchyard MCP execution plane & live per-agent observability for Mothowl (/motou/).
-
-Mothowl runs independently from Acahti's automated item handling: it never creates or mutates
-Acahti Work Items (I-N). Instead, it spins up isolated coding/ops Agent sessions directly on
-the configured Benchyard instance (POST /api/mcp), tracks what each Agent is doing in real
-time (running shells + output, live transcript + usage, worktree diffs), and lets operators
-steer, confirm L3 actions, stop, or archive each Agent right inside Mothowl.
-
-Read-only Acahti telemetry (pipelines, Argos runs, repos, metrics) and L1 transient CI reruns
-remain available separately via AcahtiTelemetryClient (aliased as AcahtiRunnerBridge).
-"""
+"""Benchyard MCP dispatch, lightweight session status, and Acahti telemetry."""
 
 import concurrent.futures
+import datetime
 import json
 import os
 import re
 import urllib.error
 import urllib.parse
 import urllib.request
-import uuid
+import threading
+import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from mothowl import __version__
 from mothowl.fingerprint import redact_secrets
 from mothowl.guard import AutonomyLevel, classify_action
 from mothowl.store import LifecycleStore
-from mothowl.taxonomy import resolve_target_route
 
 _TOKEN_SCRUB_RE = re.compile(
     r"\b(bya_[A-Za-z0-9_-]+|nap_[A-Za-z0-9_-]+|gh[pousr]_[A-Za-z0-9_]+|"
@@ -34,12 +26,8 @@ _TOKEN_SCRUB_RE = re.compile(
 )
 
 _QUOTA_ERR_RE = re.compile(
-    r"(?:Upgrade your plan to continue|Add a payment method to continue|usage limit|rate limit exceeded|quota exceeded)",
-    re.IGNORECASE,
-)
-
-_WORKTREE_FALLBACK_RE = re.compile(
-    r"(?:not a git repository|does not exist|no such file|unknown folder|invalid folder|worktree)",
+    r"upgrade your plan|add a payment method|usage limit|rate[- ]limit|quota|"
+    r"spending limit|too many requests|resource_exhausted|rate_limit|\bHTTP 429\b",
     re.IGNORECASE,
 )
 
@@ -50,7 +38,10 @@ def validate_https_or_local_url(raw: str) -> str:
     if not trimmed:
         raise ValueError("URL is required")
     parsed = urllib.parse.urlparse(trimmed)
-    if not parsed.hostname or parsed.username is not None or parsed.password is not None:
+    if (
+        not parsed.hostname or parsed.username is not None or parsed.password is not None
+        or any(ord(char) <= 32 or char == chr(92) for char in trimmed)
+    ):
         raise ValueError("URL must be a valid https URL without embedded credentials")
     is_local = parsed.hostname in ("localhost", "127.0.0.1", "::1")
     if parsed.scheme != "https" and not (parsed.scheme == "http" and is_local):
@@ -76,87 +67,65 @@ def format_session_title(task: dict[str, Any]) -> str:
     return raw[:72] + "…" if len(raw) > 73 else raw
 
 
-def select_model_tier(task: dict[str, Any], settings: "RunnerSettings | None" = None) -> dict[str, str]:
-    """Select cost-optimal model pool and review gate based on task category and priority."""
-    if settings and (settings.agent or settings.model):
-        return {
-            "tier": "pinned",
-            "recommended_agent": settings.agent or "auto",
-            "recommended_model": settings.model,
-            "review_gate": "ci_green",
-        }
-    cat = str(task.get("category") or "").lower()
-    prio = str(task.get("priority") or "P2").upper()
-    hygiene_cats = {
-        "policy-bundle",
-        "dockerfile-base",
-        "frontend-i18n",
-        "log-volume",
-        "tls",
-        "dependency-skew",
-        "branch-hygiene",
+def select_model(task: dict[str, Any], settings: "RunnerSettings") -> tuple[str, str]:
+    """Route routine hygiene to Cursor and complex or playbook work to Codex."""
+    if settings.agent or settings.model:
+        return settings.agent, settings.model
+    hygiene_categories = {
+        "policy-bundle", "dockerfile-base", "frontend-i18n", "log-volume",
+        "tls", "dependency-skew", "branch-hygiene",
     }
-    if cat in hygiene_cats and prio != "P1":
-        return {
-            "tier": "cursor_free_pool",
-            "recommended_agent": "cursor",
-            "recommended_model": "composer-2.5",
-            "review_gate": "ci_green",
-        }
-    return {
-        "tier": "reasoning_with_codex_review",
-        "recommended_agent": "codex",
-        "recommended_model": "",
-        "review_gate": "cross_vendor_codex_review",
-    }
+    category = str(task.get("category") or "").lower()
+    priority = str(task.get("priority") or "P2").upper()
+    if task.get("source_kind") != "playbook" and category in hygiene_categories and priority not in {"P0", "P1"}:
+        return "cursor", "composer-2.5"
+    return "codex", ""
 
 
-def build_task_prompt(
-    task: dict[str, Any],
-    project_root: str = "",
-    settings: "RunnerSettings | None" = None,
-    *,
-    custom_prompt: str = "",
-) -> str:
-    """Build a self-contained L0-L3 guarded brief for an isolated Benchyard agent session."""
-    ref = str(task.get("ref") or f"MO-{task.get('id', 0)}")
-    level = str(task.get("autonomy_level") or "L2_GITOPS_PR")
-    stage = str(task.get("stage") or "ops")
-    category = str(task.get("category") or "")
-    target = str(task.get("target") or "")
-    detail = str(task.get("detail") or "")
-    tier = select_model_tier(task, settings)
-    evidence = json.dumps(task.get("evidence") or {}, indent=2, ensure_ascii=False)
-    if len(evidence) > 2500:
-        evidence = evidence[:2500] + "\n... (truncated)"
-    root_hint = project_root or "/workspace/project"
-    mission_block = f"### Operator Mission\n{custom_prompt.strip()}\n\n" if custom_prompt.strip() else ""
-    review_line = (
-        "6. Request an independent cross-vendor Codex review before opening/readying the PR."
-        if tier["review_gate"] == "cross_vendor_codex_review"
-        else "6. Bundle all findings for this repo into a single aggregated PR (max 1 open optimization PR per repo)."
-    )
-    return (
-        f"Handle Mothowl (/motou/) ops task {ref} in this isolated Benchyard session.\n\n"
-        f"- Task: {ref} ({stage} / {category})\n"
-        f"- Priority: {task.get('priority', 'P2')}\n"
-        f"- Autonomy level: {level}\n"
-        f"- Recommended model tier: {tier['tier']} ({tier['recommended_agent']})\n"
-        f"- Target: {target}\n"
-        f"- Title: {task.get('title', '')}\n"
-        f"- Detail: {detail}\n\n"
-        f"{mission_block}"
-        f"### Evidence Snapshot\n```json\n{evidence}\n```\n\n"
-        f"### Execution Guardrails\n"
-        f"1. Start with read-only diagnostics (L0_OBSERVE) and confirm root cause before editing.\n"
-        f"2. Do NOT create or modify Acahti Work Items (I-N). Mothowl tracks this remediation directly in this session.\n"
-        f"3. For code, config, TLS, or drift fixes (L2_GITOPS_PR), work strictly in an isolated "
-        f"`git worktree` under `$HOME/wt/{ref}` inside `{root_hint}` and open a PR referencing `{ref}` after tests pass.\n"
-        f"4. Before any production mutation, release tag, quota/weight change, or destructive cleanup "
-        f"(L3_HUMAN_APPROVAL), PAUSE immediately, present the exact plan and blast radius, and wait for operator confirmation in this session (or via `ask_person`).\n"
-        f"5. Never run raw SQL writes against production DBs, perform manual SSH deploys, or commit secrets. Stop temporary servers before finishing.\n"
-        f"{review_line}"
-    )
+def build_task_prompt(task: dict[str, Any], project_root: str = "") -> str:
+    """Build a self-contained Owl brief for Benchyard."""
+    ref = task["ref"]
+    kind = task.get("source_kind", "patrol")
+    level = task.get("autonomy_level", "L2_GITOPS_PR")
+    prompt = [
+        f"Owl dispatch {ref} ({kind} lane): {task['title']}",
+        "Load the owl skill (skills/owl/SKILL.md or https://mothowl.com/skills/owl/SKILL.md).",
+        f"Target: {task['target']} | Autonomy: {level}",
+        f"Use an isolated git worktree at $HOME/wt/{ref}. Never edit a shared checkout.",
+        "If requirements or the target repo are unclear, or before an L3 action, call "
+        "Benchyard ask_person and pause for the answer.",
+        "Verify the result and stop temporary processes before finishing.",
+    ]
+    if project_root:
+        prompt.append(f"Repository lookup root: {project_root}")
+    if kind == "item":
+        prompt.extend([
+            f"Work on Acahti {ref} only. Reference it in your PR and update it as appropriate. "
+            "Never create a duplicate item.",
+            f"Acahti: {task['acahti_url']}/items/{task['item_id']}" if task.get("acahti_url") else "",
+        ])
+        for key in ("project", "type", "reporter", "assignee", "repos", "description", "acceptance"):
+            if task.get(key):
+                value = task[key]
+                prompt.append(f"{key.replace('_', ' ').capitalize()}: {', '.join(value) if isinstance(value, list) else value}")
+    else:
+        prompt.append("Keep the result in this session. Do not create or update Acahti items.")
+        if task.get("detail"):
+            prompt.append(f"Finding: {task['detail']}")
+        if task.get("evidence"):
+            evidence = json.dumps(task["evidence"], ensure_ascii=False)
+            prompt.append(f"Evidence: {evidence[:2500]}")
+        if task.get("resolved_repo"):
+            prompt.append(f"Repository: {task['resolved_repo']}")
+    if kind == "playbook":
+        prompt.append("Follow the target playbook's MCP/Rungent skill docs and verify with smoke tests.")
+        if task.get("playbook_url"):
+            prompt.append(f"Playbook: {task['playbook_url']}")
+        if task.get("playbook_token_env"):
+            prompt.append(f"Playbook credential environment variable: {task['playbook_token_env']}. Do not print it.")
+    if task.get("prompt"):
+        prompt.append(f"Brief: {task['prompt']}")
+    return "\n".join(line for line in prompt if line)
 
 
 def _action_for_task(task: dict[str, Any]) -> str:
@@ -170,14 +139,6 @@ def _action_for_task(task: dict[str, Any]) -> str:
     if level == AutonomyLevel.L3_HUMAN_APPROVAL.value:
         return "prod_deploy"
     return "open_pr"
-
-
-def _activity_headline(text: str, limit: int = 120) -> str:
-    for line in text.splitlines():
-        clean = line.strip().lstrip("#*-`> ").strip()
-        if clean:
-            return clean[: limit - 1] + "…" if len(clean) > limit else clean
-    return ""
 
 
 def _parse_bool(val: Any, default: bool = True) -> bool:
@@ -200,7 +161,10 @@ class RunnerSettings:
     model: str = ""
     effort: str = ""
     project_root: str = "/workspace/project"
-    max_concurrent: int = 3
+    items_max_concurrent: int = 6
+    ops_max_concurrent: int = 4
+    auto_archive_after_s: int = 300
+    delegate_login: str = ""
     acahti_url: str = ""
     acahti_token_env: str = "ACAHTI_TOKEN"
     acahti_token: str = ""
@@ -221,7 +185,10 @@ class RunnerSettings:
             "model": self.model,
             "effort": self.effort,
             "project_root": self.project_root,
-            "max_concurrent": self.max_concurrent,
+            "items_max_concurrent": self.items_max_concurrent,
+            "ops_max_concurrent": self.ops_max_concurrent,
+            "auto_archive_after_s": self.auto_archive_after_s,
+            "delegate_login": self.delegate_login,
             "acahti_url": self.acahti_url,
             "acahti_token_env": self.acahti_token_env,
             "has_acahti_token": bool(self.acahti_token),
@@ -262,15 +229,18 @@ def load_runner_settings(
 
     ac_tok_env = str(pick("acahti_token_env", ac_cfg, ac_cfg.get("token_env") or "ACAHTI_TOKEN"))
     ac_url = str(
-        pick("acahti_url", ac_cfg, os.environ.get(str(ac_cfg.get("url_env") or "ACAHTI_ROOT_URL"), ""))
+        pick(
+            "acahti_url", ac_cfg, ac_cfg.get("url")
+            or os.environ.get(str(ac_cfg.get("url_env") or "ACAHTI_ROOT_URL"), ""),
+        )
     ).strip().rstrip("/")
     ac_tok = str(saved.get("acahti_token") or os.environ.get(ac_tok_env, "")).strip()
 
-    raw_max = pick("max_concurrent", by_cfg, 3)
-    try:
-        max_conc = max(1, min(20, int(raw_max)))
-    except (TypeError, ValueError):
-        max_conc = 3
+    def bounded_int(key: str, default: int, minimum: int, maximum: int) -> int:
+        try:
+            return max(minimum, min(maximum, int(pick(key, by_cfg, default))))
+        except (TypeError, ValueError):
+            return default
 
     return RunnerSettings(
         enabled=_parse_bool(enabled_raw, default=True),
@@ -283,7 +253,12 @@ def load_runner_settings(
         model=str(pick("model", by_cfg, "")).strip(),
         effort=str(pick("effort", by_cfg, "")).strip(),
         project_root=str(pick("project_root", by_cfg, "/workspace/project")).strip() or "/workspace/project",
-        max_concurrent=max_conc,
+        items_max_concurrent=bounded_int("items_max_concurrent", 6, 1, 20),
+        ops_max_concurrent=bounded_int(
+            "ops_max_concurrent", bounded_int("max_concurrent", 4, 1, 20), 1, 20,
+        ),
+        auto_archive_after_s=bounded_int("auto_archive_after_s", 300, 0, 86400),
+        delegate_login=str(pick("delegate_login", ac_cfg, by_cfg.get("delegate_login") or "")).strip(),
         acahti_url=ac_url,
         acahti_token_env=ac_tok_env,
         acahti_token=ac_tok,
@@ -318,12 +293,16 @@ def save_runner_overrides(path: str | Path, updates: dict[str, Any]) -> None:
         "model",
         "effort",
         "project_root",
+        "delegate_login",
     ):
         if key in updates and updates[key] is not None:
             current[key] = str(updates[key]).strip()
 
-    if "max_concurrent" in updates and updates["max_concurrent"] not in (None, ""):
-        current["max_concurrent"] = max(1, min(20, int(updates["max_concurrent"])))
+    for key in ("items_max_concurrent", "ops_max_concurrent", "max_concurrent", "auto_archive_after_s"):
+        if key in updates and updates[key] not in (None, ""):
+            maximum = 86400 if key == "auto_archive_after_s" else 20
+            minimum = 0 if key == "auto_archive_after_s" else 1
+            current[key] = max(minimum, min(maximum, int(updates[key])))
 
     if "token" in updates and str(updates["token"] or "").strip():
         current["token"] = str(updates["token"]).strip()
@@ -361,7 +340,7 @@ class BenchyardMCPClient:
                 "Authorization": f"Bearer {self.token}",
                 "Content-Type": "application/json",
                 "Accept": "application/json, text/event-stream",
-                "User-Agent": "mothowl-runner/0.10",
+                "User-Agent": f"mothowl-runner/{__version__}",
             },
         )
         try:
@@ -369,7 +348,8 @@ class BenchyardMCPClient:
                 ctype = resp.headers.get("Content-Type", "")
                 raw = resp.read(2 << 20).decode("utf-8", errors="replace")
         except urllib.error.HTTPError as exc:
-            err_body = exc.read(1024).decode("utf-8", errors="replace")
+            with exc:
+                err_body = exc.read(1024).decode("utf-8", errors="replace")
             raise RuntimeError(f"Benchyard MCP HTTP {exc.code}: {sanitize_runner_text(err_body, 220)}") from exc
 
         body_text = raw
@@ -425,193 +405,47 @@ class BenchyardMCPClient:
     def trigger_schedule(self, schedule_id: str) -> Any:
         return self.call_tool("schedules_run", {"id": schedule_id})
 
-    def list_sessions(
-        self,
-        workspace: str,
-        *,
-        folder: str = "",
-        word: str = "",
-        archived: bool | None = False,
-        limit: int = 40,
-    ) -> list[dict[str, Any]]:
-        args: dict[str, Any] = {"workspace": workspace, "limit": max(1, min(50, int(limit)))}
-        if folder:
-            args["folder"] = folder
-        if word:
-            args["word"] = word
-        if archived is not None:
-            args["archived"] = archived
-        data = self.call_tool("sessions_list", args)
-        raw = data.get("sessions") if isinstance(data, dict) else data
-        if not isinstance(raw, list):
-            return []
-        return [s for s in raw if isinstance(s, dict)]
-
-    def read_session(
-        self,
-        workspace: str,
-        session_id: str,
-        *,
-        messages: int = 30,
-        usage: bool = True,
-    ) -> dict[str, Any]:
-        args: dict[str, Any] = {
-            "workspace": workspace,
-            "session": session_id,
-            "messages": max(1, min(50, int(messages))),
-        }
-        if usage:
-            args["usage"] = True
-        data = self.call_tool("sessions_read", args)
-        raw_msgs = data.get("messages") if isinstance(data, dict) else []
-        cleaned: list[dict[str, Any]] = []
-        for m in (raw_msgs or [])[-messages:]:
-            if not isinstance(m, dict):
-                continue
-            txt = sanitize_runner_text(str(m.get("text") or ""), 2400)
-            if not txt:
-                continue
-            cleaned.append(
-                {
-                    "seq": int(m.get("seq", 0)),
-                    "role": str(m.get("role") or "assistant"),
-                    "text": txt,
-                    "at": str(m.get("at") or ""),
-                }
-            )
-        out: dict[str, Any] = {"messages": cleaned}
-        if isinstance(data, dict):
-            if data.get("state"):
-                out["state"] = str(data["state"])
-            if data.get("usage") is not None:
-                out["usage"] = data["usage"]
-        return out
-
-    def list_shells(self, workspace: str, session_id: str, *, include_output: bool = True) -> list[dict[str, Any]]:
-        data = self.call_tool("sessions_shells", {"workspace": workspace, "session": session_id})
-        raw = data if isinstance(data, list) else (data.get("shells") or data.get("items") or [])
-        if not isinstance(raw, list):
-            return []
-        shells: list[dict[str, Any]] = []
-        fetched = 0
-        for sh in raw[:10]:
-            if not isinstance(sh, dict):
-                continue
-            pid = sh.get("pid")
-            cmd = sanitize_runner_text(str(sh.get("command") or sh.get("cmd") or ""), 300)
-            has_out = bool(sh.get("output") or sh.get("has_output"))
-            entry: dict[str, Any] = {
-                "pid": pid,
-                "command": cmd,
-                "elapsed": str(sh.get("elapsed") or sh.get("duration") or ""),
-                "waiting": bool(sh.get("waiting")),
-                "has_output": has_out,
-                "output_tail": "",
-            }
-            if include_output and has_out and pid is not None and fetched < 2:
-                fetched += 1
-                try:
-                    out_res = self.call_tool(
-                        "sessions_shell_output",
-                        {"workspace": workspace, "session": session_id, "pid": pid},
-                    )
-                    if isinstance(out_res, dict):
-                        txt = str(out_res.get("output") or out_res.get("text") or "")
-                    else:
-                        txt = str(out_res or "")
-                    entry["output_tail"] = sanitize_runner_text(txt, 4000)
-                except Exception:
-                    pass
-            shells.append(entry)
-        return shells
-
-    def list_changes(self, workspace: str, session_id: str, *, path: str = "") -> dict[str, Any]:
-        args: dict[str, Any] = {"workspace": workspace, "session": session_id}
-        if path:
-            args["path"] = path
-        data = self.call_tool("sessions_changes", args)
-        if path:
-            diff_raw = ""
-            if isinstance(data, dict):
-                diff_raw = str(data.get("diff") or data.get("text") or "")
-            else:
-                diff_raw = str(data or "")
-            return {"path": path, "diff": sanitize_runner_text(diff_raw, 24000)}
-        files = data.get("files") if isinstance(data, dict) else (data if isinstance(data, list) else [])
-        clean_files: list[dict[str, Any]] = []
-        if isinstance(files, list):
-            for f in files[:60]:
-                if not isinstance(f, dict) or not f.get("path"):
-                    continue
-                clean_files.append(
-                    {
-                        "path": str(f["path"]),
-                        "status": str(f.get("status") or "M"),
-                        "added": int(f.get("added") or 0),
-                        "removed": int(f.get("removed") or 0),
-                    }
-                )
-        return {"files": clean_files}
+    def list_sessions(self, workspace: str, session_ids: set[str]) -> dict[str, dict[str, Any]]:
+        """Page through session summaries until all tracked IDs are found."""
+        found: dict[str, dict[str, Any]] = {}
+        args: dict[str, Any] = {"workspace": workspace, "limit": 50}
+        while session_ids - found.keys():
+            data = self.call_tool("sessions_list", args)
+            sessions = data.get("sessions") if isinstance(data, dict) else data
+            if not isinstance(sessions, list):
+                raise RuntimeError("Unexpected sessions_list response")
+            for session in sessions:
+                if isinstance(session, dict):
+                    sid = str(session.get("id") or session.get("session_id") or "")
+                    if sid in session_ids:
+                        found[sid] = session
+            cursor = data.get("next") if isinstance(data, dict) else None
+            if not cursor or cursor == args.get("cursor") or session_ids <= found.keys():
+                break
+            args = {**args, "cursor": cursor}
+        return found
 
     def start_session(
-        self,
-        task: dict[str, Any],
-        settings: RunnerSettings,
-        *,
-        resolved_repo: str = "",
-        agent_override: str = "",
-        model_override: str = "",
-        effort_override: str = "",
-        prompt_override: str = "",
+        self, dispatch: dict[str, Any], settings: RunnerSettings, *, agent: str, model: str,
     ) -> dict[str, str]:
-        title = format_session_title(task)
-        prompt = build_task_prompt(
-            task,
-            settings.project_root,
-            settings=settings,
-            custom_prompt=prompt_override,
-        )
-        tier = select_model_tier(task, settings)
-        args: dict[str, Any] = {
+        title = format_session_title(dispatch)
+        args = {
             "workspace": settings.workspace,
             "title": title,
-            "prompt": prompt,
+            "prompt": build_task_prompt(dispatch, settings.project_root),
             "permission_mode": "auto",
             "start": True,
         }
-        chosen_agent = agent_override.strip() or settings.agent
-        chosen_model = model_override.strip() or settings.model
-        chosen_effort = effort_override.strip() or settings.effort
-        if chosen_agent:
-            args["agent"] = chosen_agent
-        elif tier["recommended_agent"] in ("cursor", "codex"):
-            args["agent"] = tier["recommended_agent"]
-        if chosen_model:
-            args["model"] = chosen_model
-        elif tier["recommended_model"]:
-            args["model"] = tier["recommended_model"]
-        if chosen_effort:
-            args["effort"] = chosen_effort
-
-        clean_repo = resolved_repo.strip().strip("/")
-        if clean_repo and settings.project_root:
-            repo_args = {
-                **args,
-                "folder": f"{settings.project_root.rstrip('/')}/{clean_repo}",
-                "worktree": True,
-            }
-            try:
-                started = self.call_tool("sessions_start", repo_args)
-            except Exception as exc:
-                if _WORKTREE_FALLBACK_RE.search(str(exc)):
-                    started = self.call_tool("sessions_start", args)
-                else:
-                    raise
-        else:
-            started = self.call_tool("sessions_start", args)
-
+        if agent:
+            args["agent"] = agent
+        if model:
+            args["model"] = model
+        if settings.effort and agent == (settings.agent or select_model(dispatch, settings)[0]):
+            args["effort"] = settings.effort
+        started = self.call_tool("sessions_start", args)
         if not isinstance(started, dict) or not started.get("session_id"):
-            raise RuntimeError(f"Unexpected sessions_start payload: {started}")
+            message = (started.get("error") or started.get("text")) if isinstance(started, dict) else ""
+            raise RuntimeError(sanitize_runner_text(str(message or "Missing session ID from sessions_start")))
         ws_id = str(started.get("workspace_id") or settings.workspace)
         sid = str(started["session_id"])
         if settings.folder:
@@ -626,63 +460,20 @@ class BenchyardMCPClient:
         return {
             "workspace_id": ws_id,
             "session_id": sid,
-            "session_title": str(started.get("title") or title),
-            "agent": str(started.get("agent") or args.get("agent") or ""),
-            "model": str(started.get("model") or args.get("model") or ""),
+            "session_url": session_url(self.base_url, ws_id, sid, started.get("url")),
+            "agent": str(started.get("agent") or agent),
+            "model": str(started.get("model") or model),
         }
 
-    def sync_session(self, workspace_id: str, session_id: str, search_word: str = "") -> dict[str, Any]:
-        status = ""
-        try:
-            sessions = self.list_sessions(workspace_id, word=search_word, archived=None, limit=50)
-            for s in sessions:
-                if str(s.get("id")) == session_id:
-                    status = str(s.get("state") or "")
-                    break
-        except Exception:
-            pass
-        messages: list[dict[str, Any]] = []
-        try:
-            messages = self.read_session(workspace_id, session_id, messages=20, usage=False)["messages"]
-        except Exception:
-            pass
-        changes: list[dict[str, Any]] = []
-        try:
-            changes = self.list_changes(workspace_id, session_id)["files"]
-        except Exception:
-            pass
-        return {"state": status, "messages": messages, "changes": changes}
+    def continue_session(self, workspace_id: str, session_id: str, prompt: str) -> None:
+        self.call_tool("sessions_message", {
+            "workspace": workspace_id, "session": session_id, "text": prompt, "start": True,
+        })
 
-    def steer_session(self, workspace_id: str, session_id: str, prompt: str) -> Any:
-        try:
-            self.call_tool(
-                "sessions_archive",
-                {"workspace": workspace_id, "sessions": [session_id], "archived": False},
-            )
-        except Exception:
-            pass
-        return self.call_tool(
-            "sessions_message",
-            {
-                "workspace": workspace_id,
-                "session": session_id,
-                "text": prompt,
-                "steer": True,
-                "start": True,
-            },
-        )
-
-    def wake_session(self, workspace_id: str, session_id: str, prompt: str) -> Any:
-        return self.steer_session(workspace_id, session_id, prompt)
-
-    def stop_session(self, workspace_id: str, session_id: str, *, interrupt: bool = False) -> Any:
-        tool = "sessions_interrupt" if interrupt else "sessions_stop"
-        return self.call_tool(tool, {"workspace": workspace_id, "session": session_id})
-
-    def archive_session(self, workspace_id: str, session_id: str, *, archived: bool = True) -> None:
+    def archive_session(self, workspace_id: str, session_id: str) -> None:
         self.call_tool(
             "sessions_archive",
-            {"workspace": workspace_id, "sessions": [session_id], "archived": archived},
+            {"workspace": workspace_id, "sessions": [session_id], "archived": True},
         )
 
 
@@ -711,7 +502,7 @@ class AcahtiTelemetryClient:
             headers={
                 "Authorization": f"Bearer {self.token}",
                 "Content-Type": "application/json",
-                "User-Agent": "mothowl-telemetry/0.10",
+                "User-Agent": f"mothowl-telemetry/{__version__}",
             },
         )
         try:
@@ -720,7 +511,8 @@ class AcahtiTelemetryClient:
                 raw = resp.read(2 << 20).decode("utf-8", errors="replace")
                 return (ctype, raw)
         except urllib.error.HTTPError as exc:
-            err_body = exc.read(1024).decode("utf-8", errors="replace")
+            with exc:
+                err_body = exc.read(1024).decode("utf-8", errors="replace")
             raise RuntimeError(f"Acahti HTTP {exc.code}: {sanitize_runner_text(err_body, 220)}") from exc
 
     def _request(
@@ -771,6 +563,35 @@ class AcahtiTelemetryClient:
         items = res.get("metrics") or []
         return items if isinstance(items, list) else []
 
+    def list_assigned_items(self, login: str) -> list[dict[str, Any]]:
+        items: list[dict[str, Any]] = []
+        page = 1
+        view = "global_open"
+        while True:
+            query = urllib.parse.urlencode({
+                "view": view, "assignee": login, "closed": "false", "page": page, "page_size": 100,
+            })
+            try:
+                result = self._request("GET", f"/api/work/items?{query}")
+            except RuntimeError as exc:
+                cause = exc.__cause__
+                if not isinstance(cause, urllib.error.HTTPError) or cause.code != 403 or view != "global_open" or page != 1:
+                    raise
+                view = "mine"
+                continue
+            for item in result.get("items") or []:
+                if not isinstance(item, dict):
+                    continue
+                assignee = item.get("assignee_login") or item.get("assignee")
+                status = item.get("status") or item.get("state")
+                if str(assignee).casefold() == login.casefold() and status not in (
+                    "done", "cancelled", "canceled", "closed", "archived",
+                ) and not item.get("closed_at"):
+                    items.append(item)
+            if not result.get("has_more"):
+                return items
+            page += 1
+
     def list_repos(self, limit: int = 200) -> list[dict[str, Any]]:
         out: list[dict[str, Any]] = []
         page = 1
@@ -792,25 +613,44 @@ class AcahtiTelemetryClient:
 AcahtiRunnerBridge = AcahtiTelemetryClient
 
 
-def _normalize_session_state(raw_state: str, fallback: str = "idle") -> str:
-    st = (raw_state or "").strip().lower()
-    if st in ("running", "working", "queued"):
-        return "running"
-    if st in ("waiting", "needs_input", "blocked"):
-        return "waiting"
-    if st in ("stopped", "interrupted"):
-        return "stopped"
-    if st == "archived":
-        return "archived"
-    if st in ("done", "completed"):
-        return "done"
-    if st == "idle":
-        return "idle"
-    return fallback
+def session_url(base: str, workspace_id: str, session_id: str, url: Any = None) -> str:
+    if url:
+        try:
+            return validate_https_or_local_url(urllib.parse.urljoin(base + "/", str(url)))
+        except ValueError:
+            pass
+    workspace = urllib.parse.quote(workspace_id, safe="")
+    sid = urllib.parse.quote(session_id, safe="")
+    return f"{base}/w/{workspace}/s/{sid}" if base and workspace and sid else ""
+
+
+_TERMINAL_STATES = {"archived", "failed"}
+_QUIET_STATES = {"idle", "stopped"}
+_SESSION_STATES = {
+    "working": "running", "queued": "running", "running": "running",
+    "awaiting_approval": "awaiting_approval", "waiting": "awaiting_approval",
+    "needs_input": "awaiting_approval", "blocked": "awaiting_approval",
+    "idle": "idle", "stopped": "stopped", "interrupted": "stopped",
+    "done": "idle", "completed": "idle", "error": "stopped", "failed": "stopped",
+    "archived": "archived",
+}
+_ITEM_LIMITS = {
+    "project": 160, "type": 64, "title": 300, "description": 16000, "acceptance": 8000,
+    "reporter": 160, "assignee": 160, "prompt": 8000,
+}
+_ATTENTION_FIELDS = (
+    "ref", "item_id", "source_kind", "title", "target", "state", "waiting_kind",
+    "waiting_prompt", "session_url", "updated_at",
+)
+_ITEM_RUN_FIELDS = (
+    "ref", "item_id", "state", "session_id", "workspace_id", "session_url",
+    "waiting_kind", "waiting_prompt", "updated_at",
+)
+_DISPATCH_FIELDS = (*_ATTENTION_FIELDS, "id", "task_id", "session_id", "workspace_id", "agent", "model", "last_error")
 
 
 class MothowlOrchestrator:
-    """Pure Benchyard MCP execution-plane facade for spinning up & observing Mothowl Agents."""
+    """Coordinate the two persistent Owl dispatch lanes and manage their Benchyard sessions."""
 
     def __init__(
         self,
@@ -821,6 +661,7 @@ class MothowlOrchestrator:
         self.store = store
         self.manifest = manifest
         self.runner_config_path = runner_config_path
+        self._dispatch_lock = threading.RLock()
 
     def settings(self) -> RunnerSettings:
         return load_runner_settings(self.manifest, self.runner_config_path)
@@ -893,617 +734,414 @@ class MothowlOrchestrator:
             raise RuntimeError("Direct Benchyard MCP token is required to trigger schedules")
         return client.trigger_schedule(schedule_id)
 
-    def dispatch_task(
-        self,
-        task_id: int,
-        *,
-        agent: str = "",
-        model: str = "",
-        effort: str = "",
-        custom_prompt: str = "",
+    def queue_patrol(self, task: dict[str, Any], repo: str) -> dict[str, Any]:
+        if classify_action(_action_for_task(task)).level == AutonomyLevel.BLOCKED:
+            raise PermissionError("Mothowl safety guard blocked this patrol dispatch")
+        brief = {**task, "source_kind": "patrol", "resolved_repo": repo}
+        with self._dispatch_lock:
+            current = self.store.latest_dispatch(task["ref"])
+            if current and current["state"] not in _TERMINAL_STATES:
+                return current
+            row = self.store.enqueue_dispatch(task["ref"], "patrol", brief, task_id=task["id"])
+            self.store.update_task(task["id"], runner_status="queued", runner_backend="benchyard_mcp")
+            return row
+
+    def _item_brief(self, payload: dict[str, Any], cfg: RunnerSettings) -> dict[str, Any]:
+        raw_id = payload.get("item_id")
+        if not isinstance(raw_id, (int, str)) or isinstance(raw_id, bool):
+            raise ValueError("item_id must be a positive integer or an I-N reference")
+        match = re.fullmatch(r"(?:I-)?([1-9][0-9]{0,18})", str(raw_id), re.IGNORECASE)
+        if not match or int(match[1]) > 2**63 - 1:
+            raise ValueError("item_id must be a positive integer or an I-N reference")
+        fields: dict[str, Any] = {}
+        for key, limit in _ITEM_LIMITS.items():
+            if key in payload:
+                if not isinstance(payload[key], str) or len(payload[key]) > limit:
+                    raise ValueError(f"{key} must be a string of at most {limit} characters")
+                fields[key] = sanitize_runner_text(payload[key], limit)
+        if "repos" in payload:
+            repos = payload["repos"]
+            if not isinstance(repos, list) or len(repos) > 25 or any(
+                not isinstance(repo, str) or not repo.strip() or len(repo) > 500 for repo in repos
+            ):
+                raise ValueError("repos must be an array of up to 25 repository strings")
+            fields["repos"] = [sanitize_runner_text(repo, 500) for repo in repos]
+        item_id = int(match[1])
+        return {**fields, "ref": f"I-{item_id}", "item_id": item_id, "source_kind": "item",
+                "stage": "item", "acahti_url": cfg.acahti_url}
+
+    def _queue_item(
+        self, payload: dict[str, Any], cfg: RunnerSettings, *, from_poll: bool = False,
     ) -> dict[str, Any]:
-        task = self.store.get_task(task_id)
-        if task is None:
-            raise KeyError(f"Task {task_id} not found")
-        decision = classify_action(_action_for_task(task))
-        if decision.level == AutonomyLevel.BLOCKED:
-            raise PermissionError(f"Blocked by Mothowl safety guard: {decision.reason}")
-
-        cfg = self.settings()
-        client = self._direct_client(cfg)
-        if not client or not cfg.workspace:
-            raise RuntimeError(
-                f"Benchyard runner not configured (enable it and set benchyard_url, workspace, and {cfg.benchyard_token_env})"
-            )
-
-        known_repos = {str(r["repo"]) for r in self.store.list_repo_snapshots()}
-        route = resolve_target_route(
-            str(task.get("target") or ""),
-            str(task.get("category") or ""),
-            self.manifest,
-            known_repos,
-        )
-        started = client.start_session(
-            task,
-            cfg,
-            resolved_repo=route["repo"],
-            agent_override=agent,
-            model_override=model,
-            effort_override=effort,
-            prompt_override=custom_prompt,
-        )
-        updated = self.store.update_task(
-            task_id,
-            stage="ops",
-            runner_backend="benchyard_mcp",
-            runner_status="running",
-            workspace_id=started["workspace_id"],
-            session_id=started["session_id"],
-            session_title=started["session_title"],
-            last_error="",
-        )
-        assert updated is not None
-        self.store.set_meta(
-            f"session_meta:{started['session_id']}",
-            json.dumps(
-                {
-                    "agent": started.get("agent") or agent or cfg.agent,
-                    "model": started.get("model") or model or cfg.model,
-                    "repo": route["repo"],
-                    "task_id": task_id,
-                },
-                ensure_ascii=False,
-            ),
-        )
-        return updated
-
-    def spinup_adhoc(
-        self,
-        *,
-        title: str,
-        target: str,
-        category: str = "patrol",
-        priority: str = "P2",
-        autonomy_level: str = "L0_OBSERVE",
-        prompt: str,
-        agent: str = "",
-        model: str = "",
-        effort: str = "",
-    ) -> dict[str, Any]:
-        clean_title = title.strip()
-        clean_prompt = prompt.strip()
-        if not clean_title:
-            raise ValueError("title is required")
-        if not clean_prompt:
-            raise ValueError("prompt is required")
-        level = autonomy_level.strip().upper() or "L0_OBSERVE"
-        if level not in ("L0_OBSERVE", "L1_SAFE_HEAL", "L2_GITOPS_PR", "L3_HUMAN_APPROVAL"):
-            raise ValueError(f"invalid autonomy_level: {autonomy_level}")
-        dedup_key = f"adhoc:{uuid.uuid4().hex[:12]}"
-        tid = self.store.upsert_governed_task(
-            dedup_key=dedup_key,
-            stage="ops",
-            category=category.strip() or "patrol",
-            priority=priority.strip().upper() or "P2",
-            autonomy_level=level,
-            target=target.strip() or "fleet",
-            title=clean_title[:180],
-            detail=clean_prompt[:500],
-            evidence={"adhoc": True, "mission": clean_prompt[:1200]},
-        )
-        return self.dispatch_task(
-            tid,
-            agent=agent,
-            model=model,
-            effort=effort,
-            custom_prompt=clean_prompt,
-        )
-
-    def spinup_from_signal(
-        self,
-        *,
-        dedup_key: str,
-        stage: str = "inspect",
-        category: str,
-        priority: str = "P1",
-        autonomy_level: str = "L2_GITOPS_PR",
-        target: str,
-        title: str,
-        detail: str,
-        evidence: dict[str, Any] | None = None,
-        agent: str = "",
-        model: str = "",
-        effort: str = "",
-        custom_prompt: str = "",
-    ) -> dict[str, Any]:
-        clean_key = dedup_key.strip()
-        if not clean_key:
-            raise ValueError("dedup_key or task_id is required")
-        existing = self.store.get_task_by_dedup_key(clean_key)
-        if existing and existing.get("session_id") and existing.get("runner_status") in ("running", "queued", "waiting"):
-            return existing
-        tid = self.store.upsert_governed_task(
-            dedup_key=clean_key,
-            stage=stage or "inspect",
-            category=category or "ops",
-            priority=priority or "P2",
-            autonomy_level=autonomy_level or "L2_GITOPS_PR",
-            target=target or "fleet",
-            title=(title or clean_key)[:180],
-            detail=(detail or title or clean_key)[:600],
-            evidence=evidence or {},
-        )
-        if not tid:
-            # Force-create even if previously muted when explicitly spun up by an operator.
-            manual = self.store.create_manual_task(
-                stage=stage or "inspect",
-                category=category or "ops",
-                priority=priority or "P2",
-                autonomy_level=autonomy_level or "L2_GITOPS_PR",
-                target=target or "fleet",
-                title=(title or clean_key)[:180],
-                detail=(detail or title or clean_key)[:600],
-                evidence=evidence or {},
-            )
-            tid = int(manual["id"])
-        return self.dispatch_task(
-            tid,
-            agent=agent,
-            model=model,
-            effort=effort,
-            custom_prompt=custom_prompt,
-        )
-
-    def _session_meta(self, session_id: str) -> dict[str, Any]:
-        raw = self.store.get_meta(f"session_meta:{session_id}", "")
-        if not raw:
-            return {}
-        try:
-            data = json.loads(raw)
-            return data if isinstance(data, dict) else {}
-        except json.JSONDecodeError:
-            return {}
-
-    def _enrich_live_agent(
-        self,
-        client: BenchyardMCPClient,
-        entry: dict[str, Any],
-    ) -> dict[str, Any]:
-        ws_id = entry["workspace_id"]
-        sid = entry["session_id"]
-        with concurrent.futures.ThreadPoolExecutor(max_workers=3) as pool:
-            f_read = pool.submit(client.read_session, ws_id, sid, messages=6, usage=False)
-            f_shells = pool.submit(client.list_shells, ws_id, sid, include_output=False)
-            f_changes = pool.submit(client.list_changes, ws_id, sid)
-            try:
-                read_data = f_read.result()
-                msgs = read_data.get("messages") or []
-                if msgs:
-                    last = msgs[-1]
-                    entry["current_activity"] = _activity_headline(str(last.get("text") or ""))
-                    entry["last_role"] = str(last.get("role") or "assistant")
-            except Exception:
-                pass
-            try:
-                shells = f_shells.result()
-                if shells:
-                    entry["active_command"] = str(shells[0].get("command") or "")
-                    entry["active_shells_count"] = len(shells)
-                    if entry["active_command"]:
-                        entry["current_activity"] = f"$ {entry['active_command']}"
-            except Exception:
-                pass
-            try:
-                files = f_changes.result().get("files") or []
-                entry["changed_files_count"] = len(files)
-            except Exception:
-                pass
-        return entry
-
-    def list_agents(self, *, include_archived: bool = False, limit: int = 40) -> dict[str, Any]:
-        cfg = self.settings()
-        client = self._direct_client(cfg)
-        tasks_by_sid: dict[str, dict[str, Any]] = {}
-        for t in self.store.list_tasks(limit=150):
-            sid = str(t.get("session_id") or "").strip()
-            if sid:
-                tasks_by_sid[sid] = t
-
-        merged: dict[str, dict[str, Any]] = {}
-        benchyard_error = ""
-        if client and cfg.workspace:
-            try:
-                sessions = client.list_sessions(
-                    cfg.workspace,
-                    folder=cfg.folder,
-                    archived=None if include_archived else False,
-                    limit=limit,
-                )
-                for s in sessions:
-                    sid = str(s.get("id") or "").strip()
-                    if not sid:
-                        continue
-                    linked = tasks_by_sid.get(sid)
-                    meta = self._session_meta(sid)
-                    raw_state = str(s.get("state") or "")
-                    state = _normalize_session_state(raw_state, fallback="idle")
-                    msgs = (linked or {}).get("messages") or []
-                    last_txt = str(msgs[-1].get("text") or "") if msgs else ""
-                    merged[sid] = {
-                        "session_id": sid,
-                        "workspace_id": str(s.get("workspace_id") or (linked or {}).get("workspace_id") or cfg.workspace),
-                        "title": str(s.get("title") or (linked or {}).get("session_title") or sid),
-                        "state": state,
-                        "agent": str(s.get("agent") or meta.get("agent") or cfg.agent or ""),
-                        "model": str(s.get("model") or meta.get("model") or cfg.model or ""),
-                        "cwd": str(s.get("cwd") or ""),
-                        "active_at": str(s.get("active_at") or (linked or {}).get("updated_at") or ""),
-                        "changed_files_count": len((linked or {}).get("changes") or []),
-                        "active_command": "",
-                        "active_shells_count": 0,
-                        "current_activity": _activity_headline(last_txt)
-                        or (str(linked.get("title") or "") if linked else ""),
-                        "task": (
-                            {
-                                "id": linked["id"],
-                                "ref": linked["ref"],
-                                "target": linked["target"],
-                                "category": linked["category"],
-                                "priority": linked["priority"],
-                                "autonomy_level": linked["autonomy_level"],
-                                "loop_stage": linked.get("loop_stage") or "",
-                                "runner_status": linked["runner_status"],
-                            }
-                            if linked
-                            else None
-                        ),
-                    }
-            except Exception as exc:
-                benchyard_error = sanitize_runner_text(str(exc), 220)
-
-        for sid, linked in tasks_by_sid.items():
-            if sid in merged:
-                continue
-            rst = str(linked.get("runner_status") or "open")
-            if not include_archived and rst in ("archived",):
-                continue
-            meta = self._session_meta(sid)
-            msgs = linked.get("messages") or []
-            last_txt = str(msgs[-1].get("text") or "") if msgs else ""
-            merged[sid] = {
-                "session_id": sid,
-                "workspace_id": str(linked.get("workspace_id") or cfg.workspace or ""),
-                "title": str(linked.get("session_title") or linked.get("title") or sid),
-                "state": _normalize_session_state(rst, fallback="idle"),
-                "agent": str(meta.get("agent") or cfg.agent or ""),
-                "model": str(meta.get("model") or cfg.model or ""),
-                "cwd": "",
-                "active_at": str(linked.get("updated_at") or ""),
-                "changed_files_count": len(linked.get("changes") or []),
-                "active_command": "",
-                "active_shells_count": 0,
-                "current_activity": _activity_headline(last_txt) or str(linked.get("detail") or ""),
-                "task": {
-                    "id": linked["id"],
-                    "ref": linked["ref"],
-                    "target": linked["target"],
-                    "category": linked["category"],
-                    "priority": linked["priority"],
-                    "autonomy_level": linked["autonomy_level"],
-                    "loop_stage": linked.get("loop_stage") or "",
-                    "runner_status": rst,
-                },
-            }
-
-        items = list(merged.values())
-        items.sort(
-            key=lambda x: (
-                0 if x["state"] == "running" else 1 if x["state"] == "waiting" else 2,
-                "" if not x["active_at"] else x["active_at"],
-            ),
-            reverse=False,
-        )
-        # Keep running/waiting first, newest active_at first within each bucket.
-        running_first = sorted(
-            items,
-            key=lambda x: (
-                0 if x["state"] == "running" else 1 if x["state"] == "waiting" else 2 if x["state"] == "idle" else 3,
-                -(int("".join(ch for ch in str(x["active_at"])[:19] if ch.isdigit()) or "0")),
-            ),
-        )[:limit]
-
-        if client and cfg.workspace:
-            active_targets = [it for it in running_first if it["state"] in ("running", "waiting")][:4]
-            if active_targets:
-                with concurrent.futures.ThreadPoolExecutor(max_workers=len(active_targets)) as pool:
-                    list(pool.map(lambda it: self._enrich_live_agent(client, it), active_targets))
-
-        return {
-            "agents": running_first,
-            "active_count": sum(1 for a in running_first if a["state"] in ("running", "waiting")),
-            "running_count": sum(1 for a in running_first if a["state"] == "running"),
-            "waiting_count": sum(1 for a in running_first if a["state"] == "waiting"),
-            "configured": cfg.configured(),
-            "benchyard_url": cfg.benchyard_url,
-            "workspace": cfg.workspace,
-            "folder": cfg.folder,
-            "error": benchyard_error,
-        }
-
-    def inspect_agent(self, session_id: str) -> dict[str, Any]:
-        sid = session_id.strip()
-        if not sid:
-            raise ValueError("session_id is required")
-        cfg = self.settings()
-        client = self._direct_client(cfg)
-        linked = self.store.get_task_by_session(sid)
-        meta = self._session_meta(sid)
-        ws_id = str((linked or {}).get("workspace_id") or cfg.workspace or "")
-
-        state = _normalize_session_state(str((linked or {}).get("runner_status") or "idle"))
-        messages: list[dict[str, Any]] = list((linked or {}).get("messages") or [])
-        changes: list[dict[str, Any]] = list((linked or {}).get("changes") or [])
-        shells: list[dict[str, Any]] = []
-        usage: Any = None
-        live_error = ""
-        cwd = ""
-        title = str((linked or {}).get("session_title") or (linked or {}).get("title") or sid)
-        agent_name = str(meta.get("agent") or cfg.agent or "")
-        model_name = str(meta.get("model") or cfg.model or "")
-        active_at = str((linked or {}).get("updated_at") or "")
-
-        if client and ws_id:
-            with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
-                f_list = pool.submit(client.list_sessions, ws_id, archived=None, limit=50)
-                f_read = pool.submit(client.read_session, ws_id, sid, messages=30, usage=True)
-                f_shells = pool.submit(client.list_shells, ws_id, sid, include_output=True)
-                f_changes = pool.submit(client.list_changes, ws_id, sid)
-                try:
-                    for s in f_list.result():
-                        if str(s.get("id")) == sid:
-                            state = _normalize_session_state(str(s.get("state") or state), fallback=state)
-                            title = str(s.get("title") or title)
-                            agent_name = str(s.get("agent") or agent_name)
-                            model_name = str(s.get("model") or model_name)
-                            cwd = str(s.get("cwd") or cwd)
-                            active_at = str(s.get("active_at") or active_at)
-                            break
-                except Exception as exc:
-                    live_error = sanitize_runner_text(str(exc), 200)
-                try:
-                    rd = f_read.result()
-                    messages = rd.get("messages") or messages
-                    usage = rd.get("usage")
-                    if rd.get("state"):
-                        state = _normalize_session_state(str(rd["state"]), fallback=state)
-                except Exception as exc:
-                    if not live_error:
-                        live_error = sanitize_runner_text(str(exc), 200)
-                try:
-                    shells = f_shells.result()
-                except Exception:
-                    pass
-                try:
-                    changes = f_changes.result().get("files") or changes
-                except Exception:
-                    pass
-
-        if linked is not None:
-            combined = "\n".join(str(m.get("text") or "") for m in messages[-3:])
-            quota_note = ""
-            if _QUOTA_ERR_RE.search(combined) or _QUOTA_ERR_RE.search(str(linked.get("last_error") or "")):
-                quota_note = "Quota limit detected — fallback: switch to Cursor composer-2.5 free pool or direct codex session."
-            next_rst = state if state in ("running", "waiting", "idle", "stopped", "archived", "done") else linked["runner_status"]
-            if next_rst == "waiting":
-                next_rst = "blocked"
-            self.store.update_task(
-                linked["id"],
-                runner_status=next_rst,
-                last_error=quota_note or linked.get("last_error", ""),
-                messages=messages,
-                changes=changes,
-            )
-
-        headline = ""
-        if shells and shells[0].get("command"):
-            headline = f"$ {shells[0]['command']}"
-        elif messages:
-            headline = _activity_headline(str(messages[-1].get("text") or ""))
-
-        return {
-            "session_id": sid,
-            "workspace_id": ws_id,
-            "title": title,
-            "state": state,
-            "agent": agent_name,
-            "model": model_name,
-            "cwd": cwd,
-            "active_at": active_at,
-            "current_activity": headline,
-            "shells": shells,
-            "messages": messages,
-            "changes": changes,
-            "usage": usage,
-            "benchyard_url": cfg.benchyard_url,
-            "live_error": live_error,
-            "task": (
-                {
-                    "id": linked["id"],
-                    "ref": linked["ref"],
-                    "target": linked["target"],
-                    "category": linked["category"],
-                    "priority": linked["priority"],
-                    "autonomy_level": linked["autonomy_level"],
-                    "loop_stage": linked.get("loop_stage") or "",
-                    "runner_status": linked["runner_status"],
-                    "last_error": linked.get("last_error") or "",
-                }
-                if linked
-                else None
-            ),
-        }
-
-    def agent_file_diff(self, session_id: str, path: str) -> dict[str, Any]:
-        sid = session_id.strip()
-        clean_path = path.strip()
-        if not sid or not clean_path:
-            raise ValueError("session_id and path are required")
-        cfg = self.settings()
-        client = self._direct_client(cfg)
-        if not client:
-            raise RuntimeError("Benchyard runner is not configured")
-        linked = self.store.get_task_by_session(sid)
-        ws_id = str((linked or {}).get("workspace_id") or cfg.workspace or "")
-        if not ws_id:
-            raise RuntimeError("workspace is required")
-        res = client.list_changes(ws_id, sid, path=clean_path)
-        return {"session_id": sid, "path": clean_path, "diff": res.get("diff") or ""}
-
-    def steer_agent(self, session_id: str, prompt: str) -> dict[str, Any]:
-        sid = session_id.strip()
-        clean_prompt = prompt.strip()
-        if not sid:
-            raise ValueError("session_id is required")
-        if not clean_prompt:
-            raise ValueError("Follow-up prompt cannot be empty")
-        cfg = self.settings()
-        client = self._direct_client(cfg)
-        if not client:
-            raise RuntimeError("Benchyard runner is not configured")
-        linked = self.store.get_task_by_session(sid)
-        ws_id = str((linked or {}).get("workspace_id") or cfg.workspace or "")
-        client.steer_session(ws_id, sid, clean_prompt)
-        if linked is not None:
-            self.store.update_task(linked["id"], runner_status="running", last_error="")
-            self.store.record_event(
-                "runner.steered",
-                "ops",
-                f"Steered {linked['ref']} agent ({sid[:8]})",
-                status="info",
-                meta={"task_id": linked["id"], "session_id": sid},
-            )
-        return {"ok": True, "session_id": sid, "state": "running"}
-
-    def stop_agent(self, session_id: str, *, interrupt: bool = False) -> dict[str, Any]:
-        sid = session_id.strip()
-        if not sid:
-            raise ValueError("session_id is required")
-        cfg = self.settings()
-        client = self._direct_client(cfg)
-        if not client:
-            raise RuntimeError("Benchyard runner is not configured")
-        linked = self.store.get_task_by_session(sid)
-        ws_id = str((linked or {}).get("workspace_id") or cfg.workspace or "")
-        client.stop_session(ws_id, sid, interrupt=interrupt)
-        next_state = "idle" if interrupt else "stopped"
-        if linked is not None:
-            self.store.update_task(linked["id"], runner_status=next_state)
-        return {"ok": True, "session_id": sid, "state": next_state}
-
-    def archive_agent(self, session_id: str) -> dict[str, Any]:
-        sid = session_id.strip()
-        if not sid:
-            raise ValueError("session_id is required")
-        cfg = self.settings()
-        client = self._direct_client(cfg)
-        linked = self.store.get_task_by_session(sid)
-        ws_id = str((linked or {}).get("workspace_id") or cfg.workspace or "")
-        if client and ws_id:
-            try:
-                client.archive_session(ws_id, sid, archived=True)
-            except Exception:
-                pass
-        if linked is not None:
-            self.store.update_task(linked["id"], runner_status="archived")
-        return {"ok": True, "session_id": sid, "state": "archived"}
-
-    def sync_task(self, task_id: int) -> dict[str, Any]:
-        task = self.store.get_task(task_id)
-        if task is None:
-            raise KeyError(f"Task {task_id} not found")
-        cfg = self.settings()
-        if task["runner_backend"] == "benchyard_mcp" and task["session_id"]:
-            client = self._direct_client(cfg)
-            if client:
-                synced = client.sync_session(
-                    task["workspace_id"] or cfg.workspace,
-                    task["session_id"],
-                    search_word=task["ref"],
-                )
-                state = synced["state"]
-                next_status = task["runner_status"]
-                if state in ("running", "working", "queued"):
-                    next_status = "running"
-                elif state in ("waiting", "needs_input"):
-                    next_status = "blocked"
-                elif state == "idle":
-                    next_status = "idle"
-                elif state == "archived":
-                    next_status = "archived"
-                msgs = synced["messages"]
-                combined = "\n".join(str(m.get("text") or "") for m in msgs[-3:])
-                quota_note = ""
-                if _QUOTA_ERR_RE.search(combined) or _QUOTA_ERR_RE.search(task["last_error"]):
-                    quota_note = "Quota limit detected — fallback: switch to Cursor composer-2.5 free pool or direct codex session."
-                    self.store.record_event(
-                        "runner.quota_limit",
-                        "ops",
-                        f"{task['ref']} hit usage limit — fallback recommended",
-                        status="warning",
-                        meta={"task_id": task_id},
+        brief = self._item_brief(payload, cfg)
+        ref = brief["ref"]
+        previous = self.store.latest_dispatch(ref)
+        prior_brief = json.loads(previous["brief_json"]) if previous else {}
+        poll_fields = ("project", "type", "title", "description", "acceptance", "assignee")
+        if from_poll and previous:
+            if previous["state"] not in _TERMINAL_STATES:
+                if prior_brief.get("assignment_ended"):
+                    prior_brief["assignment_ended"] = False
+                    return self.store.update_dispatch(
+                        previous["id"], brief_json=json.dumps(prior_brief, ensure_ascii=False),
                     )
-                updated = self.store.update_task(
-                    task_id,
-                    runner_status=next_status,
-                    last_error=quota_note or task["last_error"],
-                    messages=msgs,
-                    changes=synced["changes"],
-                )
-                return updated or task
-        return task
+                return previous
+            if not prior_brief.get("assignment_ended") and all(
+                prior_brief.get(key, "") == brief.get(key, "") for key in poll_fields
+            ):
+                return previous
 
-    def sync_active_tasks(self, limit: int = 20) -> list[dict[str, Any]]:
-        """Sync all active Mothowl Benchyard agent sessions."""
-        synced: list[dict[str, Any]] = []
-        active_statuses = {"queued", "running", "healing", "idle", "blocked"}
-        for task in self.store.list_tasks(limit=120):
-            if len(synced) >= limit:
-                break
-            if task.get("runner_status") not in active_statuses:
+        brief = {**prior_brief, **brief, "auto_assigned": from_poll, "assignment_ended": False}
+        brief["title"] = brief.get("title") or ref
+        brief["target"] = ", ".join(brief.get("repos") or []) or brief.get("project") or ref
+        brief["category"] = brief.get("type") or "item"
+        if previous and previous["state"] not in _TERMINAL_STATES:
+            return self.store.update_dispatch(
+                previous["id"], brief_json=json.dumps(brief, ensure_ascii=False),
+                title=brief["title"], target=brief["target"],
+            )
+        return self.store.enqueue_dispatch(ref, "item", brief, item_id=brief["item_id"])
+
+    def dispatch_item(self, payload: dict[str, Any]) -> dict[str, Any]:
+        if payload.keys() - (_ITEM_LIMITS.keys() | {"item_id", "repos"}):
+            raise ValueError("Unknown item dispatch field")
+        cfg = self.settings()
+        with self._dispatch_lock:
+            brief = self._item_brief(payload, cfg)
+            previous = self.store.latest_dispatch(brief["ref"])
+            client = self._direct_client(cfg) if cfg.configured() else None
+            waiting = False
+            if client and previous and previous["session_id"] and previous["state"] not in _TERMINAL_STATES:
+                sid, workspace = previous["session_id"], previous["workspace_id"]
+                listed = client.list_sessions(workspace, {sid}).get(sid)
+                if listed:
+                    if listed.get("archived") or listed.get("state") == "archived":
+                        self.store.update_dispatch(previous["id"], state="archived", waiting_kind="", waiting_prompt="")
+                    elif _SESSION_STATES.get(listed.get("state")) == "awaiting_approval":
+                        waiting = True
+                        self._sync_session(cfg, client, previous, listed, time.time())
+            row = self._queue_item(payload, cfg)
+            if client and row["session_id"] and row["state"] not in _TERMINAL_STATES:
+                try:
+                    client.continue_session(
+                        row["workspace_id"], row["session_id"],
+                        build_task_prompt(json.loads(row["brief_json"]), cfg.project_root),
+                    )
+                except Exception as exc:
+                    if row["fallback_used"] or not _QUOTA_ERR_RE.search(str(exc)):
+                        raise
+                    self._queue_quota_retry(client, row, row["agent"])
+                    self._start_queued(cfg, client)
+                    row = self.store.latest_dispatch(row["dispatch_key"]) or row
+                else:
+                    if not waiting and row["state"] != "awaiting_approval":
+                        row = self.store.update_dispatch(
+                            row["id"], state="running", idle_since=None, last_error="",
+                        )
+            elif client:
+                self._start_queued(cfg, client)
+                row = self.store.latest_dispatch(row["dispatch_key"]) or row
+            return {"ok": row["state"] != "failed", "run": self._public(row, _ITEM_RUN_FIELDS)}
+
+    def _poll_items(self, cfg: RunnerSettings) -> None:
+        bridge = self._acahti_bridge(cfg)
+        if not bridge or not cfg.delegate_login:
+            return
+        assigned_ids = set()
+        for item in bridge.list_assigned_items(cfg.delegate_login):
+            payload = {key: item[key] for key in _ITEM_LIMITS if isinstance(item.get(key), str)}
+            payload.update({
+                "item_id": item.get("id") or item.get("item_id"),
+                "reporter": str(item.get("created_by") or item.get("reporter") or ""),
+                "assignee": str(item.get("assignee_login") or item.get("assignee") or ""),
+            })
+            if isinstance(item.get("repos"), list):
+                payload["repos"] = item["repos"]
+            raw_id = payload["item_id"]
+            if type(raw_id) is int:
+                assigned_ids.add(raw_id)
+            try:
+                row = self._queue_item(payload, cfg, from_poll=True)
+                assigned_ids.add(row["item_id"])
+            except ValueError as exc:
+                self._report_dispatch_error("item.poll", exc)
+
+        for row in self.store.latest_item_dispatches():
+            if row["item_id"] in assigned_ids:
                 continue
-            if task.get("runner_backend") != "benchyard_mcp" or not task.get("session_id"):
+            brief = json.loads(row["brief_json"])
+            if brief.get("auto_assigned") and not brief.get("assignment_ended"):
+                brief["assignment_ended"] = True
+                state = "archived" if row["state"] == "queued" else row["state"]
+                self.store.update_dispatch(
+                    row["id"], state=state, brief_json=json.dumps(brief, ensure_ascii=False),
+                )
+
+    def _queue_due_playbooks(self, now: float) -> None:
+        for book in self.manifest.get("playbooks") or []:
+            if not isinstance(book, dict) or not _parse_bool(book.get("enabled")):
                 continue
             try:
-                synced.append(self.sync_task(int(task["id"])))
-            except Exception:
+                self._queue_playbook(book, now)
+            except (TypeError, ValueError) as exc:
+                self._report_dispatch_error("playbook.config", exc)
+
+    def _queue_playbook(self, book: dict[str, Any], now: float) -> None:
+        name = str(book.get("id") or "")
+        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}", name):
+            raise ValueError("Playbook id must use letters, digits, underscores, or hyphens")
+        key = f"playbook:{name}"
+        previous = self.store.latest_dispatch(key)
+        interval = max(1, int(book.get("interval_s", 3600)))
+        if previous:
+            started = datetime.datetime.fromisoformat(previous["started_at"] or previous["created_at"])
+            if previous["state"] not in _TERMINAL_STATES or now - started.timestamp() < interval:
+                return
+        url = str(book.get("playbook_url") or "")
+        token_env = str(book.get("playbook_token_env") or "")
+        if token_env and not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", token_env):
+            raise ValueError("playbook_token_env must be an environment variable name")
+        level = AutonomyLevel(book.get("autonomy_level") or AutonomyLevel.L0_OBSERVE.value)
+        if level == AutonomyLevel.BLOCKED:
+            raise ValueError("Playbook blocked by Mothowl safety guard")
+        brief = {
+            "ref": f"PB-{name}", "source_kind": "playbook", "stage": "playbook",
+            "title": sanitize_runner_text(str(book.get("title") or name), 300),
+            "target": sanitize_runner_text(str(book.get("target") or "fleet"), 300),
+            "autonomy_level": level.value, "playbook_url": validate_https_or_local_url(url) if url else "",
+            "playbook_token_env": token_env, "prompt": sanitize_runner_text(str(book.get("prompt") or ""), 8000),
+        }
+        self.store.enqueue_dispatch(key, "playbook", brief)
+
+    def _report_dispatch_error(self, source: str, exc: Exception) -> None:
+        self.store.record_event(
+            source, "runner", sanitize_runner_text(str(exc), 240), status="warning",
+        )
+
+    def _register_existing_patrol_sessions(self, cfg: RunnerSettings) -> None:
+        for task in self.store.untracked_patrol_sessions():
+            brief = {**task, "source_kind": "patrol"}
+            row = self.store.enqueue_dispatch(task["ref"], "patrol", brief, task_id=task["id"])
+            workspace = task["workspace_id"] or cfg.workspace
+            sid = task["session_id"]
+            meta = json.loads(self.store.get_meta(f"session_meta:{sid}", "{}"))
+            self.store.update_dispatch(
+                row["id"], state="running", workspace_id=workspace, session_id=sid,
+                session_url=session_url(cfg.benchyard_url, workspace, sid),
+                agent=meta.get("agent", ""), model=meta.get("model", ""),
+                started_at=task["dispatched_at"] or task["created_at"],
+            )
+
+    def _sync_sessions(self, cfg: RunnerSettings, client: BenchyardMCPClient, now: float) -> None:
+        by_workspace: dict[str, dict[str, dict[str, Any]]] = {}
+        for row in self.store.list_dispatches():
+            if row["session_id"]:
+                by_workspace.setdefault(row["workspace_id"], {})[row["session_id"]] = row
+        for workspace, tracked in by_workspace.items():
+            try:
+                sessions = client.list_sessions(workspace, set(tracked))
+            except Exception as exc:
+                self._report_dispatch_error("sessions.list", exc)
                 continue
-        return synced
-
-    def wake_task(self, task_id: int, prompt: str) -> dict[str, Any]:
-        task = self.store.get_task(task_id)
-        if task is None:
-            raise KeyError(f"Task {task_id} not found")
-        if task["runner_backend"] == "benchyard_mcp" and task["session_id"]:
-            self.steer_agent(task["session_id"], prompt)
-            updated = self.store.get_task(task_id)
-            assert updated is not None
-            return updated
-        return self.dispatch_task(task_id, custom_prompt=prompt)
-
-    def set_task_status(self, task_id: int, status: str) -> dict[str, Any]:
-        task = self.store.get_task(task_id)
-        if task is None:
-            raise KeyError(f"Task {task_id} not found")
-        if status not in ("open", "done", "archived", "stopped"):
-            raise ValueError("status must be open, done, stopped, or archived")
-        if status in ("done", "archived") and task["runner_backend"] == "benchyard_mcp" and task["session_id"]:
-            cfg = self.settings()
-            client = self._direct_client(cfg)
-            if client:
+            for sid, listing in sessions.items():
                 try:
-                    client.archive_session(task["workspace_id"] or cfg.workspace, task["session_id"])
-                except Exception:
-                    pass
-        updated = self.store.update_task(task_id, runner_status=status)
-        assert updated is not None
-        return updated
+                    self._sync_session(cfg, client, tracked[sid], listing, now)
+                except Exception as exc:
+                    self._report_dispatch_error("session.sync", exc)
+
+    def _queue_quota_retry(
+        self, client: BenchyardMCPClient, row: dict[str, Any], agent: str, *, archived: bool = False,
+    ) -> None:
+        if not archived:
+            client.archive_session(row["workspace_id"], row["session_id"])
+        replacement = "codex" if agent == "cursor" else "cursor"
+        self.store.update_dispatch(
+            row["id"], state="queued", session_id="", session_url="", workspace_id="",
+            waiting_kind="", waiting_prompt="", idle_since=None, agent=replacement,
+            model="composer-2.5" if replacement == "cursor" else "", fallback_used=1,
+        )
+
+    def _sync_session(
+        self, cfg: RunnerSettings, client: BenchyardMCPClient, row: dict[str, Any],
+        listing: dict[str, Any], now: float,
+    ) -> None:
+        raw_state = str(listing.get("state") or "").lower()
+        state = "archived" if listing.get("archived") else _SESSION_STATES.get(raw_state, row["state"])
+        workspace, sid = row["workspace_id"], row["session_id"]
+        url = session_url(cfg.benchyard_url, workspace, sid, listing.get("url")) if listing.get("url") else (
+            row["session_url"] or session_url(cfg.benchyard_url, workspace, sid)
+        )
+        error = (
+            listing.get("error") or listing.get("last_error") or listing.get("error_message")
+            or listing.get("error_code") or ""
+        )
+        quota_error = (
+            (bool(listing.get("limited")) or bool(_QUOTA_ERR_RE.search(str(error))))
+            and state in _QUIET_STATES | {"archived"}
+        )
+        if quota_error and not row["fallback_used"]:
+            self._queue_quota_retry(client, row, listing.get("agent") or row["agent"], archived=state == "archived")
+            return
+        if quota_error and state == "archived":
+            state = "failed"
+
+        waiting_kind = ""
+        waiting_prompt = ""
+        if state == "awaiting_approval":
+            waiting_kind = str(listing.get("waiting_kind") or ("question" if raw_state == "needs_input" else "approval"))
+            if waiting_kind not in {"question", "permission", "plan", "approval"}:
+                waiting_kind = "approval"
+            waiting_prompt = sanitize_runner_text(str(listing.get("waiting_prompt") or ""))
+            if not waiting_prompt:
+                waiting_prompt = "Open Benchyard to respond to this session."
+        idle_since = row["idle_since"]
+        if state in _QUIET_STATES:
+            idle_since = now if idle_since is None else idle_since
+        else:
+            idle_since = None
+        updated = self.store.update_dispatch(
+            row["id"], state=state, session_url=url, waiting_kind=waiting_kind,
+            waiting_prompt=waiting_prompt, idle_since=idle_since,
+            last_error=sanitize_runner_text(str(error), 240),
+        )
+        if idle_since is not None and now - idle_since >= cfg.auto_archive_after_s:
+            client.archive_session(workspace, sid)
+            state = "failed" if quota_error or raw_state in {"failed", "error"} else "archived"
+            updated = self.store.update_dispatch(row["id"], state=state)
+        if updated["task_id"]:
+            task = self.store.get_task(updated["task_id"])
+            if task and task["runner_status"] not in {"done", "archived"}:
+                patrol_state = {
+                    "awaiting_approval": "blocked", "stopped": "idle", "archived": "idle",
+                }.get(state, state)
+                if task["runner_status"] != patrol_state:
+                    self.store.update_task(task["id"], runner_status=patrol_state)
+
+    def _start_one(
+        self, cfg: RunnerSettings, client: BenchyardMCPClient, row: dict[str, Any],
+    ) -> None:
+        if row["task_id"]:
+            task = self.store.get_task(row["task_id"])
+            if not task or task["runner_status"] in {"done", "archived"}:
+                self.store.update_dispatch(row["id"], state="archived")
+                return
+        brief = json.loads(row["brief_json"])
+        if row["source_kind"] == "item" and cfg.acahti_url:
+            brief["acahti_url"] = cfg.acahti_url
+        agent, model = select_model(brief, cfg)
+        if row["fallback_used"]:
+            agent, model = row["agent"], row["model"]
+        retried = bool(row["fallback_used"])
+        self.store.update_dispatch(
+            row["id"], started_at=datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
+            agent=agent, model=model,
+        )
+        try:
+            try:
+                started = client.start_session(brief, cfg, agent=agent, model=model)
+            except Exception as exc:
+                if retried or not _QUOTA_ERR_RE.search(str(exc)):
+                    raise
+                agent = "codex" if agent == "cursor" else "cursor"
+                model = "composer-2.5" if agent == "cursor" else ""
+                self.store.update_dispatch(row["id"], agent=agent, model=model, fallback_used=1)
+                started = client.start_session(brief, cfg, agent=agent, model=model)
+        except Exception as exc:
+            error = sanitize_runner_text(str(exc), 240)
+            self.store.update_dispatch(row["id"], state="failed", last_error=error)
+            if row["task_id"]:
+                self.store.update_task(row["task_id"], runner_status="failed", last_error=error)
+            return
+
+        self.store.update_dispatch(
+            row["id"], **started, state="running", last_error="", idle_since=None,
+        )
+        if row["task_id"]:
+            task = self.store.get_task(row["task_id"])
+            if task and task["runner_status"] not in {"done", "archived"}:
+                self.store.update_task(
+                    row["task_id"], stage="ops", runner_backend="benchyard_mcp", runner_status="running",
+                    workspace_id=started["workspace_id"], session_id=started["session_id"],
+                    session_title=format_session_title(brief), last_error="",
+                )
+
+    def _start_queued(self, cfg: RunnerSettings, client: BenchyardMCPClient) -> None:
+        rows = self.store.list_dispatches()
+        available = {"item": cfg.items_max_concurrent, "ops": cfg.ops_max_concurrent}
+        for row in rows:
+            if row["state"] != "queued":
+                lane = "item" if row["source_kind"] == "item" else "ops"
+                available[lane] -= 1
+        selected: list[dict[str, Any]] = []
+        for row in rows:
+            lane = "item" if row["source_kind"] == "item" else "ops"
+            if row["state"] == "queued" and available[lane] > 0:
+                available[lane] -= 1
+                selected.append(row)
+        if selected:
+            with concurrent.futures.ThreadPoolExecutor(max_workers=len(selected)) as pool:
+                pending = [pool.submit(self._start_one, cfg, client, row) for row in selected]
+                for future in pending:
+                    future.result()
+
+    def dispatch_cycle(self) -> None:
+        cfg = self.settings()
+        if not cfg.configured():
+            return
+        with self._dispatch_lock:
+            client = self._direct_client(cfg)
+            if client is None:
+                return
+            now = time.time()
+            self._register_existing_patrol_sessions(cfg)
+            self._sync_sessions(cfg, client, now)
+            self._queue_due_playbooks(now)
+            try:
+                self._poll_items(cfg)
+            except Exception as exc:
+                self._report_dispatch_error("items.poll", exc)
+            self._start_queued(cfg, client)
+
+    def start_queued(self) -> None:
+        cfg = self.settings()
+        if cfg.configured():
+            with self._dispatch_lock:
+                client = self._direct_client(cfg)
+                if client:
+                    self._start_queued(cfg, client)
+
+    @staticmethod
+    def _public(row: dict[str, Any], fields: tuple[str, ...]) -> dict[str, Any]:
+        return {key: row[key] for key in fields}
+
+    def _attention(self, rows: list[dict[str, Any]]) -> dict[str, Any]:
+        waiting = [self._public(row, _ATTENTION_FIELDS) for row in rows if row["state"] == "awaiting_approval"]
+        running = [row for row in rows if row["state"] == "running"]
+        items_running = sum(row["source_kind"] == "item" for row in running)
+        return {
+            "needs_human_count": len(waiting), "attention_items": waiting,
+            "running_count": len(running), "items_running": items_running,
+            "ops_running": len(running) - items_running,
+        }
+
+    def attention(self) -> dict[str, Any]:
+        return self._attention(self.store.list_dispatches())
+
+    def list_agents(self, *, limit: int = 40) -> dict[str, Any]:
+        cfg = self.settings()
+        rows = self.store.list_dispatches(recent=max(1, min(50, limit)))
+        return {
+            **self._attention(rows),
+            "configured": cfg.configured(),
+            "items_max_concurrent": cfg.items_max_concurrent,
+            "ops_max_concurrent": cfg.ops_max_concurrent,
+            "dispatches": [self._public(row, _DISPATCH_FIELDS) for row in rows],
+        }
+
+    def item_runs(self) -> dict[str, Any]:
+        return {
+            "runs": {
+                str(row["item_id"]): self._public(row, _ITEM_RUN_FIELDS)
+                for row in self.store.latest_item_dispatches()
+            },
+        }

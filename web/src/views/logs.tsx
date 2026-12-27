@@ -1,4 +1,4 @@
-import { BotIcon, RefreshCwIcon } from "lucide-react";
+import { RefreshCwIcon } from "lucide-react";
 import { useState } from "react";
 
 import { drilldownLogs } from "../api.ts";
@@ -11,7 +11,7 @@ type BucketFilter = "all" | "unexpected" | "expired" | "suppressed";
 
 export function LogsView() {
   const t = useT();
-  const { overview, spinningUpKey, refresh, spinupForFingerprint } = useMothowlData();
+  const { overview, refresh } = useMothowlData();
   const [filter, setFilter] = useState<BucketFilter>("all");
   const [selected, setSelected] = useState<LogCluster | null>(null);
   const [drillLoading, setDrillLoading] = useState(false);
@@ -146,18 +146,11 @@ export function LogsView() {
                   <th className="px-3 py-2 font-medium">{t("colFingerprint")}</th>
                   <th className="px-3 py-2 font-medium">{t("colTemplate")}</th>
                   <th className="px-3 py-2 font-medium">{t("colTicket")}</th>
-                  <th className="px-3 py-2 text-right font-medium">{t("colActions")}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">
                 {rows.map(({ bucket, cluster }) => {
                   const isExpired = bucket === "expired";
-                  const key = `log-fp:${cluster.app}:${cluster.fingerprint}`;
-                  const busy = spinningUpKey === key;
-                  const linesForCluster =
-                    selected?.app === cluster.app && selected?.fingerprint === cluster.fingerprint
-                      ? drillLines
-                      : undefined;
                   return (
                     <tr
                       key={`${bucket}-${cluster.fingerprint}-${cluster.app}`}
@@ -194,21 +187,6 @@ export function LogsView() {
                           <span className="font-mono text-[11px] text-muted-foreground">{cluster.ticket}</span>
                         ) : (
                           "—"
-                        )}
-                      </td>
-                      <td className="px-3 py-2 text-right" onClick={(e) => e.stopPropagation()}>
-                        {bucket === "unexpected" || isExpired ? (
-                          <div className="flex justify-end">
-                            <IconButton
-                              label={t("actionSpinupAgent")}
-                              disabled={busy}
-                              onClick={() => void spinupForFingerprint(cluster, bucket, linesForCluster)}
-                            >
-                              <BotIcon className="size-3.5" />
-                            </IconButton>
-                          </div>
-                        ) : (
-                          <span className="text-muted-foreground">—</span>
                         )}
                       </td>
                     </tr>

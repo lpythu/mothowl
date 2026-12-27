@@ -33,6 +33,10 @@ mothowl optimize --manifest ~/.config/mothowl/fleet.yaml --root ~/workspace
 mothowl omni --manifest ~/.config/mothowl/fleet.yaml --root ~/workspace --json
 ```
 
+## 派发任务
+
+在接收任务的 Benchyard 工作区安装 [Owl 技能](https://mothowl.com/skills/owl/SKILL.md)。技能涵盖在 `$HOME/wt/<ref>` 创建隔离工作树、处理已指派的 Acahti 事项、在 Benchyard 向用户提问，以及按 Playbook 执行任务和冒烟验证。
+
 ## 安全红线
 
 1. 任何变更动作前先通过 `mothowl guard --action <action>` 判定等级。

@@ -13,6 +13,8 @@ for (const rel of [
   "docs/index.html",
   "zh/docs/index.html",
   "skill.md",
+  "skills/owl/SKILL.md",
+  "owl-perched.svg",
   "zh/skill.md",
   "docs/architecture.md",
   "zh/docs/architecture.md",

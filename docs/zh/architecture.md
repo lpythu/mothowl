@@ -11,7 +11,7 @@ Mothowl（读音 `/motou/`，中文：**捕蛾枭**）将零 Token 确定性感�
 
 1. **确定性感知（0 Token）**：Mothowl 并行执行主动 HTTP/TLS 探针（轨 A）与服务端 SQL 日志聚合及 SHA-256 错误指纹折叠（轨 B）。
 2. **留证与分诊**：证据包（`report.json`、`report.md`、`report.html`、`events.jsonl`、`fingerprints.json`）通过 `--dash` 流式写入 Acahti 内置 Argos，同时本地 SQLite 状态库（`~/.local/state/mothowl/state.db`）将异常与优化建议去重收敛为 `MO-<id>` 任务。
-3. **自治修复与优化**：任务直接派发至 `benchyard-cn`（`POST /api/mcp` 的 `sessions_start`、`sessions_read`、`sessions_changes`、`sessions_message(steer=true)`、`sessions_archive`），或桥接至已启用 Benchyard Runner 的 Acahti 实例（`I-N` 事项）。所有动作先过 L0–L3 自治门禁。
+3. **自治修复与优化**：Owl 通过独立的 Benchyard 通道派发已指派的 Acahti 事项、巡检任务及 Playbook。Owl 通过 MCP 启动或继续会话，通过 `sessions_list` 同步状态，并在宽限期后归档已结束的会话。L3 审批在 Benchyard 会话中完成。
 
 ## 复用 benchyard-cn 与 rungent 的边界
 

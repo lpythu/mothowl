@@ -2,11 +2,12 @@
 
 Mothowl (Chinese: **捕蛾枭**) runs zero-token autonomous fleet inspection, white-box log intelligence, multi-repo drift audits, and fail-closed L0–L3 autonomy governance inside Acahti's shell (`/mothowl`).
 
-## Separation from Acahti Work Items & Argos
+## Autonomous dispatch
 
-- **Argos** runs deterministic end-to-end and soak test suites against live environments.
-- **Automated item handling** runs planned Acahti work items (`I-N`) delegated to an agent account on `item/N` branches.
-- **Mothowl** continuously patrols fleet health, log fingerprints, and repo drift **without creating or modifying Acahti Work Items (`I-N`)**. When action is needed, Mothowl spins up isolated Benchyard MCP agent sessions (`MO-N`) inside a dedicated workspace folder and shows what each agent is doing in real time.
+- **Acahti items** assigned to the configured Owl login enter the item lane. The assigned agent works on that existing item.
+- **Patrols and playbooks** enter a separate ops lane. Patrol findings use `MO-N` references. Playbooks run on their configured intervals.
+- **Benchyard** hosts the working sessions and asks the person for decisions. Fleet shows running dispatches and links directly to outstanding questions and approvals.
+- **Argos** runs deterministic end-to-end and soak tests and receives Mothowl inspection evidence.
 
 ## What is reused from Acahti
 

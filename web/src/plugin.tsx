@@ -10,8 +10,8 @@ import {
 } from "@acahti/host/sidebar";
 import {
   ActivityIcon,
-  BotIcon,
   FileSearchIcon,
+  MessageCircleIcon,
   GitCompareArrowsIcon,
   RadarIcon,
   ShieldCheckIcon,
@@ -25,6 +25,7 @@ import "./plugin.css";
 import { AgentsView } from "./views/agents.tsx";
 import { GovernanceView } from "./views/governance.tsx";
 import { LogsView } from "./views/logs.tsx";
+import { OwlIcon } from "./views/owl-icon.tsx";
 import { OverviewView } from "./views/overview.tsx";
 import { ProbesView } from "./views/probes.tsx";
 import { ReposView } from "./views/repos.tsx";
@@ -49,15 +50,16 @@ export function Sidebar() {
   const { overview, agents } = useMothowlData();
 
   const openAnomalies = overview?.pipeline?.open_tasks ?? 0;
-  const activeAgents = agents?.active_count ?? overview?.pipeline?.active_sessions ?? 0;
+  const activeAgents = agents?.running_count ?? 0;
+  const attention = agents?.needs_human_count ?? 0;
   const unexpectedLogs =
     (overview?.latest_inspection?.unexpected_clusters ?? 0) +
     (overview?.latest_inspection?.expired_clusters ?? 0);
   const failedProbes = overview?.latest_inspection?.fail_count ?? 0;
 
-  const entries: Array<{ to: string; label: string; icon: ReactNode; badge: number }> = [
+  const entries: Array<{ to: string; label: string; icon: ReactNode; badge: number; attention?: boolean }> = [
     { to: "/mothowl", label: t("navOverview"), icon: <RadarIcon />, badge: openAnomalies },
-    { to: "/mothowl/agents", label: t("navAgents"), icon: <BotIcon />, badge: activeAgents },
+    { to: "/mothowl/agents", label: t("navAgents"), icon: <OwlIcon />, badge: attention || activeAgents, attention: attention > 0 },
     { to: "/mothowl/logs", label: t("navLogs"), icon: <FileSearchIcon />, badge: unexpectedLogs },
     { to: "/mothowl/probes", label: t("navProbes"), icon: <ActivityIcon />, badge: failedProbes },
     { to: "/mothowl/repos", label: t("navRepos"), icon: <GitCompareArrowsIcon />, badge: 0 },
@@ -78,7 +80,16 @@ export function Sidebar() {
               >
                 {entry.icon}
                 <span className="min-w-0 flex-1 truncate">{entry.label}</span>
-                {entry.badge > 0 ? <SidebarMenuBadge>{entry.badge}</SidebarMenuBadge> : null}
+                {entry.badge > 0 && (
+                  <SidebarMenuBadge
+                    className={entry.attention ? "mothowl-attention-badge" : undefined}
+                    title={entry.attention ? t("fleetAttentionTooltip", { count: entry.badge }) : undefined}
+                    aria-label={entry.attention ? t("fleetAttentionTooltip", { count: entry.badge }) : undefined}
+                  >
+                    {entry.attention && <MessageCircleIcon size={12} aria-hidden="true" />}
+                    {entry.badge}
+                  </SidebarMenuBadge>
+                )}
               </SidebarMenuButton>
             </SidebarMenuItem>
           ))}

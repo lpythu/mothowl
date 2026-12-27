@@ -329,7 +329,8 @@ class ClosedLoopAndPromTests(unittest.TestCase):
             }
             orch = MothowlOrchestrator(store, manifest)
             try:
-                t = store.create_manual_task(
+                t = store.upsert_governed_task(
+                    dedup_key="probe:endpoint-down",
                     stage="ops",
                     category="probe",
                     priority="P1",
@@ -338,13 +339,15 @@ class ClosedLoopAndPromTests(unittest.TestCase):
                     title="endpoint down",
                     detail="502",
                 )
-                store.update_task(t["id"], runner_backend="benchyard_mcp", runner_status="idle")
-                synced = orch.sync_task(t["id"])
+                store.update_task(t, runner_backend="benchyard_mcp", runner_status="idle")
+                orch.dispatch_cycle()
+                synced = store.get_task(t)
                 self.assertEqual(synced["runner_status"], "idle")
 
                 # Non-repo target skipped by governor when repo_snapshots exist
                 store.upsert_repo_snapshot({"repo": "real-repo", "path": "/tmp/r", "remote_host": "github.com", "branch": "main", "head_sha": "abc"})
-                store.create_manual_task(
+                store.upsert_governed_task(
+                    dedup_key="probe:non-repo",
                     stage="inspect",
                     category="probe",
                     priority="P1",
