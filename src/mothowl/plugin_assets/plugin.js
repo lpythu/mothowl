@@ -13,7 +13,7 @@ var c = Object.defineProperty, u = Object.getOwnPropertyDescriptor, i = Object.g
 		enumerable: !r || r.enumerable
 	}));
 	return e;
-}, n = (e, t, n) => (s(e, t, "default"), n && s(n, t, "default")),
+}, n = (e, t, n) => (s(e, t, "default"), n && s(n, t, "default")), 
 // \0acahti-host/sidebar
 l = /* @__PURE__ */ t({}, 2);
 import * as r from "/_plugin-sdk/sidebar.js";
@@ -38,18 +38,18 @@ var m = (e) => {
 	let t = "", n = !1;
 	for (let r of e) r === "-" || r === "_" || r <= " " ? n = t.length > 0 : (t.length === 0 ? t += r.toLowerCase() : t += n ? r.toUpperCase() : r, n = !1);
 	return t;
-},
+}, 
 // node_modules/lucide-react/dist/esm/shared/src/utils/toPascalCase.mjs
 h = (e) => {
 	let t = m(e);
 	return t.charAt(0).toUpperCase() + t.slice(1);
-},
+}, 
 // node_modules/lucide-react/dist/esm/shared/src/utils/mergeClasses.mjs
 g = (...e) => {
 	let t = /* @__PURE__ */ new Set();
 	for (let n of e) if (typeof n == "string") for (let e of n.split(/\s+/)) e && t.add(e);
 	return [...t].join(" ");
-},
+}, 
 // node_modules/lucide-react/dist/esm/shared/src/build/defaultAttributes.mjs
 _ = {
 	xmlns: "http://www.w3.org/2000/svg",
@@ -121,9 +121,9 @@ var x = (e) => {
 	if (typeof e != "object" || !e) return !1;
 	for (let t in e) if (Object.prototype.hasOwnProperty.call(e, t) && (t.startsWith("aria-") || t === "role" || t === "title") && e[t] != null) return !0;
 	return !1;
-},
+}, 
 // node_modules/lucide-react/dist/esm/context.mjs
-S = (0, d.createContext)({}),
+S = (0, d.createContext)({}), 
 // node_modules/lucide-react/dist/esm/Icon.mjs
 C = (0, d.forwardRef)(({ color: e, size: t, width: n, height: r, strokeWidth: i, absoluteStrokeWidth: a, nonScalingStroke: o, className: s = "", children: c, iconNode: l = [], icon: u = {
 	node: l,
@@ -166,7 +166,7 @@ var T = {
 	}]]
 };
 T.node;
-var E = w(T),
+var E = w(T), 
 // node_modules/lucide-react/dist/esm/icons/arrow-up-right.mjs
 D = {
 	name: "arrow-up-right",
@@ -180,7 +180,7 @@ D = {
 	}]]
 };
 D.node;
-var O = w(D),
+var O = w(D), 
 // node_modules/lucide-react/dist/esm/icons/calendar-clock.mjs
 k = {
 	name: "calendar-clock",
@@ -215,7 +215,7 @@ k = {
 	]
 };
 k.node;
-var ee = w(k),
+var ee = w(k), 
 // node_modules/lucide-react/dist/esm/icons/chart-column.mjs
 A = {
 	name: "chart-column",
@@ -241,7 +241,7 @@ A = {
 	aliases: ["bar-chart-3"]
 };
 A.node;
-var j = w(A),
+var j = w(A), 
 // node_modules/lucide-react/dist/esm/icons/circle-check.mjs
 M = {
 	name: "circle-check",
@@ -258,7 +258,7 @@ M = {
 	aliases: ["check-circle-2"]
 };
 M.node;
-var te = w(M),
+var te = w(M), 
 // node_modules/lucide-react/dist/esm/icons/circle-pause.mjs
 ne = {
 	name: "circle-pause",
@@ -288,7 +288,7 @@ ne = {
 	aliases: ["pause-circle"]
 };
 ne.node;
-var re = w(ne),
+var re = w(ne), 
 // node_modules/lucide-react/dist/esm/icons/circle-stop.mjs
 ie = {
 	name: "circle-stop",
@@ -309,7 +309,7 @@ ie = {
 	aliases: ["stop-circle"]
 };
 ie.node;
-var N = w(ie),
+var N = w(ie), 
 // node_modules/lucide-react/dist/esm/icons/file-search.mjs
 P = {
 	name: "file-search",
@@ -336,7 +336,7 @@ P = {
 	]
 };
 P.node;
-var ae = w(P),
+var ae = w(P), 
 // node_modules/lucide-react/dist/esm/icons/flask-conical.mjs
 F = {
 	name: "flask-conical",
@@ -357,7 +357,7 @@ F = {
 	]
 };
 F.node;
-var I = w(F),
+var I = w(F), 
 // node_modules/lucide-react/dist/esm/icons/git-compare-arrows.mjs
 L = {
 	name: "git-compare-arrows",
@@ -394,7 +394,7 @@ L = {
 	]
 };
 L.node;
-var oe = w(L),
+var oe = w(L), 
 // node_modules/lucide-react/dist/esm/icons/loader-circle.mjs
 R = {
 	name: "loader-circle",
@@ -406,7 +406,7 @@ R = {
 	aliases: ["loader-2"]
 };
 R.node;
-var se = w(R),
+var se = w(R), 
 // node_modules/lucide-react/dist/esm/icons/message-circle.mjs
 z = {
 	name: "message-circle",
@@ -417,7 +417,7 @@ z = {
 	}]]
 };
 z.node;
-var B = w(z),
+var B = w(z), 
 // node_modules/lucide-react/dist/esm/icons/play.mjs
 V = {
 	name: "play",
@@ -428,7 +428,7 @@ V = {
 	}]]
 };
 V.node;
-var ce = w(V),
+var ce = w(V), 
 // node_modules/lucide-react/dist/esm/icons/radar.mjs
 H = {
 	name: "radar",
@@ -471,7 +471,7 @@ H = {
 	]
 };
 H.node;
-var le = w(H),
+var le = w(H), 
 // node_modules/lucide-react/dist/esm/icons/refresh-cw.mjs
 ue = {
 	name: "refresh-cw",
@@ -496,7 +496,7 @@ ue = {
 	]
 };
 ue.node;
-var U = w(ue),
+var U = w(ue), 
 // node_modules/lucide-react/dist/esm/icons/search-code.mjs
 de = {
 	name: "search-code",
@@ -523,7 +523,7 @@ de = {
 	]
 };
 de.node;
-var et = w(de),
+var et = w(de), 
 // node_modules/lucide-react/dist/esm/icons/shield-check.mjs
 tt = {
 	name: "shield-check",
@@ -537,7 +537,7 @@ tt = {
 	}]]
 };
 tt.node;
-var nt = w(tt),
+var nt = w(tt), 
 // node_modules/lucide-react/dist/esm/icons/shield-exclamation-point.mjs
 W = {
 	name: "shield-exclamation-point",
@@ -559,7 +559,7 @@ W = {
 	aliases: ["shield-alert"]
 };
 W.node;
-var rt = w(W),
+var rt = w(W), 
 // node_modules/lucide-react/dist/esm/icons/shield-off.mjs
 it = {
 	name: "shield-off",
@@ -580,7 +580,7 @@ it = {
 	]
 };
 it.node;
-var at = w(it),
+var at = w(it), 
 // node_modules/lucide-react/dist/esm/icons/triangle-exclamation-point.mjs
 ot = {
 	name: "triangle-exclamation-point",
@@ -602,7 +602,7 @@ ot = {
 	aliases: ["alert-triangle", "triangle-alert"]
 };
 ot.node;
-var st = w(ot),
+var st = w(ot), 
 // node_modules/lucide-react/dist/esm/icons/volume-x.mjs
 ct = {
 	name: "volume-x",
@@ -623,7 +623,7 @@ ct = {
 	]
 };
 ct.node;
-var lt = w(ct),
+var lt = w(ct), 
 // node_modules/lucide-react/dist/esm/icons/zap.mjs
 ut = {
 	name: "zap",
@@ -634,7 +634,7 @@ ut = {
 	}]]
 };
 ut.node;
-var dt = w(ut),
+var dt = w(ut), 
 // \0acahti-host/router
 G = /* @__PURE__ */ t({}, 2);
 import * as en from "/_plugin-sdk/router.js";
@@ -740,7 +740,7 @@ var ar = /* @__PURE__ */ t({}, 2);
 import * as or from "/_plugin-sdk/i18n.js";
 n(ar, or);
 var sr = {
-	navGroup: "Mothowl",
+	navGroup: "Owl",
 	navOverview: "Overview",
 	navAgents: "Fleet",
 	navLogs: "Log intelligence",
@@ -847,7 +847,7 @@ var sr = {
 	guardApprovalReq: "Approval required",
 	guardDenied: "Denied",
 	runnerTitle: "Benchyard MCP execution runner",
-	runnerHint: "Mothowl talks directly to POST <benchyard_url>/api/mcp using its own write-only API token and never creates Acahti Work Items.",
+	runnerHint: "Owl talks directly to POST <benchyard_url>/api/mcp using its own write-only API token and never creates Acahti Work Items.",
 	labelRunnerEnabled: "Enable Benchyard agent spin-up",
 	labelBenchyardUrl: "Benchyard URL",
 	labelRunnerWorkspace: "Workspace",
@@ -882,8 +882,8 @@ var sr = {
 	toastMuted: "Muted for {days} days.",
 	toastSettingsSaved: "Governor settings saved.",
 	toastError: "Request failed: {msg}",
-	loading: "Loading Mothowl...",
-	errorLoad: "Unable to load Mothowl data: {msg}",
+	loading: "Loading Owl...",
+	errorLoad: "Unable to load Owl data: {msg}",
 	retry: "Retry",
 	agentStateQueued: "Queued",
 	agentStateFailed: "Failed",
@@ -906,7 +906,7 @@ var sr = {
 	labelRunnerOpsConcurrent: "Patrol & playbook concurrency",
 	labelRunnerItemsConcurrent: "Item concurrency"
 }, cr = {
-	navGroup: "捕蛾枭",
+	navGroup: "Owl",
 	navOverview: "全景值守",
 	navAgents: "舰队",
 	navLogs: "日志指纹",
@@ -958,7 +958,7 @@ var sr = {
 	agentStateDone: "已完成",
 	agentStateArchived: "已归档",
 	metricOpenAnomalies: "待处理异常",
-	metricActiveAgents: "工作中的捕蛾枭",
+	metricActiveAgents: "工作中的 Owl",
 	metricVerified: "自动验证闭合",
 	metricMinTls: "最低 TLS 余量",
 	metricDays: "{days}天",
@@ -1013,7 +1013,7 @@ var sr = {
 	guardApprovalReq: "需要人工审批",
 	guardDenied: "禁止执行",
 	runnerTitle: "Benchyard MCP 执行面配置",
-	runnerHint: "捕蛾枭通过独立只写 API Token 直连 POST <benchyard_url>/api/mcp，不创建 Acahti 事项。",
+	runnerHint: "Owl 通过独立只写 API Token 直连 POST <benchyard_url>/api/mcp，不创建 Acahti 事项。",
 	labelRunnerEnabled: "启用 Benchyard Agent 拉起",
 	labelBenchyardUrl: "Benchyard 地址",
 	labelRunnerWorkspace: "工作区",
@@ -1048,8 +1048,8 @@ var sr = {
 	toastMuted: "已静默 {days} 天。",
 	toastSettingsSaved: "配额阀门设置已保存。",
 	toastError: "请求失败：{msg}",
-	loading: "正在加载捕蛾枭...",
-	errorLoad: "无法加载捕蛾枭数据：{msg}",
+	loading: "正在加载 Owl...",
+	errorLoad: "无法加载 Owl 数据：{msg}",
 	retry: "重试",
 	agentStateQueued: "排队中",
 	agentStateFailed: "失败",
@@ -1071,7 +1071,7 @@ var sr = {
 	waitingApproval: "审批",
 	labelRunnerOpsConcurrent: "巡检与 Playbook 并发上限",
 	labelRunnerItemsConcurrent: "事项并发上限"
-},
+}, 
 // \0acahti-host/jsx-runtime
 Y = /* @__PURE__ */ t({}, 2);
 import * as lr from "/_plugin-sdk/jsx-runtime.js";

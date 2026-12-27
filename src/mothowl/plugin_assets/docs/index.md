@@ -1,6 +1,6 @@
 # Mothowl (`/motou/`) Plugin
 
-Mothowl (Chinese: **捕蛾枭**) runs zero-token autonomous fleet inspection, white-box log intelligence, multi-repo drift audits, and fail-closed L0–L3 autonomy governance inside Acahti's shell (`/mothowl`).
+Owl runs zero-token autonomous fleet inspection, white-box log intelligence, multi-repo drift audits, and fail-closed L0–L3 autonomy governance inside Acahti's shell (`/mothowl`).
 
 ## Autonomous dispatch
 

@@ -39,7 +39,7 @@ const ui = {
     readDocs: "Read docs",
     menu: "Menu",
     skip: "Skip to content",
-    heroEyebrow: "pronounced /motou/ · 捕蛾枭 · zero runtime deps · Apache-2.0",
+    heroEyebrow: "pronounced /motou/ · Owl · zero runtime deps · Apache-2.0",
     heroTitle: "Silent night-watch automation for your entire software fleet.",
     heroLead:
       "Active HTTP/TLS probes and white-box log fingerprinting run deterministically at zero LLM tokens. Coding agents awaken only when a novel moth appears — guarded by fail-closed L0–L3 autonomy tiers.",
@@ -122,7 +122,7 @@ const ui = {
     home: "Back to home",
   },
   zh: {
-    siteTitle: "Mothowl（/motou/ · 捕蛾枭）· 自动化巡检、白盒日志智能与全域持续优化",
+    siteTitle: "Owl（/motou/）· 自动化巡检、白盒日志智能与全域持续优化",
     siteDesc: "面向全域系统的静默夜巡引擎。0 Token 主动 HTTP/TLS 探针、白盒 SHA-256 日志指纹聚类与 L0–L3 自治门禁。",
     navDocs: "文档",
     navDashboard: "控制台",
@@ -132,7 +132,7 @@ const ui = {
     readDocs: "阅读文档",
     menu: "菜单",
     skip: "跳到正文",
-    heroEyebrow: "读音 /motou/ · 捕蛾枭 · 零运行时依赖 · Apache-2.0",
+    heroEyebrow: "读音 /motou/ · Owl · 零运行时依赖 · Apache-2.0",
     heroTitle: "面向全域软件系统的静默夜巡引擎。",
     heroLead: "主动 HTTP/TLS 探针与白盒日志指纹聚合全程 0 Token 确定性执行。仅在捕获新异常时唤醒编码 Agent，所有写操作均受 L0–L3 自治门禁严格约束。",
     ctaDocs: "阅读产品文档",
@@ -191,7 +191,7 @@ const ui = {
         kind: "optimization",
       },
     ],
-    originTitle: "为什么叫 Mothowl（读音 /motou/ · 捕蛾枭）？",
+    originTitle: "为什么叫 Owl（/motou/）？",
     originBody:
       "1947 年人类记录的第一个计算机 Bug，就是卡在继电器里的一只飞蛾（Moth）。猫头鹰（Owl）在黑夜中靠夜视（主动探针）与听声辨位（白盒日志指纹）无声巡航，在黎明前将潜伏的飞蛾一一擒获。",
     quickTitle: "零依赖快速开始",
@@ -207,7 +207,7 @@ const ui = {
     footerDocs: "产品文档",
     footerAgents: "供 Agent 读取",
     footerProject: "项目",
-    footerRights: "Mothowl（读音 /motou/ · 捕蛾枭）· Apache-2.0。",
+    footerRights: "Owl（/motou/）· Apache-2.0。",
     notFound: "页面不存在",
     notFoundLead: "当前地址未在 mothowl.com 上找到。",
     home: "返回首页",
@@ -415,7 +415,7 @@ mothowl optimize --manifest ~/.config/mothowl/fleet.yaml --root ~/workspace`;
     <section class="landing-section landing-section-alt">
       <div class="landing-inner split-origin">
         <div class="origin-card">
-          <p class="eyebrow">/motou/ · 捕蛾枭</p>
+          <p class="eyebrow">/motou/ · Owl</p>
           <h2>${esc(t.originTitle)}</h2>
           <p>${esc(t.originBody)}</p>
         </div>

@@ -5,7 +5,7 @@ description: 零 Token 双轨感知、全流程控制台、直接复用 benchyar
 
 # 架构
 
-Mothowl（读音 `/motou/`，中文：**捕蛾枭**）将零 Token 确定性感知、全流程可视化控制台与 `benchyard-cn` 执行面直接复用结合为完整闭环。
+Owl（`/motou/`）将零 Token 确定性感知、全流程可视化控制台与 `benchyard-cn` 执行面直接复用结合为完整闭环。
 
 ## 三层闭环
 

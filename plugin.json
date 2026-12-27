@@ -1,7 +1,7 @@
 {
   "contract_version": 3,
   "id": "mothowl",
-  "name": "Mothowl",
+  "name": "Owl",
   "publisher": "benchyard",
   "source": "https://github.com/lpythu/mothowl",
   "entry_path": "/mothowl",
@@ -72,8 +72,8 @@
       "id": "mothowl",
       "path": "/mothowl",
       "label": {
-        "en": "Mothowl",
-        "zh": "捕蛾枭"
+        "en": "Owl",
+        "zh": "Owl"
       },
       "icon": "owl",
       "admin": false

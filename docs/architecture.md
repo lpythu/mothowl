@@ -5,7 +5,7 @@ description: Dual-track 0-token sensing, full-lifecycle Dashboard, direct benchy
 
 # Architecture
 
-Mothowl (pronounced `/motou/`, Chinese: **捕蛾枭**) pairs zero-token deterministic sensing with a full-lifecycle Web Console and direct `benchyard-cn` execution-plane reuse.
+Mothowl (pronounced `/motou/`, also **Owl**) pairs zero-token deterministic sensing with a full-lifecycle Web Console and direct `benchyard-cn` execution-plane reuse.
 
 ## Three-layer loop
 

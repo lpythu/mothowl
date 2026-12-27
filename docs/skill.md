@@ -5,7 +5,7 @@ description: Installable skill.md for coding agents operating Mothowl (/motou/) 
 
 # Mothowl (`/motou/`) Agent Skill
 
-Mothowl (pronounced `/motou/`, Chinese: **捕蛾枭**) is an autonomous inspection, white-box log intelligence, L0–L3 ops guard, and fleet optimization CLI.
+Mothowl (pronounced `/motou/`, also **Owl**) is an autonomous inspection, white-box log intelligence, L0–L3 ops guard, and fleet optimization CLI.
 
 ## Install
 

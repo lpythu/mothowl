@@ -1,11 +1,11 @@
 ---
 title: 文档概览
-description: Mothowl（/motou/ · 捕蛾枭）架构、日志智能、L0–L3 自治门禁、持续优化与 CLI 参考入口。
+description: Owl（/motou/）架构、日志智能、L0–L3 自治门禁、持续优化与 CLI 参考入口。
 ---
 
 # Mothowl 文档概览
 
-Mothowl（读音 `/motou/`，中文名：**捕蛾枭**）是一个零运行时依赖的 Python 命令行引擎，用于全域系统自动化巡检、白盒日志智能聚类、L0–L3 运维门禁与持续优化。
+Owl（`/motou/`）是一个零运行时依赖的 Python 命令行引擎，用于全域系统自动化巡检、白盒日志智能聚类、L0–L3 运维门禁与持续优化。
 
 ## Quick start
 

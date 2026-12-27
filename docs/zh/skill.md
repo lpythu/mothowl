@@ -5,7 +5,7 @@ description: 供编码 Agent 安装使用的 Mothowl（/motou/）自动化巡检
 
 # Mothowl (`/motou/`) Agent Skill
 
-Mothowl（读音 `/motou/`，中文：**捕蛾枭**）是面向全域系统的自动化巡检、白盒日志指纹分析、L0–L3 自治门禁与持续优化 CLI。
+Owl（`/motou/`）是面向全域系统的自动化巡检、白盒日志指纹分析、L0–L3 自治门禁与持续优化 CLI。
 
 ## 安装
 
