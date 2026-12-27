@@ -24,6 +24,45 @@ export function buildTaskIndex(
   return byDedup;
 }
 
+export function TaskFollowupPill({ task }: { task: MothowlTask }) {
+  const t = useT();
+  const state = task.auto_followup_state || "";
+  if (state === "confirming_hit_1") {
+    return (
+      <span className="inline-flex items-center rounded-full bg-amber-500/12 px-2 py-0.5 text-[11px] font-medium text-amber-700 dark:text-amber-300">
+        {t("followupDebounce")}
+      </span>
+    );
+  }
+  if (state === "awaiting_verify") {
+    return (
+      <span className="inline-flex items-center rounded-full bg-emerald-500/12 px-2 py-0.5 text-[11px] font-medium text-emerald-700 dark:text-emerald-300">
+        {t("followupAwaitingVerify")}
+      </span>
+    );
+  }
+  if (state === "queued_for_governor") {
+    const isL1 = (task.autonomy_level || "").toUpperCase() === "L1_SAFE_HEAL";
+    return (
+      <span className="inline-flex items-center rounded-full bg-sky-500/12 px-2 py-0.5 text-[11px] font-medium text-sky-700 dark:text-sky-300">
+        {t(isL1 ? "followupL1Heal" : "followupRepoBusy")}
+      </span>
+    );
+  }
+  if (state === "manual_only") {
+    return (
+      <span className="inline-flex items-center rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
+        {t("followupManual")}
+      </span>
+    );
+  }
+  return (
+    <span className="inline-flex items-center rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
+      {t("followupObserveOnly")}
+    </span>
+  );
+}
+
 export function OwlFollowupCell({
   dedupKey,
   index,
@@ -38,7 +77,11 @@ export function OwlFollowupCell({
   const t = useT();
   const linked = index.get(dedupKey);
   if (!linked) {
-    return <span className="text-muted-foreground">{t("followupObserveOnly")}</span>;
+    return (
+      <span className="inline-flex items-center rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
+        {t("followupObserveOnly")}
+      </span>
+    );
   }
   const { task, dispatch } = linked;
   const fallbackUrl =
@@ -47,11 +90,8 @@ export function OwlFollowupCell({
       : undefined;
   const agentUrl = dispatch?.session_url || fallbackUrl;
   const agentState = dispatch?.state || (task.session_id ? task.runner_status : "");
-  if (task.auto_followup_state === "confirming_hit_1") {
-    return <span className="text-amber-700 dark:text-amber-300">{t("followupDebounce")}</span>;
-  }
   if (!agentState && !agentUrl) {
-    return <span className="text-muted-foreground">{t("followupObserveOnly")}</span>;
+    return <TaskFollowupPill task={task} />;
   }
   return (
     <div className="flex flex-wrap items-center gap-1.5">

@@ -11,6 +11,7 @@ import { Link } from "react-router-dom";
 
 import { useMothowlData } from "../context.tsx";
 import { useT } from "../i18n/index.tsx";
+import { TaskFollowupPill } from "../owl-followup.tsx";
 import type { DispatchRow } from "../types.ts";
 import {
   countByOverviewDomain,
@@ -260,16 +261,14 @@ export function OverviewView() {
                       <td className="px-3 py-2 font-mono">{task.hit_count}</td>
                       <td className="px-3 py-2">
                         <div className="flex flex-wrap items-center gap-1.5">
-                          {task.auto_followup_state === "confirming_hit_1" ? (
-                            <span className="text-amber-700 dark:text-amber-300">{t("followupDebounce")}</span>
-                          ) : agentUrl ? (
+                          {agentUrl ? (
                             <AgentLink url={agentUrl} refLabel={task.ref} />
                           ) : agentState ? (
                             <span className="font-mono text-[11px]">{task.ref}</span>
-                          ) : null}
-                          {agentState && task.auto_followup_state !== "confirming_hit_1" ? (
-                            <AgentStateBadge state={agentState} />
-                          ) : null}
+                          ) : (
+                            <TaskFollowupPill task={task} />
+                          )}
+                          {agentState ? <AgentStateBadge state={agentState} /> : null}
                         </div>
                       </td>
                       <td className="px-3 py-2">
