@@ -5,7 +5,7 @@ description: Entry point to Mothowl (/motou/) architecture, log intelligence, L0
 
 # Mothowl Documentation
 
-Mothowl (pronounced `/motou/`, Chinese: **捕蛾枭**) is a zero-dependency Python CLI for autonomous fleet inspection, white-box log intelligence, L0–L3 ops guardrails, and continuous optimization.
+Mothowl (pronounced `/motou/`, also **Owl**) is a zero-dependency Python CLI for autonomous fleet inspection, white-box log intelligence, L0–L3 ops guardrails, and continuous optimization.
 
 ## Quick start
 

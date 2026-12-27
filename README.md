@@ -6,7 +6,7 @@
 
 <p align="center">
   <strong>Autonomous inspection, white-box log intelligence, L0–L3 ops guard, and fleet optimization.</strong><br/>
-  Pronounced <strong><code>/motou/</code></strong> (Chinese: <strong>捕蛾枭</strong>). Website: <a href="https://mothowl.com">mothowl.com</a>
+  Pronounced <strong><code>/motou/</code></strong> (also <strong>Owl</strong>). Website: <a href="https://mothowl.com">mothowl.com</a>
 </p>
 
 ## Why Mothowl (`/motou/`)?

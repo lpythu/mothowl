@@ -25,7 +25,7 @@ const manifest = [
     slug: "overview",
     group: "",
     en: { title: "Overview", description: "Entry point to Mothowl (/motou/) architecture, logs, autonomy, and CLI reference." },
-    zh: { title: "文档概览", description: "Mothowl（/motou/ · 捕蛾枭）架构、日志智能、自治门禁与 CLI 入口。" },
+    zh: { title: "文档概览", description: "Owl（/motou/）架构、日志智能、自治门禁与 CLI 入口。" },
   },
   {
     slug: "architecture",
@@ -176,7 +176,7 @@ write(
   "llms.txt",
   `# Mothowl (/motou/)
 
-> Mothowl (pronounced /motou/, Chinese: 捕蛾枭) is a zero-dependency Python CLI for autonomous fleet inspection, white-box log fingerprinting, L0-L3 ops guardrails, and continuous optimization.
+> Mothowl (pronounced /motou/, also Owl) is a zero-dependency Python CLI for autonomous fleet inspection, white-box log fingerprinting, L0-L3 ops guardrails, and continuous optimization.
 
 Agents: install ${site}/skill.md before operating a fleet.
 
