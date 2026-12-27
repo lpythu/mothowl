@@ -163,5 +163,9 @@
   "waitingPlan": "计划审阅",
   "waitingApproval": "审批",
   "labelRunnerOpsConcurrent": "巡检与 Playbook 并发上限",
-  "labelRunnerItemsConcurrent": "事项并发上限"
+  "labelRunnerItemsConcurrent": "事项并发上限",
+  "fleetNoAction": "自动并行值守已启用 · 当前无需人工干预",
+  "fleetNeedsActionBanner": "有 {count} 个派发等待你在 Benchyard-CN 回复确认",
+  "fleetOpenQueue": "查看舰队",
+  "fleetAgentModel": "Agent {agent} · 模型 {model}"
 }

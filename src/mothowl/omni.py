@@ -60,7 +60,7 @@ class OmniSettings:
     sse_enabled: bool = True
     canary_window_s: int = 300
     per_repo_open_pr_cap: int = 1
-    daily_dispatch_budget: int = 3
+    daily_dispatch_budget: int = 12
     dismiss_cooldown_days: int = 14
     auto_heal_l1: bool = True
     auto_dispatch_l2: bool = False
@@ -121,7 +121,7 @@ def load_omni_settings(
         sse_enabled=bool(pick("sse_enabled", True)),
         canary_window_s=max(30, int(pick("canary_window_s", 300))),
         per_repo_open_pr_cap=max(1, min(5, int(pick("per_repo_open_pr_cap", 1)))),
-        daily_dispatch_budget=max(0, min(50, int(pick("daily_dispatch_budget", 3)))),
+        daily_dispatch_budget=max(0, min(50, int(pick("daily_dispatch_budget", 12)))),
         dismiss_cooldown_days=max(1, min(90, int(pick("dismiss_cooldown_days", 14)))),
         auto_heal_l1=bool(pick("auto_heal_l1", True)),
         auto_dispatch_l2=bool(pick("auto_dispatch_l2", False)),
@@ -865,7 +865,7 @@ class OmniEngine:
                 continue
             if self.store.is_muted(task["dedup_key"]):
                 continue
-            if self.store.repo_has_active_pr_task(resolved_repo) or self.store.repo_has_active_pr_task(target):
+            if self.store.repo_has_active_pr_task(resolved_repo, cap=st.per_repo_open_pr_cap) or self.store.repo_has_active_pr_task(target, cap=st.per_repo_open_pr_cap):
                 continue
             try:
                 updated = self.orchestrator.queue_patrol(task, resolved_repo)
@@ -891,7 +891,7 @@ class OmniEngine:
                     severity="warning",
                     repo=target,
                 )
-                break
+                continue
         return dispatched
 
     def ingest_repo_scan(self, payload: dict[str, Any]) -> dict[str, Any]:
@@ -1195,11 +1195,14 @@ class OmniEngine:
         cfg = self.orchestrator.settings()
         today_iso = _utc_now().replace(hour=0, minute=0, second=0, microsecond=0).isoformat()
         metrics = self.store.pipeline_metrics()
+        dispatched_today = self.store.count_dispatched_since(today_iso)
         return {
             "active_sessions": int(metrics.get("active_sessions") or 0),
             "max_concurrent": cfg.ops_max_concurrent,
-            "dispatched_today": self.store.count_dispatched_since(today_iso),
+            "dispatched_today": dispatched_today,
+            "daily_dispatched": dispatched_today,
             "daily_dispatch_budget": st.daily_dispatch_budget,
+            "daily_budget": st.daily_dispatch_budget,
             "per_repo_open_pr_cap": st.per_repo_open_pr_cap,
             "dismiss_cooldown_days": st.dismiss_cooldown_days,
         }

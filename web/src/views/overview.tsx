@@ -10,7 +10,8 @@ import { Link } from "react-router-dom";
 
 import { useMothowlData } from "../context.tsx";
 import { useT } from "../i18n/index.tsx";
-import { AgentLink, IconButton, TierBadge } from "./badges.tsx";
+import type { DispatchRow } from "../types.ts";
+import { AgentLink, AgentStateBadge, IconButton, TierBadge } from "./badges.tsx";
 
 export function OverviewView() {
   const t = useT();
@@ -51,9 +52,23 @@ export function OverviewView() {
   const activeTasks = (overview?.tasks ?? []).filter(
     (task) => task.runner_status !== "done" && task.runner_status !== "archived",
   );
-  const dispatchBySession = new Map(agents?.dispatches.map((row) => [row.session_id, row]));
+  const dispatchByTaskId = new Map<number, DispatchRow>();
+  const dispatchBySession = new Map<string, DispatchRow>();
+  for (const row of agents?.dispatches ?? []) {
+    if (row.task_id != null && !dispatchByTaskId.has(row.task_id)) {
+      dispatchByTaskId.set(row.task_id, row);
+    }
+    if (row.session_id && !dispatchBySession.has(row.session_id)) {
+      dispatchBySession.set(row.session_id, row);
+    }
+  }
   const minTls = overview?.latest_inspection?.min_tls_days;
   const scanning = Boolean(hb?.busy_op);
+  const runnerBase = (overview?.runner?.benchyard_url ?? "").replace(/\/+$/, "");
+  const runnerWs = overview?.runner?.workspace ?? "";
+  const dailyUsed = quota.dispatched_today ?? quota.daily_dispatched ?? 0;
+  const dailyBudget = quota.daily_dispatch_budget ?? quota.daily_budget ?? omni?.settings.daily_dispatch_budget ?? 12;
+  const activeOwls = agents?.active_count ?? agents?.running_count ?? 0;
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4 lg:p-6">
@@ -97,7 +112,7 @@ export function OverviewView() {
         <MetricCard label={t("metricOpenAnomalies")} value={String(pipe?.open_tasks ?? 0)} />
         <MetricCard
           label={t("metricActiveAgents")}
-          value={String(agents?.running_count ?? 0)}
+          value={String(activeOwls)}
           to="/mothowl/agents"
         />
         <MetricCard label={t("metricVerified")} value={String(pipe?.auto_verified_count ?? 0)} />
@@ -107,14 +122,32 @@ export function OverviewView() {
         />
       </section>
 
+      {agents && agents.needs_human_count > 0 ? (
+        <section className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-500/45 bg-amber-500/10 px-3 py-2 text-xs text-amber-900 dark:text-amber-200">
+          <span className="font-medium">
+            {t("fleetNeedsActionBanner", { count: agents.needs_human_count })}
+          </span>
+          <Link to="/mothowl/agents" className="font-semibold underline">
+            {t("fleetOpenQueue")}
+          </Link>
+        </section>
+      ) : agents?.configured ? (
+        <section className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-500/35 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-900 dark:text-emerald-200">
+          <span>{t("fleetNoAction")}</span>
+          <Link to="/mothowl/agents" className="font-medium underline">
+            {t("fleetOpenQueue")}
+          </Link>
+        </section>
+      ) : null}
+
       <section className="rounded-lg border border-border bg-card p-3">
         <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
           <span className="font-medium text-foreground">{t("governorTitle")}</span>
           <div className="flex flex-wrap items-center gap-3 text-muted-foreground">
             <span>
               {t("governorDaily", {
-                used: quota.daily_dispatched ?? 0,
-                budget: quota.daily_budget ?? omni?.settings.daily_dispatch_budget ?? 3,
+                used: dailyUsed,
+                budget: dailyBudget,
               })}
             </span>
             <span>
@@ -153,7 +186,15 @@ export function OverviewView() {
               </thead>
               <tbody className="divide-y divide-border">
                 {activeTasks.map((task) => {
-                  const dispatch = dispatchBySession.get(task.session_id ?? "");
+                  const dispatch =
+                    dispatchByTaskId.get(task.id) ??
+                    (task.session_id ? dispatchBySession.get(task.session_id) : undefined);
+                  const fallbackUrl =
+                    task.session_id && runnerBase && (task.workspace_id || runnerWs)
+                      ? `${runnerBase}/w/${encodeURIComponent(task.workspace_id || runnerWs)}/s/${encodeURIComponent(task.session_id)}`
+                      : undefined;
+                  const agentUrl = dispatch?.session_url || fallbackUrl;
+                  const agentState = dispatch?.state || (task.session_id ? task.runner_status : "");
                   return (
                     <tr key={task.id} className="hover:bg-muted/30">
                       <td className="px-3 py-2 font-mono text-[11px]">{task.target}</td>
@@ -166,10 +207,10 @@ export function OverviewView() {
                       </td>
                       <td className="px-3 py-2 font-mono">{task.hit_count}</td>
                       <td className="px-3 py-2">
-                        <AgentLink
-                          url={dispatch?.session_url}
-                          refLabel={task.ref}
-                        />
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <AgentLink url={agentUrl} refLabel={task.ref} />
+                          {agentState ? <AgentStateBadge state={agentState} /> : null}
+                        </div>
                       </td>
                       <td className="px-3 py-2">
                         <div className="flex items-center justify-end gap-1">

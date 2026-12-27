@@ -180,9 +180,9 @@ D = {
 	}]]
 };
 D.node;
-var O = w(D), 
+var ee = w(D), 
 // node_modules/lucide-react/dist/esm/icons/calendar-clock.mjs
-k = {
+O = {
 	name: "calendar-clock",
 	size: 24,
 	node: [
@@ -214,10 +214,10 @@ k = {
 		}]
 	]
 };
-k.node;
-var ee = w(k), 
+O.node;
+var te = w(O), 
 // node_modules/lucide-react/dist/esm/icons/chart-column.mjs
-A = {
+k = {
 	name: "chart-column",
 	size: 24,
 	node: [
@@ -240,10 +240,10 @@ A = {
 	],
 	aliases: ["bar-chart-3"]
 };
-A.node;
-var j = w(A), 
+k.node;
+var A = w(k), 
 // node_modules/lucide-react/dist/esm/icons/circle-check.mjs
-M = {
+j = {
 	name: "circle-check",
 	size: 24,
 	node: [["circle", {
@@ -257,10 +257,10 @@ M = {
 	}]],
 	aliases: ["check-circle-2"]
 };
-M.node;
-var te = w(M), 
+j.node;
+var M = w(j), 
 // node_modules/lucide-react/dist/esm/icons/circle-pause.mjs
-ne = {
+N = {
 	name: "circle-pause",
 	size: 24,
 	node: [
@@ -287,10 +287,10 @@ ne = {
 	],
 	aliases: ["pause-circle"]
 };
-ne.node;
-var re = w(ne), 
+N.node;
+var ne = w(N), 
 // node_modules/lucide-react/dist/esm/icons/circle-stop.mjs
-ie = {
+P = {
 	name: "circle-stop",
 	size: 24,
 	node: [["circle", {
@@ -308,10 +308,10 @@ ie = {
 	}]],
 	aliases: ["stop-circle"]
 };
-ie.node;
-var N = w(ie), 
+P.node;
+var re = w(P), 
 // node_modules/lucide-react/dist/esm/icons/file-search.mjs
-P = {
+F = {
 	name: "file-search",
 	size: 24,
 	node: [
@@ -335,10 +335,10 @@ P = {
 		}]
 	]
 };
-P.node;
-var ae = w(P), 
+F.node;
+var ie = w(F), 
 // node_modules/lucide-react/dist/esm/icons/flask-conical.mjs
-F = {
+ae = {
 	name: "flask-conical",
 	size: 24,
 	node: [
@@ -356,8 +356,8 @@ F = {
 		}]
 	]
 };
-F.node;
-var I = w(F), 
+ae.node;
+var I = w(ae), 
 // node_modules/lucide-react/dist/esm/icons/git-compare-arrows.mjs
 L = {
 	name: "git-compare-arrows",
@@ -904,7 +904,11 @@ var sr = {
 	waitingPlan: "Plan review",
 	waitingApproval: "Approval",
 	labelRunnerOpsConcurrent: "Patrol & playbook concurrency",
-	labelRunnerItemsConcurrent: "Item concurrency"
+	labelRunnerItemsConcurrent: "Item concurrency",
+	fleetNoAction: "Autonomous parallel fleet active · No action needed",
+	fleetNeedsActionBanner: "{count} dispatches are waiting for your response in Benchyard-CN",
+	fleetOpenQueue: "Open Fleet",
+	fleetAgentModel: "Agent {agent} · Model {model}"
 }, cr = {
 	navGroup: "Owl",
 	navOverview: "全景值守",
@@ -1070,7 +1074,11 @@ var sr = {
 	waitingPlan: "计划审阅",
 	waitingApproval: "审批",
 	labelRunnerOpsConcurrent: "巡检与 Playbook 并发上限",
-	labelRunnerItemsConcurrent: "事项并发上限"
+	labelRunnerItemsConcurrent: "事项并发上限",
+	fleetNoAction: "自动并行值守已启用 · 当前无需人工干预",
+	fleetNeedsActionBanner: "有 {count} 个派发等待你在 Benchyard-CN 回复确认",
+	fleetOpenQueue: "查看舰队",
+	fleetAgentModel: "Agent {agent} · 模型 {model}"
 }, 
 // \0acahti-host/jsx-runtime
 Y = /* @__PURE__ */ t({}, 2);
@@ -1190,7 +1198,7 @@ function Z() {
 	return e;
 }
 // src/views/owl-icon.tsx
-function Q(e) {
+function ri(e) {
 	return /* @__PURE__ */ (0, Y.jsxs)("svg", {
 		xmlns: "http://www.w3.org/2000/svg",
 		width: 24,
@@ -1220,11 +1228,11 @@ function Q(e) {
 	});
 }
 // src/views/badges.tsx
-function ri({ status: e }) {
+function Q({ status: e }) {
 	let t = X(), n = e.toLowerCase();
 	return n === "pass" || n === "approved" || n === "ok" ? /* @__PURE__ */ (0, Y.jsxs)("span", {
 		className: "inline-flex items-center gap-1 rounded-full bg-emerald-500/12 px-2 py-0.5 text-[11px] font-medium text-emerald-700 dark:text-emerald-300",
-		children: [/* @__PURE__ */ (0, Y.jsx)(te, { className: "size-3" }), t(n === "approved" ? "statusApproved" : "statusPass")]
+		children: [/* @__PURE__ */ (0, Y.jsx)(M, { className: "size-3" }), t(n === "approved" ? "statusApproved" : "statusPass")]
 	}) : n === "fail" || n === "rejected" || n === "error" ? /* @__PURE__ */ (0, Y.jsxs)("span", {
 		className: "inline-flex items-center gap-1 rounded-full bg-destructive/12 px-2 py-0.5 text-[11px] font-medium text-destructive",
 		children: [/* @__PURE__ */ (0, Y.jsx)(st, { className: "size-3" }), t(n === "rejected" ? "statusRejected" : "statusFail")]
@@ -1246,16 +1254,16 @@ function ii({ state: e }) {
 		children: [/* @__PURE__ */ (0, Y.jsx)(se, { className: "size-3 animate-spin" }), t("agentStateRunning")]
 	}) : n === "awaiting_approval" || n === "waiting" || n === "blocked" || n === "needs_input" ? /* @__PURE__ */ (0, Y.jsxs)("span", {
 		className: "inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-2 py-0.5 text-[11px] font-medium text-amber-700 dark:text-amber-300",
-		children: [/* @__PURE__ */ (0, Y.jsx)(re, { className: "size-3" }), t("agentStateWaiting")]
+		children: [/* @__PURE__ */ (0, Y.jsx)(ne, { className: "size-3" }), t("agentStateWaiting")]
 	}) : n === "stopped" || n === "interrupted" || n === "failed" ? /* @__PURE__ */ (0, Y.jsxs)("span", {
 		className: "inline-flex items-center gap-1 rounded-full bg-destructive/12 px-2 py-0.5 text-[11px] font-medium text-destructive",
-		children: [/* @__PURE__ */ (0, Y.jsx)(N, { className: "size-3" }), t(n === "failed" ? "agentStateFailed" : "agentStateStopped")]
+		children: [/* @__PURE__ */ (0, Y.jsx)(re, { className: "size-3" }), t(n === "failed" ? "agentStateFailed" : "agentStateStopped")]
 	}) : n === "archived" ? /* @__PURE__ */ (0, Y.jsx)("span", {
 		className: "inline-flex items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground",
 		children: t("agentStateArchived")
 	}) : n === "done" || n === "completed" ? /* @__PURE__ */ (0, Y.jsxs)("span", {
 		className: "inline-flex items-center gap-1 rounded-full bg-primary/10 px-2 py-0.5 text-[11px] font-medium text-primary",
-		children: [/* @__PURE__ */ (0, Y.jsx)(te, { className: "size-3" }), t("agentStateDone")]
+		children: [/* @__PURE__ */ (0, Y.jsx)(M, { className: "size-3" }), t("agentStateDone")]
 	}) : /* @__PURE__ */ (0, Y.jsx)("span", {
 		className: "inline-flex items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground",
 		children: t(n === "queued" ? "agentStateQueued" : "agentStateIdle")
@@ -1296,7 +1304,7 @@ function si({ url: e, refLabel: t }) {
 		rel: "noopener noreferrer",
 		"aria-label": n("agentLinkLabel", { id: t }),
 		className: "inline-flex items-center gap-1 rounded-md border border-border bg-muted/50 px-1.5 py-0.5 font-mono text-[11px] font-medium text-foreground hover:border-ring hover:bg-accent",
-		children: [/* @__PURE__ */ (0, Y.jsx)(Q, { className: "size-3" }), /* @__PURE__ */ (0, Y.jsx)("span", { children: t })]
+		children: [/* @__PURE__ */ (0, Y.jsx)(ri, { className: "size-3" }), /* @__PURE__ */ (0, Y.jsx)("span", { children: t })]
 	}) : /* @__PURE__ */ (0, Y.jsx)("span", {
 		className: "text-xs text-muted-foreground",
 		children: n("metricDash")
@@ -1332,7 +1340,7 @@ function ui() {
 		children: [
 			/* @__PURE__ */ (0, Y.jsxs)("header", {
 				className: "flex items-center gap-3 border-b border-border pb-3",
-				children: [/* @__PURE__ */ (0, Y.jsx)(Q, { className: "size-7 shrink-0 text-primary" }), /* @__PURE__ */ (0, Y.jsxs)("div", { children: [/* @__PURE__ */ (0, Y.jsx)("h1", {
+				children: [/* @__PURE__ */ (0, Y.jsx)(ri, { className: "size-7 shrink-0 text-primary" }), /* @__PURE__ */ (0, Y.jsxs)("div", { children: [/* @__PURE__ */ (0, Y.jsx)("h1", {
 					className: "text-base font-semibold tracking-tight",
 					children: e("titleAgents")
 				}), /* @__PURE__ */ (0, Y.jsx)("p", {
@@ -1388,7 +1396,7 @@ function ui() {
 								children: [
 									e("fleetOpenAttention"),
 									" ",
-									/* @__PURE__ */ (0, Y.jsx)(O, {
+									/* @__PURE__ */ (0, Y.jsx)(ee, {
 										className: "size-3.5",
 										"aria-hidden": "true"
 									})
@@ -1434,6 +1442,10 @@ function ui() {
 						})
 					]
 				}),
+				t.configured && t.needs_human_count === 0 && /* @__PURE__ */ (0, Y.jsx)("p", {
+					className: "rounded-md border border-emerald-500/35 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-900 dark:text-emerald-200",
+					children: e("fleetNoAction")
+				}),
 				!t.configured && /* @__PURE__ */ (0, Y.jsxs)("p", {
 					className: "rounded-md border border-border px-3 py-2 text-sm text-muted-foreground",
 					children: [
@@ -1473,7 +1485,11 @@ function ui() {
 											" · ",
 											e(ci[t.source_kind]),
 											" · ",
-											t.target
+											t.target,
+											t.agent || t.model ? /* @__PURE__ */ (0, Y.jsxs)("span", { children: [" · ", e("fleetAgentModel", {
+												agent: t.agent || "—",
+												model: t.model || "—"
+											})] }) : null
 										]
 									}),
 									t.last_error && /* @__PURE__ */ (0, Y.jsx)("p", {
@@ -1483,7 +1499,7 @@ function ui() {
 								]
 							}), /* @__PURE__ */ (0, Y.jsxs)("div", {
 								className: "flex shrink-0 items-center gap-2",
-								children: [/* @__PURE__ */ (0, Y.jsx)(ii, { state: t.state }), n && /* @__PURE__ */ (0, Y.jsx)(O, {
+								children: [/* @__PURE__ */ (0, Y.jsx)(ii, { state: t.state }), n && /* @__PURE__ */ (0, Y.jsx)(ee, {
 									className: "size-4 text-muted-foreground",
 									"aria-hidden": "true"
 								})]
@@ -1523,9 +1539,9 @@ import * as ta from "/_plugin-sdk/session.js";
 n(ea, ta);
 // src/views/governance.tsx
 function na() {
-	let e = X(), { me: t } = (0, ea.useSession)(), { overview: n, omni: r, runner: i, refresh: a } = Z(), [o, s] = (0, d.useState)("prod_deploy"), [c, l] = (0, d.useState)(null), [u, f] = (0, d.useState)(i?.enabled ?? !0), [p, m] = (0, d.useState)(i?.benchyard_url ?? ""), [h, g] = (0, d.useState)(i?.workspace ?? ""), [_, v] = (0, d.useState)(i?.folder ?? "mothowl"), [y, b] = (0, d.useState)(i?.agent ?? ""), [x, S] = (0, d.useState)(i?.model ?? ""), [C, w] = (0, d.useState)(i?.effort ?? ""), [T, E] = (0, d.useState)(i?.project_root ?? "/workspace/project"), [D, O] = (0, d.useState)(i?.items_max_concurrent ?? 6), [k, A] = (0, d.useState)(i?.ops_max_concurrent ?? 4), [j, M] = (0, d.useState)(""), [te, ne] = (0, d.useState)(!1), [re, ie] = (0, d.useState)(!1), [N, P] = (0, d.useState)(null), [ae, F] = (0, d.useState)(""), [I, L] = (0, d.useState)(r?.settings.daily_dispatch_budget ?? 3), [oe, R] = (0, d.useState)(r?.settings.per_repo_open_pr_cap ?? 1), [se, z] = (0, d.useState)(r?.settings.dismiss_cooldown_days ?? 14), [B, V] = (0, d.useState)(r?.settings.auto_heal_l1 ?? !0), [H, le] = (0, d.useState)(r?.settings.auto_dispatch_l2 ?? !1);
+	let e = X(), { me: t } = (0, ea.useSession)(), { overview: n, omni: r, runner: i, refresh: a } = Z(), [o, s] = (0, d.useState)("prod_deploy"), [c, l] = (0, d.useState)(null), [u, f] = (0, d.useState)(i?.enabled ?? !0), [p, m] = (0, d.useState)(i?.benchyard_url ?? ""), [h, g] = (0, d.useState)(i?.workspace ?? ""), [_, v] = (0, d.useState)(i?.folder ?? "mothowl"), [y, b] = (0, d.useState)(i?.agent ?? ""), [x, S] = (0, d.useState)(i?.model ?? ""), [C, w] = (0, d.useState)(i?.effort ?? ""), [T, E] = (0, d.useState)(i?.project_root ?? "/workspace/project"), [D, ee] = (0, d.useState)(i?.items_max_concurrent ?? 6), [O, k] = (0, d.useState)(i?.ops_max_concurrent ?? 4), [A, j] = (0, d.useState)(""), [M, N] = (0, d.useState)(!1), [ne, P] = (0, d.useState)(!1), [re, F] = (0, d.useState)(null), [ie, ae] = (0, d.useState)(""), [I, L] = (0, d.useState)(r?.settings.daily_dispatch_budget ?? 12), [oe, R] = (0, d.useState)(r?.settings.per_repo_open_pr_cap ?? 1), [se, z] = (0, d.useState)(r?.settings.dismiss_cooldown_days ?? 14), [B, V] = (0, d.useState)(r?.settings.auto_heal_l1 ?? !0), [H, le] = (0, d.useState)(r?.settings.auto_dispatch_l2 ?? !1);
 	(0, d.useEffect)(() => {
-		i && (f(i.enabled), m(i.benchyard_url), g(i.workspace), v(i.folder || "mothowl"), b(i.agent || ""), S(i.model || ""), w(i.effort || ""), E(i.project_root || "/workspace/project"), O(i.items_max_concurrent ?? 6), A(i.ops_max_concurrent ?? 4));
+		i && (f(i.enabled), m(i.benchyard_url), g(i.workspace), v(i.folder || "mothowl"), b(i.agent || ""), S(i.model || ""), w(i.effort || ""), E(i.project_root || "/workspace/project"), ee(i.items_max_concurrent ?? 6), k(i.ops_max_concurrent ?? 4));
 	}, [i]), (0, d.useEffect)(() => {
 		r?.settings && (L(r.settings.daily_dispatch_budget), R(r.settings.per_repo_open_pr_cap), z(r.settings.dismiss_cooldown_days), V(r.settings.auto_heal_l1), le(r.settings.auto_dispatch_l2));
 	}, [r?.settings]);
@@ -1551,45 +1567,45 @@ function na() {
 				effort: C.trim(),
 				project_root: T.trim() || "/workspace/project",
 				items_max_concurrent: D,
-				ops_max_concurrent: k,
-				...j.trim() ? { token: j.trim() } : {},
-				...te ? { clear_token: !0 } : {}
-			}), M(""), ne(!1), P(null), K.toast.success(e("toastRunnerSaved")), await a();
+				ops_max_concurrent: O,
+				...A.trim() ? { token: A.trim() } : {},
+				...M ? { clear_token: !0 } : {}
+			}), j(""), N(!1), F(null), K.toast.success(e("toastRunnerSaved")), await a();
 		} catch (t) {
 			K.toast.error(e("toastError", { msg: t.message }));
 		}
 	}
 	async function de() {
-		ie(!0), P(null);
+		P(!0), F(null);
 		try {
 			let t = await sn();
-			t.status === "ok" ? P({
+			t.status === "ok" ? F({
 				ok: !0,
 				text: e("runnerTestOk", {
 					ws: t.workspace_name || t.workspace_id || h || "ok",
 					state: t.online ? e("runnerOnline") : t.phase || "ok"
 				})
-			}) : P({
+			}) : F({
 				ok: !1,
 				text: t.error || t.status
 			});
 		} catch (e) {
-			P({
+			F({
 				ok: !1,
 				text: e.message
 			});
 		} finally {
-			ie(!1);
+			P(!1);
 		}
 	}
 	async function et(t) {
-		F(t);
+		ae(t);
 		try {
 			await cn(t), K.toast.success(e("toastScheduleTriggered", { id: t })), await a();
 		} catch (t) {
 			K.toast.error(e("toastError", { msg: t.message }));
 		} finally {
-			F("");
+			ae("");
 		}
 	}
 	async function tt(t) {
@@ -1627,8 +1643,8 @@ function na() {
 						className: "flex flex-wrap items-center justify-between gap-2",
 						children: [/* @__PURE__ */ (0, Y.jsxs)("h2", {
 							className: "flex items-center gap-1.5 text-sm font-medium",
-							children: [/* @__PURE__ */ (0, Y.jsx)(Q, { className: "size-4" }), e("runnerTitle")]
-						}), /* @__PURE__ */ (0, Y.jsx)(ri, { status: i?.active_backend === "benchyard_mcp" ? "ok" : "pending" })]
+							children: [/* @__PURE__ */ (0, Y.jsx)(ri, { className: "size-4" }), e("runnerTitle")]
+						}), /* @__PURE__ */ (0, Y.jsx)(Q, { status: i?.active_backend === "benchyard_mcp" ? "ok" : "pending" })]
 					}),
 					/* @__PURE__ */ (0, Y.jsx)("p", {
 						className: "mt-1 text-xs text-muted-foreground",
@@ -1685,8 +1701,8 @@ function na() {
 								}), /* @__PURE__ */ (0, Y.jsx)("input", {
 									type: "password",
 									autoComplete: "new-password",
-									value: j,
-									onChange: (e) => M(e.target.value),
+									value: A,
+									onChange: (e) => j(e.target.value),
 									placeholder: i?.has_token ? e("placeholderTokenKeep") : e("placeholderTokenNew"),
 									className: "rounded-md border border-input bg-background px-2.5 py-1.5 font-mono text-xs"
 								})]
@@ -1765,8 +1781,8 @@ function na() {
 									type: "number",
 									min: 1,
 									max: 20,
-									value: k,
-									onChange: (e) => A(Number(e.target.value)),
+									value: O,
+									onChange: (e) => k(Number(e.target.value)),
 									className: "rounded-md border border-input bg-background px-2.5 py-1.5 font-mono text-xs"
 								})]
 							}),
@@ -1780,7 +1796,7 @@ function na() {
 									min: 1,
 									max: 20,
 									value: D,
-									onChange: (e) => O(Number(e.target.value)),
+									onChange: (e) => ee(Number(e.target.value)),
 									className: "rounded-md border border-input bg-background px-2.5 py-1.5 font-mono text-xs"
 								})]
 							}),
@@ -1788,27 +1804,27 @@ function na() {
 								className: "flex items-center gap-2 self-end pb-1.5 text-xs",
 								children: [/* @__PURE__ */ (0, Y.jsx)("input", {
 									type: "checkbox",
-									checked: te,
-									onChange: (e) => ne(e.target.checked)
+									checked: M,
+									onChange: (e) => N(e.target.checked)
 								}), /* @__PURE__ */ (0, Y.jsx)("span", { children: e("labelClearToken") })]
 							}) : /* @__PURE__ */ (0, Y.jsx)("div", {}),
 							/* @__PURE__ */ (0, Y.jsxs)("div", {
 								className: "flex flex-wrap items-center justify-end gap-2 sm:col-span-2 lg:col-span-3",
 								children: [/* @__PURE__ */ (0, Y.jsx)("button", {
 									type: "button",
-									disabled: re,
+									disabled: ne,
 									onClick: () => void de(),
 									className: "rounded-md border border-input bg-background px-3 py-1.5 text-xs font-medium hover:bg-accent disabled:opacity-50",
-									children: e(re ? "actionTestingRunner" : "actionTestRunner")
+									children: e(ne ? "actionTestingRunner" : "actionTestRunner")
 								}), /* @__PURE__ */ (0, Y.jsx)("button", {
 									type: "submit",
 									className: "rounded-md bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground hover:opacity-90",
 									children: e("actionSaveRunner")
 								})]
 							}),
-							N ? /* @__PURE__ */ (0, Y.jsx)("div", {
-								className: `rounded-md px-3 py-2 text-xs sm:col-span-2 lg:col-span-3 ${N.ok ? "border border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300" : "border border-destructive/30 bg-destructive/10 text-destructive"}`,
-								children: N.text
+							re ? /* @__PURE__ */ (0, Y.jsx)("div", {
+								className: `rounded-md px-3 py-2 text-xs sm:col-span-2 lg:col-span-3 ${re.ok ? "border border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300" : "border border-destructive/30 bg-destructive/10 text-destructive"}`,
+								children: re.text
 							}) : null
 						]
 					}) : /* @__PURE__ */ (0, Y.jsxs)("div", {
@@ -1874,7 +1890,7 @@ function na() {
 					children: [
 						/* @__PURE__ */ (0, Y.jsxs)("h2", {
 							className: "flex items-center gap-1.5 text-sm font-medium",
-							children: [/* @__PURE__ */ (0, Y.jsx)(ee, { className: "size-4" }), e("schedulesTitle")]
+							children: [/* @__PURE__ */ (0, Y.jsx)(te, { className: "size-4" }), e("schedulesTitle")]
 						}),
 						n?.schedule_error ? /* @__PURE__ */ (0, Y.jsx)("p", {
 							className: "mt-2 text-xs text-destructive",
@@ -1898,7 +1914,7 @@ function na() {
 									})]
 								}), t?.admin ? /* @__PURE__ */ (0, Y.jsxs)("button", {
 									type: "button",
-									disabled: ae === n.id,
+									disabled: ie === n.id,
 									onClick: () => void et(n.id),
 									className: "inline-flex items-center gap-1 rounded-md border border-input bg-background px-2.5 py-1 text-[11px] font-medium hover:bg-accent disabled:opacity-50",
 									children: [/* @__PURE__ */ (0, Y.jsx)(ce, { className: "size-3" }), e("actionRunSchedule")]
@@ -2271,7 +2287,9 @@ function ia() {
 			children: e("retry")
 		})]
 	});
-	let d = n?.pipeline, f = n?.heartbeat, p = r?.quota_usage ?? n?.omni_summary?.quota ?? {}, m = (n?.tasks ?? []).filter((e) => e.runner_status !== "done" && e.runner_status !== "archived"), h = new Map(i?.dispatches.map((e) => [e.session_id, e])), g = n?.latest_inspection?.min_tls_days, _ = !!f?.busy_op;
+	let d = n?.pipeline, f = n?.heartbeat, p = r?.quota_usage ?? n?.omni_summary?.quota ?? {}, m = (n?.tasks ?? []).filter((e) => e.runner_status !== "done" && e.runner_status !== "archived"), h = /* @__PURE__ */ new Map(), g = /* @__PURE__ */ new Map();
+	for (let e of i?.dispatches ?? []) e.task_id != null && !h.has(e.task_id) && h.set(e.task_id, e), e.session_id && !g.has(e.session_id) && g.set(e.session_id, e);
+	let _ = n?.latest_inspection?.min_tls_days, v = !!f?.busy_op, y = (n?.runner?.benchyard_url ?? "").replace(/\/+$/, ""), b = n?.runner?.workspace ?? "", x = p.dispatched_today ?? p.daily_dispatched ?? 0, S = p.daily_dispatch_budget ?? p.daily_budget ?? r?.settings.daily_dispatch_budget ?? 12, C = i?.active_count ?? i?.running_count ?? 0;
 	return /* @__PURE__ */ (0, Y.jsxs)("div", {
 		className: "flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4 lg:p-6",
 		children: [
@@ -2286,7 +2304,7 @@ function ia() {
 							children: e("titleOverview")
 						}), /* @__PURE__ */ (0, Y.jsxs)("span", {
 							className: "inline-flex items-center gap-1.5 rounded-full bg-emerald-500/12 px-2 py-0.5 text-[11px] font-medium text-emerald-700 dark:text-emerald-300",
-							children: [/* @__PURE__ */ (0, Y.jsx)("span", { className: "size-1.5 rounded-full bg-emerald-500" }), _ ? e("statusScanning", { op: f?.busy_op ?? "" }) : e("statusAlive")]
+							children: [/* @__PURE__ */ (0, Y.jsx)("span", { className: "size-1.5 rounded-full bg-emerald-500" }), v ? e("statusScanning", { op: f?.busy_op ?? "" }) : e("statusAlive")]
 						})]
 					}), /* @__PURE__ */ (0, Y.jsx)("p", {
 						className: "text-xs text-muted-foreground",
@@ -2297,7 +2315,7 @@ function ia() {
 					children: [
 						t?.admin ? /* @__PURE__ */ (0, Y.jsxs)(Y.Fragment, { children: [/* @__PURE__ */ (0, Y.jsx)($, {
 							label: e("actionInspect"),
-							disabled: _,
+							disabled: v,
 							onClick: () => void c(),
 							children: /* @__PURE__ */ (0, Y.jsx)(dt, { className: "size-4" })
 						}), /* @__PURE__ */ (0, Y.jsx)($, {
@@ -2329,7 +2347,7 @@ function ia() {
 					}),
 					/* @__PURE__ */ (0, Y.jsx)(aa, {
 						label: e("metricActiveAgents"),
-						value: String(i?.running_count ?? 0),
+						value: String(C),
 						to: "/mothowl/agents"
 					}),
 					/* @__PURE__ */ (0, Y.jsx)(aa, {
@@ -2338,10 +2356,28 @@ function ia() {
 					}),
 					/* @__PURE__ */ (0, Y.jsx)(aa, {
 						label: e("metricMinTls"),
-						value: g == null ? e("metricDash") : e("metricDays", { days: g })
+						value: _ == null ? e("metricDash") : e("metricDays", { days: _ })
 					})
 				]
 			}),
+			i && i.needs_human_count > 0 ? /* @__PURE__ */ (0, Y.jsxs)("section", {
+				className: "flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-500/45 bg-amber-500/10 px-3 py-2 text-xs text-amber-900 dark:text-amber-200",
+				children: [/* @__PURE__ */ (0, Y.jsx)("span", {
+					className: "font-medium",
+					children: e("fleetNeedsActionBanner", { count: i.needs_human_count })
+				}), /* @__PURE__ */ (0, Y.jsx)(G.Link, {
+					to: "/mothowl/agents",
+					className: "font-semibold underline",
+					children: e("fleetOpenQueue")
+				})]
+			}) : i?.configured ? /* @__PURE__ */ (0, Y.jsxs)("section", {
+				className: "flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-500/35 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-900 dark:text-emerald-200",
+				children: [/* @__PURE__ */ (0, Y.jsx)("span", { children: e("fleetNoAction") }), /* @__PURE__ */ (0, Y.jsx)(G.Link, {
+					to: "/mothowl/agents",
+					className: "font-medium underline",
+					children: e("fleetOpenQueue")
+				})]
+			}) : null,
 			/* @__PURE__ */ (0, Y.jsx)("section", {
 				className: "rounded-lg border border-border bg-card p-3",
 				children: /* @__PURE__ */ (0, Y.jsxs)("div", {
@@ -2353,8 +2389,8 @@ function ia() {
 						className: "flex flex-wrap items-center gap-3 text-muted-foreground",
 						children: [
 							/* @__PURE__ */ (0, Y.jsx)("span", { children: e("governorDaily", {
-								used: p.daily_dispatched ?? 0,
-								budget: p.daily_budget ?? r?.settings.daily_dispatch_budget ?? 3
+								used: x,
+								budget: S
 							}) }),
 							/* @__PURE__ */ (0, Y.jsx)("span", { children: e("governorPerRepo", { cap: p.per_repo_open_pr_cap ?? r?.settings.per_repo_open_pr_cap ?? 1 }) }),
 							/* @__PURE__ */ (0, Y.jsx)("span", { children: e("governorCooldown", { days: p.dismiss_cooldown_days ?? r?.settings.dismiss_cooldown_days ?? 14 }) })
@@ -2411,7 +2447,7 @@ function ia() {
 						}), /* @__PURE__ */ (0, Y.jsx)("tbody", {
 							className: "divide-y divide-border",
 							children: m.map((t) => {
-								let n = h.get(t.session_id ?? "");
+								let n = h.get(t.id) ?? (t.session_id ? g.get(t.session_id) : void 0), r = t.session_id && y && (t.workspace_id || b) ? `${y}/w/${encodeURIComponent(t.workspace_id || b)}/s/${encodeURIComponent(t.session_id)}` : void 0, i = n?.session_url || r, a = n?.state || (t.session_id ? t.runner_status : "");
 								return /* @__PURE__ */ (0, Y.jsxs)("tr", {
 									className: "hover:bg-muted/30",
 									children: [
@@ -2439,9 +2475,12 @@ function ia() {
 										}),
 										/* @__PURE__ */ (0, Y.jsx)("td", {
 											className: "px-3 py-2",
-											children: /* @__PURE__ */ (0, Y.jsx)(si, {
-												url: n?.session_url,
-												refLabel: t.ref
+											children: /* @__PURE__ */ (0, Y.jsxs)("div", {
+												className: "flex flex-wrap items-center gap-1.5",
+												children: [/* @__PURE__ */ (0, Y.jsx)(si, {
+													url: i,
+													refLabel: t.ref
+												}), a ? /* @__PURE__ */ (0, Y.jsx)(ii, { state: a }) : null]
 											})
 										}),
 										/* @__PURE__ */ (0, Y.jsx)("td", {
@@ -2511,7 +2550,7 @@ function oa() {
 							title: e("actionOpenMetrics"),
 							"aria-label": e("actionOpenMetrics"),
 							className: "inline-flex size-8 items-center justify-center rounded-md border border-input bg-background text-foreground hover:bg-accent",
-							children: /* @__PURE__ */ (0, Y.jsx)(j, { className: "size-4" })
+							children: /* @__PURE__ */ (0, Y.jsx)(A, { className: "size-4" })
 						}),
 						/* @__PURE__ */ (0, Y.jsx)($, {
 							label: e("actionRefresh"),
@@ -2536,7 +2575,7 @@ function oa() {
 								className: "truncate text-[11px] text-muted-foreground",
 								children: t.transport
 							})]
-						}), /* @__PURE__ */ (0, Y.jsx)(ri, { status: t.status })]
+						}), /* @__PURE__ */ (0, Y.jsx)(Q, { status: t.status })]
 					}), /* @__PURE__ */ (0, Y.jsxs)("div", {
 						className: "mt-2 flex items-center gap-3 font-mono text-[11px] text-muted-foreground",
 						children: [
@@ -2606,7 +2645,7 @@ function oa() {
 										}),
 										/* @__PURE__ */ (0, Y.jsx)("td", {
 											className: "px-3 py-2",
-											children: /* @__PURE__ */ (0, Y.jsx)(ri, { status: t.status })
+											children: /* @__PURE__ */ (0, Y.jsx)(Q, { status: t.status })
 										}),
 										/* @__PURE__ */ (0, Y.jsx)("td", {
 											className: "px-3 py-2 font-mono",
@@ -2754,7 +2793,7 @@ function sa() {
 									children: e.tag_or_sha
 								})
 							]
-						}), /* @__PURE__ */ (0, Y.jsx)(ri, { status: e.status })]
+						}), /* @__PURE__ */ (0, Y.jsx)(Q, { status: e.status })]
 					}, `${e.repo}-${e.tag_or_sha}-${t}`))
 				})]
 			})
@@ -2801,14 +2840,14 @@ function la() {
 		{
 			to: "/mothowl/agents",
 			label: e("navAgents"),
-			icon: /* @__PURE__ */ (0, Y.jsx)(Q, {}),
+			icon: /* @__PURE__ */ (0, Y.jsx)(ri, {}),
 			badge: s || o,
 			attention: s > 0
 		},
 		{
 			to: "/mothowl/logs",
 			label: e("navLogs"),
-			icon: /* @__PURE__ */ (0, Y.jsx)(ae, {}),
+			icon: /* @__PURE__ */ (0, Y.jsx)(ie, {}),
 			badge: c
 		},
 		{

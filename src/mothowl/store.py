@@ -254,6 +254,19 @@ class LifecycleStore:
             ):
                 if col not in existing_cols:
                     self._conn.execute(f"ALTER TABLE ops_tasks ADD COLUMN {col} {col_def}")
+            # Reset pre-v0.11 zombie rows and pre-session failed starts so the governor can retry them.
+            self._conn.execute(
+                """UPDATE ops_tasks
+                   SET runner_status='open', runner_backend='', session_id='', workspace_id='',
+                       session_title='', acahti_item_id=NULL, dispatched_at='', last_error=''
+                   WHERE (
+                       runner_status IN ('queued','running','idle','blocked','failed')
+                       AND runner_backend <> 'benchyard_mcp'
+                       AND NOT EXISTS (SELECT 1 FROM dispatches WHERE task_id = ops_tasks.id)
+                   ) OR (
+                       runner_status = 'failed' AND session_id = ''
+                   )"""
+            )
             self._conn.commit()
 
     def enqueue_dispatch(
@@ -733,26 +746,53 @@ class LifecycleStore:
             )
             self._conn.commit()
 
-    def repo_has_active_pr_task(self, target: str) -> bool:
-        """Return True if target already holds an active dispatched Benchyard PR session."""
+    def repo_has_active_pr_task(self, target: str, *, cap: int = 1) -> bool:
+        """Return True if target already holds at least cap active dispatched patrol sessions."""
         norm = target.strip().lower()
         if not norm:
             return False
+        limit = max(1, int(cap))
         with self._lock:
-            rows = self._conn.execute(
-                "SELECT target FROM ops_tasks WHERE runner_status IN ('queued','running','idle','blocked') "
-                "AND (session_id != '' OR acahti_item_id IS NOT NULL OR runner_backend = 'benchyard_mcp')"
-            ).fetchall()
-        return any(str(r["target"]).strip().lower() == norm for r in rows)
+            disp_cnt = int(
+                self._conn.execute(
+                    """SELECT COUNT(*) FROM dispatches
+                       LEFT JOIN ops_tasks AS t ON t.id = dispatches.task_id
+                       WHERE dispatches.source_kind = 'patrol'
+                         AND (
+                             LOWER(dispatches.target) = ?
+                             OR LOWER(COALESCE(json_extract(dispatches.brief_json, '$.resolved_repo'), '')) = ?
+                         )
+                         AND (
+                             dispatches.state NOT IN ('failed', 'archived')
+                             OR (
+                                 dispatches.state = 'archived'
+                                 AND dispatches.session_id <> ''
+                                 AND t.runner_status IN ('queued', 'running', 'idle', 'blocked')
+                             )
+                         )""",
+                    (norm, norm),
+                ).fetchone()[0]
+            )
+            legacy_cnt = int(
+                self._conn.execute(
+                    """SELECT COUNT(*) FROM ops_tasks
+                       WHERE LOWER(target) = ?
+                         AND runner_status IN ('queued', 'running', 'idle', 'blocked')
+                         AND runner_backend = 'benchyard_mcp'
+                         AND NOT EXISTS (SELECT 1 FROM dispatches WHERE task_id = ops_tasks.id)""",
+                    (norm,),
+                ).fetchone()[0]
+            )
+        return (disp_cnt + legacy_cnt) >= limit
 
     def count_dispatched_since(self, since_iso: str) -> int:
-        """Count patrol dispatches reserved or started since the daily budget reset."""
+        """Count patrol dispatches actually started or actively queued since the daily reset."""
         with self._lock:
             row = self._conn.execute(
-                "SELECT COUNT(*) FROM ops_tasks "
-                "WHERE (session_id != '' OR acahti_item_id IS NOT NULL "
-                "OR (runner_backend='benchyard_mcp' AND dispatched_at != '')) "
-                "AND COALESCE(NULLIF(dispatched_at, ''), updated_at) >= ?",
+                """SELECT COUNT(*) FROM dispatches
+                   WHERE source_kind = 'patrol'
+                     AND (session_id <> '' OR state IN ('queued', 'running', 'awaiting_approval'))
+                     AND COALESCE(NULLIF(started_at, ''), created_at) >= ?""",
                 (since_iso,),
             ).fetchone()
         return int(row[0]) if row is not None else 0

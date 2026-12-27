@@ -67,19 +67,14 @@ def format_session_title(task: dict[str, Any]) -> str:
     return raw[:72] + "…" if len(raw) > 73 else raw
 
 
+_DEFAULT_CURSOR_MODEL = "composer-2.5[fast=true]"
+
+
 def select_model(task: dict[str, Any], settings: "RunnerSettings") -> tuple[str, str]:
-    """Route routine hygiene to Cursor and complex or playbook work to Codex."""
+    """Default autonomous dispatches to Cursor's fast pool with quota fallback to Codex."""
     if settings.agent or settings.model:
         return settings.agent, settings.model
-    hygiene_categories = {
-        "policy-bundle", "dockerfile-base", "frontend-i18n", "log-volume",
-        "tls", "dependency-skew", "branch-hygiene",
-    }
-    category = str(task.get("category") or "").lower()
-    priority = str(task.get("priority") or "P2").upper()
-    if task.get("source_kind") != "playbook" and category in hygiene_categories and priority not in {"P0", "P1"}:
-        return "cursor", "composer-2.5"
-    return "codex", ""
+    return "cursor", _DEFAULT_CURSOR_MODEL
 
 
 def build_task_prompt(task: dict[str, Any], project_root: str = "") -> str:
@@ -117,6 +112,8 @@ def build_task_prompt(task: dict[str, Any], project_root: str = "") -> str:
             prompt.append(f"Evidence: {evidence[:2500]}")
         if task.get("resolved_repo"):
             prompt.append(f"Repository: {task['resolved_repo']}")
+        if task.get("probe_target") and task.get("probe_target") != task.get("target"):
+            prompt.append(f"Original target: {task['probe_target']}")
     if kind == "playbook":
         prompt.append("Follow the target playbook's MCP/Rungent skill docs and verify with smoke tests.")
         if task.get("playbook_url"):
@@ -317,7 +314,7 @@ def save_runner_overrides(path: str | Path, updates: dict[str, Any]) -> None:
 class BenchyardMCPClient:
     """Streamable HTTP client for Benchyard's /api/mcp endpoint."""
 
-    def __init__(self, base_url: str, token: str, timeout_s: float = 20.0) -> None:
+    def __init__(self, base_url: str, token: str, timeout_s: float = 90.0) -> None:
         self.base_url = validate_https_or_local_url(base_url)
         self.token = token.strip()
         self.timeout_s = timeout_s
@@ -737,7 +734,13 @@ class MothowlOrchestrator:
     def queue_patrol(self, task: dict[str, Any], repo: str) -> dict[str, Any]:
         if classify_action(_action_for_task(task)).level == AutonomyLevel.BLOCKED:
             raise PermissionError("Mothowl safety guard blocked this patrol dispatch")
-        brief = {**task, "source_kind": "patrol", "resolved_repo": repo}
+        brief = {
+            **task,
+            "target": repo or task["target"],
+            "probe_target": task["target"],
+            "source_kind": "patrol",
+            "resolved_repo": repo,
+        }
         with self._dispatch_lock:
             current = self.store.latest_dispatch(task["ref"])
             if current and current["state"] not in _TERMINAL_STATES:
@@ -958,7 +961,7 @@ class MothowlOrchestrator:
         self.store.update_dispatch(
             row["id"], state="queued", session_id="", session_url="", workspace_id="",
             waiting_kind="", waiting_prompt="", idle_since=None, agent=replacement,
-            model="composer-2.5" if replacement == "cursor" else "", fallback_used=1,
+            model=_DEFAULT_CURSOR_MODEL if replacement == "cursor" else "", fallback_used=1,
         )
 
     def _sync_session(
@@ -1043,14 +1046,14 @@ class MothowlOrchestrator:
                 if retried or not _QUOTA_ERR_RE.search(str(exc)):
                     raise
                 agent = "codex" if agent == "cursor" else "cursor"
-                model = "composer-2.5" if agent == "cursor" else ""
+                model = _DEFAULT_CURSOR_MODEL if agent == "cursor" else ""
                 self.store.update_dispatch(row["id"], agent=agent, model=model, fallback_used=1)
                 started = client.start_session(brief, cfg, agent=agent, model=model)
         except Exception as exc:
             error = sanitize_runner_text(str(exc), 240)
             self.store.update_dispatch(row["id"], state="failed", last_error=error)
             if row["task_id"]:
-                self.store.update_task(row["task_id"], runner_status="failed", last_error=error)
+                self.store.update_task(row["task_id"], runner_status="open", session_id="", last_error=error)
             return
 
         self.store.update_dispatch(
@@ -1117,10 +1120,13 @@ class MothowlOrchestrator:
     def _attention(self, rows: list[dict[str, Any]]) -> dict[str, Any]:
         waiting = [self._public(row, _ATTENTION_FIELDS) for row in rows if row["state"] == "awaiting_approval"]
         running = [row for row in rows if row["state"] == "running"]
+        queued = sum(row["state"] == "queued" for row in rows)
         items_running = sum(row["source_kind"] == "item" for row in running)
         return {
             "needs_human_count": len(waiting), "attention_items": waiting,
-            "running_count": len(running), "items_running": items_running,
+            "running_count": len(running), "queued_count": queued,
+            "active_count": len(running) + queued + len(waiting),
+            "items_running": items_running,
             "ops_running": len(running) - items_running,
         }
 

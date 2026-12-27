@@ -73,6 +73,11 @@ export function AgentsView() {
             <FleetMetric label={t("fleetItemLane")} value={`${agents.items_running} / ${agents.items_max_concurrent}`} />
             <FleetMetric label={t("fleetOpsLane")} value={`${agents.ops_running} / ${agents.ops_max_concurrent}`} />
           </div>
+          {agents.configured && agents.needs_human_count === 0 && (
+            <p className="rounded-md border border-emerald-500/35 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-900 dark:text-emerald-200">
+              {t("fleetNoAction")}
+            </p>
+          )}
           {!agents.configured && (
             <p className="rounded-md border border-border px-3 py-2 text-sm text-muted-foreground">
               {t("fleetUnconfigured")} <Link to="/mothowl/governance" className="font-medium text-primary underline">{t("navGovernance")}</Link>
@@ -93,6 +98,9 @@ export function AgentsView() {
                         <div className="break-words text-sm font-medium">{dispatch.title}</div>
                         <div className="mt-1 break-words text-xs text-muted-foreground">
                           {dispatch.ref} · {t(sourceLabels[dispatch.source_kind])} · {dispatch.target}
+                          {(dispatch.agent || dispatch.model) ? (
+                            <span> · {t("fleetAgentModel", { agent: dispatch.agent || "—", model: dispatch.model || "—" })}</span>
+                          ) : null}
                         </div>
                         {dispatch.last_error && <p className="mt-1 break-words text-xs text-destructive">{dispatch.last_error}</p>}
                       </div>

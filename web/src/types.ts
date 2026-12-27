@@ -99,7 +99,9 @@ export type InstanceMatrixRow = {
 };
 
 export type QuotaUsage = {
+  dispatched_today?: number;
   daily_dispatched?: number;
+  daily_dispatch_budget?: number;
   daily_budget?: number;
   active_pr_repos?: number;
   per_repo_open_pr_cap?: number;
@@ -231,6 +233,8 @@ export type AgentsListPayload = {
   configured: boolean;
   needs_human_count: number;
   running_count: number;
+  queued_count?: number;
+  active_count?: number;
   items_running: number;
   ops_running: number;
   items_max_concurrent: number;

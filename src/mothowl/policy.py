@@ -24,7 +24,7 @@ _SKIP_SCAN_DIRS = {
 }
 _FROM_RE = re.compile(r"^\s*FROM\s+(?:--platform=\S+\s+)?([^\s]+)(?:\s+AS\s+([^\s]+))?", re.IGNORECASE)
 _ALEMBIC_BAD_RE = re.compile(r"(?:\.metadata\.create_all\s*\(|ALTER\s+TABLE\s+)", re.IGNORECASE)
-_FASTAPI_RE = re.compile(r"\b(?:from\s+fastapi|import\s+fastapi)\b")
+_FASTAPI_APP_RE = re.compile(r"\bFastAPI\s*\(")
 _JSX_CJK_RE = re.compile(r">[^<{}\n]*[\u4e00-\u9fff]{2,}[^<{}\n]*<")
 _VER_NUM_RE = re.compile(r"(\d+)\.(\d+)\.(\d+)")
 
@@ -124,14 +124,15 @@ def _check_fastapi_alembic(repo: Path, files: list[Path]) -> tuple[str, list[dic
     ]
     if not py_files:
         return ("na", [])
-    uses_fastapi = False
+    has_alembic_layout = (repo / "alembic.ini").is_file() or (repo / "alembic").is_dir()
+    uses_fastapi_app = has_alembic_layout
     hits: list[dict[str, str]] = []
     for pf in py_files:
         text = _read_small(pf)
         if not text:
             continue
-        if _FASTAPI_RE.search(text):
-            uses_fastapi = True
+        if _FASTAPI_APP_RE.search(text):
+            uses_fastapi_app = True
         if _ALEMBIC_BAD_RE.search(text):
             rel = str(pf.relative_to(repo))
             hits.append(
@@ -141,7 +142,7 @@ def _check_fastapi_alembic(repo: Path, files: list[Path]) -> tuple[str, list[dic
                     "detail": f"{rel}: direct create_all() or ALTER TABLE detected (use Alembic revision)",
                 }
             )
-    if not uses_fastapi:
+    if not uses_fastapi_app:
         return ("na", [])
     return ("fail" if hits else "pass", hits[:3])
 
