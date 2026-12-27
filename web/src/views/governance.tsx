@@ -36,7 +36,7 @@ export function GovernanceView() {
   const [runningScheduleId, setRunningScheduleId] = useState("");
 
   // 4-valve governor state
-  const [dailyBudget, setDailyBudget] = useState(omni?.settings.daily_dispatch_budget ?? 3);
+  const [dailyBudget, setDailyBudget] = useState(omni?.settings.daily_dispatch_budget ?? 12);
   const [perRepoCap, setPerRepoCap] = useState(omni?.settings.per_repo_open_pr_cap ?? 1);
   const [cooldownDays, setCooldownDays] = useState(omni?.settings.dismiss_cooldown_days ?? 14);
   const [autoHealL1, setAutoHealL1] = useState(omni?.settings.auto_heal_l1 ?? true);

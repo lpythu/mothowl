@@ -33,9 +33,19 @@ class PolicyScannerTests(unittest.TestCase):
             _init_git_repo(r1, "https://github.com/acme/service-a.git")
             (r1 / "Dockerfile").write_text("FROM python:latest\n", encoding="utf-8")
             (r1 / "app.py").write_text(
-                "from fastapi import FastAPI\nBase.metadata.create_all(bind=engine)\n",
+                "from fastapi import FastAPI\napp = FastAPI()\nBase.metadata.create_all(bind=engine)\n",
                 encoding="utf-8",
             )
+            # Shared helper library importing fastapi without an app instance must be exempt.
+            r_lib = root / "tenant-lib"
+            _init_git_repo(r_lib, "https://github.com/acme/tenant-lib.git")
+            (r_lib / ".github" / "workflows").mkdir(parents=True)
+            (r_lib / ".github" / "workflows" / "ci.yml").write_text("name: ci\n", encoding="utf-8")
+            (r_lib / "helpers.py").write_text(
+                "from fastapi import APIRouter\nBase.metadata.create_all(bind=engine)\n",
+                encoding="utf-8",
+            )
+            _commit_all(r_lib, "init tenant-lib")
             (r1 / "messages").mkdir()
             (r1 / "src").mkdir()
             (r1 / "src" / "App.tsx").write_text("export const A = () => <div>测试中文文案</div>;\n", encoding="utf-8")
@@ -53,10 +63,10 @@ class PolicyScannerTests(unittest.TestCase):
             _commit_all(r2, "init service-b")
 
             discovered = discover_git_repos(root, max_depth=2)
-            self.assertEqual(len(discovered), 2)
+            self.assertEqual(len(discovered), 3)
 
             rep = scan_fleet_policies(root, {"policy": {"allowed_base_registries": ["harbor."]}})
-            self.assertEqual(rep["repo_count"], 2)
+            self.assertEqual(rep["repo_count"], 3)
             by_name = {r["repo"]: r for r in rep["repos"]}
 
             ra = by_name["service-a"]
@@ -71,6 +81,10 @@ class PolicyScannerTests(unittest.TestCase):
             rb = by_name["service-b"]
             self.assertEqual(rb["health_score"], 100)
             self.assertEqual(rb["findings"], [])
+
+            rlib = by_name["tenant-lib"]
+            self.assertEqual(rlib["rules"]["alembic"], "na")
+            self.assertEqual(rlib["health_score"], 100)
 
             # Exactly 1 aggregated optimization bundle for service-a.
             self.assertEqual(len(rep["bundles"]), 1)

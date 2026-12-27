@@ -100,11 +100,15 @@ class DispatcherTests(unittest.TestCase):
         self.assertEqual(states, {
             "I-5": "running", "I-6": "queued", patrol_a["ref"]: "running", patrol_b["ref"]: "queued",
         })
-        by_agent = {args["agent"]: args for args in self.fake.starts()}
-        self.assertEqual(by_agent["cursor"]["model"], "composer-2.5")
-        self.assertIn("owl skill", by_agent["codex"]["prompt"])
-        self.assertIn("$HOME/wt/I-5", by_agent["codex"]["prompt"])
-        self.assertIn("sample", by_agent["cursor"]["prompt"])
+        starts = self.fake.starts()
+        self.assertEqual(len(starts), 2)
+        for started in starts:
+            self.assertEqual((started["agent"], started["model"]), ("cursor", "composer-2.5[fast=true]"))
+            self.assertIn("owl skill", started["prompt"])
+        item_start = next(args for args in starts if "I-5" in args["prompt"])
+        patrol_start = next(args for args in starts if "sample" in args["prompt"])
+        self.assertIn("$HOME/wt/I-5", item_start["prompt"])
+        self.assertIn("sample", patrol_start["prompt"])
         with self.assertRaises(PermissionError):
             self.orch.queue_patrol(self.patrol("unsafe", "BLOCKED"), "sample")
 
@@ -166,7 +170,7 @@ class DispatcherTests(unittest.TestCase):
         failed = self.orch.dispatch_item({"item_id": 77})
         self.assertFalse(failed["ok"])
         self.assertEqual(failed["run"]["state"], "failed")
-        self.assertEqual([start["agent"] for start in self.fake.starts()], ["codex", "cursor"])
+        self.assertEqual([start["agent"] for start in self.fake.starts()], ["cursor", "codex"])
         self.orch.dispatch_cycle()
         self.assertEqual(len(self.fake.starts()), 2)
 
@@ -184,6 +188,25 @@ class DispatcherTests(unittest.TestCase):
         self.orch.dispatch_cycle()
         self.assertEqual(self.store.latest_dispatch(patrol["ref"])["state"], "failed")
         self.assertEqual(len(self.fake.starts()), 4)
+
+    def test_start_failure_resets_task_open_and_store_budget_counts_real_patrols(self) -> None:
+        task = self.patrol("probe", "L2_GITOPS_PR")
+        self.fake.failures = ["The read operation timed out"]
+        disp = self.orch.queue_patrol(task, "cluster")
+        self.orch.dispatch_cycle()
+        self.assertEqual(self.store.latest_dispatch(disp["ref"])["state"], "failed")
+        self.assertEqual(self.store.get_task(task["id"])["runner_status"], "open")
+        today = time.strftime("%Y-%m-%dT00:00:00+00:00", time.gmtime())
+        # Failed pre-session dispatch must not consume daily patrol budget.
+        self.assertEqual(self.store.count_dispatched_since(today), 0)
+        self.assertFalse(self.store.repo_has_active_pr_task("cluster", cap=1))
+
+        # Re-queue and succeed; resolved_repo blocks duplicate probes targeting the same repo.
+        self.orch.queue_patrol(self.store.get_task(task["id"]), "cluster")
+        self.orch.dispatch_cycle()
+        self.assertEqual(self.store.count_dispatched_since(today), 1)
+        self.assertTrue(self.store.repo_has_active_pr_task("cluster", cap=1))
+        self.assertEqual(self.orch.attention()["active_count"], 1)
 
     def test_playbook_interval_persists_and_deduplicates_active_runs(self) -> None:
         config = self.path / "fleet.yaml"
@@ -205,7 +228,7 @@ class DispatcherTests(unittest.TestCase):
         first = self.store.latest_dispatch("playbook:idle-compute")
         self.assertEqual(first["source_kind"], "playbook")
         started = self.fake.starts()[0]
-        self.assertEqual(started["agent"], "codex")
+        self.assertEqual((started["agent"], started["model"]), ("cursor", "composer-2.5[fast=true]"))
         self.assertIn("https://ops.example.com/skill.md", started["prompt"])
         self.assertIn("OPS_PLAYBOOK_TOKEN", started["prompt"])
         self.assertIn("Run a smoke test", started["prompt"])

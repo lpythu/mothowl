@@ -163,5 +163,9 @@
   "waitingPlan": "Plan review",
   "waitingApproval": "Approval",
   "labelRunnerOpsConcurrent": "Patrol & playbook concurrency",
-  "labelRunnerItemsConcurrent": "Item concurrency"
+  "labelRunnerItemsConcurrent": "Item concurrency",
+  "fleetNoAction": "Autonomous parallel fleet active · No action needed",
+  "fleetNeedsActionBanner": "{count} dispatches are waiting for your response in Benchyard-CN",
+  "fleetOpenQueue": "Open Fleet",
+  "fleetAgentModel": "Agent {agent} · Model {model}"
 }
