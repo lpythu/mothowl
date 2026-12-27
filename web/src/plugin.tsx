@@ -50,7 +50,6 @@ export function Sidebar() {
   const { overview, agents } = useMothowlData();
 
   const openAnomalies = overview?.pipeline?.open_tasks ?? 0;
-  const activeAgents = agents?.running_count ?? 0;
   const attention = agents?.needs_human_count ?? 0;
   const unexpectedLogs =
     (overview?.latest_inspection?.unexpected_clusters ?? 0) +
@@ -59,7 +58,13 @@ export function Sidebar() {
 
   const entries: Array<{ to: string; label: string; icon: ReactNode; badge: number; attention?: boolean }> = [
     { to: "/mothowl", label: t("navOverview"), icon: <RadarIcon />, badge: openAnomalies },
-    { to: "/mothowl/agents", label: t("navAgents"), icon: <OwlIcon />, badge: attention || activeAgents, attention: attention > 0 },
+    {
+      to: "/mothowl/agents",
+      label: t("navAgents"),
+      icon: <OwlIcon />,
+      badge: attention || agents?.running_count || agents?.queued_count || 0,
+      attention: attention > 0,
+    },
     { to: "/mothowl/logs", label: t("navLogs"), icon: <FileSearchIcon />, badge: unexpectedLogs },
     { to: "/mothowl/probes", label: t("navProbes"), icon: <ActivityIcon />, badge: failedProbes },
     { to: "/mothowl/repos", label: t("navRepos"), icon: <GitCompareArrowsIcon />, badge: 0 },

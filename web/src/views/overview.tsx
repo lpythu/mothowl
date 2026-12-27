@@ -6,11 +6,17 @@ import {
   VolumeXIcon,
   ZapIcon,
 } from "lucide-react";
+import { useState } from "react";
 import { Link } from "react-router-dom";
 
 import { useMothowlData } from "../context.tsx";
 import { useT } from "../i18n/index.tsx";
 import type { DispatchRow } from "../types.ts";
+import {
+  countByOverviewDomain,
+  taskOverviewDomain,
+  type OverviewDomain,
+} from "../task-domains.ts";
 import { AgentLink, AgentStateBadge, IconButton, TierBadge } from "./badges.tsx";
 
 export function OverviewView() {
@@ -27,6 +33,7 @@ export function OverviewView() {
     startOmniSync,
     muteTaskItem,
   } = useMothowlData();
+  const [domainFilter, setDomainFilter] = useState<OverviewDomain>("all");
 
   if (loading && !overview) {
     return <div className="p-6 text-sm text-muted-foreground">{t("loading")}</div>;
@@ -67,8 +74,15 @@ export function OverviewView() {
   const runnerBase = (overview?.runner?.benchyard_url ?? "").replace(/\/+$/, "");
   const runnerWs = overview?.runner?.workspace ?? "";
   const dailyUsed = quota.dispatched_today ?? quota.daily_dispatched ?? 0;
-  const dailyBudget = quota.daily_dispatch_budget ?? quota.daily_budget ?? omni?.settings.daily_dispatch_budget ?? 12;
-  const activeOwls = agents?.active_count ?? agents?.running_count ?? 0;
+  const perRepoCap = quota.per_repo_open_pr_cap ?? omni?.settings.per_repo_open_pr_cap ?? 1;
+  const cooldownDays = quota.dismiss_cooldown_days ?? omni?.settings.dismiss_cooldown_days ?? 14;
+  const adaptive = agents?.adaptive;
+  const domainCounts = countByOverviewDomain(activeTasks);
+  const domainKeys: OverviewDomain[] = ["all", "probe_argos", "logs", "repos", "pipeline"];
+  const filteredTasks =
+    domainFilter === "all"
+      ? activeTasks
+      : activeTasks.filter((task) => taskOverviewDomain(task) === domainFilter);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4 lg:p-6">
@@ -112,7 +126,7 @@ export function OverviewView() {
         <MetricCard label={t("metricOpenAnomalies")} value={String(pipe?.open_tasks ?? 0)} />
         <MetricCard
           label={t("metricActiveAgents")}
-          value={String(activeOwls)}
+          value={String(agents?.running_count ?? 0)}
           to="/mothowl/agents"
         />
         <MetricCard label={t("metricVerified")} value={String(pipe?.auto_verified_count ?? 0)} />
@@ -142,34 +156,56 @@ export function OverviewView() {
 
       <section className="rounded-lg border border-border bg-card p-3">
         <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-          <span className="font-medium text-foreground">{t("governorTitle")}</span>
-          <div className="flex flex-wrap items-center gap-3 text-muted-foreground">
-            <span>
-              {t("governorDaily", {
-                used: dailyUsed,
-                budget: dailyBudget,
-              })}
-            </span>
-            <span>
-              {t("governorPerRepo", {
-                cap: quota.per_repo_open_pr_cap ?? omni?.settings.per_repo_open_pr_cap ?? 1,
-              })}
-            </span>
-            <span>
-              {t("governorCooldown", {
-                days: quota.dismiss_cooldown_days ?? omni?.settings.dismiss_cooldown_days ?? 14,
-              })}
-            </span>
+          <span className="font-medium text-foreground">{t("governorAdaptiveTitle")}</span>
+          <div className="flex flex-wrap items-center gap-2 text-muted-foreground">
+            {adaptive?.backpressure ? (
+              <span className="rounded-full bg-amber-500/15 px-2 py-0.5 font-medium text-amber-800 dark:text-amber-200">
+                {t("governorBackpressure", { reason: adaptive.reason || "pressure" })}
+              </span>
+            ) : (
+              <span className="rounded-full bg-emerald-500/12 px-2 py-0.5 font-medium text-emerald-800 dark:text-emerald-200">
+                {t("governorAdaptiveMode")}
+              </span>
+            )}
+            <span>{t("governorDailyUsed", { used: dailyUsed })}</span>
+            <span>{t("governorPerRepo", { cap: perRepoCap })}</span>
+            <span>{t("governorCooldown", { days: cooldownDays })}</span>
           </div>
         </div>
       </section>
 
       <section className="min-w-0 rounded-lg border border-border bg-card">
-        <div className="flex items-center justify-between border-b border-border px-3 py-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-3 py-2.5">
           <h2 className="text-sm font-medium">{t("anomaliesTitle")}</h2>
-          <span className="font-mono text-xs text-muted-foreground">{activeTasks.length}</span>
+          <div className="flex flex-wrap items-center gap-1">
+            {domainKeys.map((key) => {
+              const label =
+                key === "all"
+                  ? t("domainAll")
+                  : key === "probe_argos"
+                    ? t("domainProbeArgos")
+                    : key === "logs"
+                      ? t("domainLogs")
+                      : key === "repos"
+                        ? t("domainRepos")
+                        : t("domainPipeline");
+              const active = domainFilter === key;
+              return (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => setDomainFilter(key)}
+                  className={`rounded-md px-2 py-1 text-[11px] font-medium ${
+                    active ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground"
+                  }`}
+                >
+                  {label} ({domainCounts[key]})
+                </button>
+              );
+            })}
+          </div>
         </div>
-        {activeTasks.length === 0 ? (
+        {filteredTasks.length === 0 ? (
           <p className="px-3 py-8 text-center text-xs text-muted-foreground">{t("anomaliesEmpty")}</p>
         ) : (
           <div className="overflow-x-auto">
@@ -185,7 +221,7 @@ export function OverviewView() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">
-                {activeTasks.map((task) => {
+                {filteredTasks.map((task) => {
                   const dispatch =
                     dispatchByTaskId.get(task.id) ??
                     (task.session_id ? dispatchBySession.get(task.session_id) : undefined);
@@ -195,9 +231,25 @@ export function OverviewView() {
                       : undefined;
                   const agentUrl = dispatch?.session_url || fallbackUrl;
                   const agentState = dispatch?.state || (task.session_id ? task.runner_status : "");
+                  const domainKey = taskOverviewDomain(task);
+                  const domainLabel =
+                    domainKey === "probe_argos"
+                      ? t("domainProbeArgos")
+                      : domainKey === "logs"
+                        ? t("domainLogs")
+                        : domainKey === "repos"
+                          ? t("domainRepos")
+                          : t("domainPipeline");
                   return (
                     <tr key={task.id} className="hover:bg-muted/30">
-                      <td className="px-3 py-2 font-mono text-[11px]">{task.target}</td>
+                      <td className="px-3 py-2 font-mono text-[11px]">
+                        <div className="flex flex-col gap-0.5">
+                          <span>{task.target}</span>
+                          <span className="w-fit rounded bg-muted px-1.5 py-0.5 text-[10px] font-sans text-muted-foreground">
+                            {domainLabel}
+                          </span>
+                        </div>
+                      </td>
                       <td className="max-w-md px-3 py-2">
                         <div className="truncate font-medium text-foreground">{task.title}</div>
                         <div className="truncate text-[11px] text-muted-foreground">{task.detail}</div>
@@ -208,8 +260,16 @@ export function OverviewView() {
                       <td className="px-3 py-2 font-mono">{task.hit_count}</td>
                       <td className="px-3 py-2">
                         <div className="flex flex-wrap items-center gap-1.5">
-                          <AgentLink url={agentUrl} refLabel={task.ref} />
-                          {agentState ? <AgentStateBadge state={agentState} /> : null}
+                          {task.auto_followup_state === "confirming_hit_1" ? (
+                            <span className="text-amber-700 dark:text-amber-300">{t("followupDebounce")}</span>
+                          ) : agentUrl ? (
+                            <AgentLink url={agentUrl} refLabel={task.ref} />
+                          ) : agentState ? (
+                            <span className="font-mono text-[11px]">{task.ref}</span>
+                          ) : null}
+                          {agentState && task.auto_followup_state !== "confirming_hit_1" ? (
+                            <AgentStateBadge state={agentState} />
+                          ) : null}
                         </div>
                       </td>
                       <td className="px-3 py-2">

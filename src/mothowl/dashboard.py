@@ -1669,6 +1669,10 @@ def serve_dashboard(
     def _poll_dispatches() -> None:
         while not stop_event.is_set():
             try:
+                try:
+                    app.omni.evaluate_dispatch_governor()
+                except Exception:
+                    pass
                 app.orchestrator.dispatch_cycle()
             except Exception as exc:
                 app.store.record_event(

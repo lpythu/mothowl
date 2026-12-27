@@ -368,6 +368,9 @@ class AcahtiPluginTests(unittest.TestCase):
                     self.assertEqual(saved["active_backend"], "benchyard_mcp")
 
                 class _FakeMCP:
+                    def probe_capacity(self, workspace: str) -> dict:
+                        return {"online": True, "signed_in": {"antigravity", "cursor"}, "preferred_agent": ""}
+
                     def start_session(self, *args, **kwargs):
                         return {"workspace_id": "ops-runner", "session_id": "s-101",
                                 "session_url": "https://benchyard.example.com/w/ops-runner/s/s-101",

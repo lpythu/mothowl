@@ -27,8 +27,8 @@ export function GovernanceView() {
   const [runnerModel, setRunnerModel] = useState(runner?.model ?? "");
   const [runnerEffort, setRunnerEffort] = useState(runner?.effort ?? "");
   const [projectRoot, setProjectRoot] = useState(runner?.project_root ?? "/workspace/project");
-  const [itemsConcurrent, setItemsConcurrent] = useState(runner?.items_max_concurrent ?? 6);
-  const [opsConcurrent, setOpsConcurrent] = useState(runner?.ops_max_concurrent ?? 4);
+  const [itemAgent, setItemAgent] = useState(runner?.item_agent ?? "");
+  const [itemModel, setItemModel] = useState(runner?.item_model ?? "");
   const [runnerToken, setRunnerToken] = useState("");
   const [clearToken, setClearToken] = useState(false);
   const [testingRunner, setTestingRunner] = useState(false);
@@ -36,7 +36,6 @@ export function GovernanceView() {
   const [runningScheduleId, setRunningScheduleId] = useState("");
 
   // 4-valve governor state
-  const [dailyBudget, setDailyBudget] = useState(omni?.settings.daily_dispatch_budget ?? 12);
   const [perRepoCap, setPerRepoCap] = useState(omni?.settings.per_repo_open_pr_cap ?? 1);
   const [cooldownDays, setCooldownDays] = useState(omni?.settings.dismiss_cooldown_days ?? 14);
   const [autoHealL1, setAutoHealL1] = useState(omni?.settings.auto_heal_l1 ?? true);
@@ -52,13 +51,12 @@ export function GovernanceView() {
     setRunnerModel(runner.model || "");
     setRunnerEffort(runner.effort || "");
     setProjectRoot(runner.project_root || "/workspace/project");
-    setItemsConcurrent(runner.items_max_concurrent ?? 6);
-    setOpsConcurrent(runner.ops_max_concurrent ?? 4);
+    setItemAgent(runner.item_agent || "");
+    setItemModel(runner.item_model || "");
   }, [runner]);
 
   useEffect(() => {
     if (!omni?.settings) return;
-    setDailyBudget(omni.settings.daily_dispatch_budget);
     setPerRepoCap(omni.settings.per_repo_open_pr_cap);
     setCooldownDays(omni.settings.dismiss_cooldown_days);
     setAutoHealL1(omni.settings.auto_heal_l1);
@@ -87,8 +85,8 @@ export function GovernanceView() {
         model: runnerModel.trim(),
         effort: runnerEffort.trim(),
         project_root: projectRoot.trim() || "/workspace/project",
-        items_max_concurrent: itemsConcurrent,
-        ops_max_concurrent: opsConcurrent,
+        item_agent: itemAgent.trim(),
+        item_model: itemModel.trim(),
         ...(runnerToken.trim() ? { token: runnerToken.trim() } : {}),
         ...(clearToken ? { clear_token: true } : {}),
       });
@@ -142,7 +140,6 @@ export function GovernanceView() {
     e.preventDefault();
     try {
       await saveOmniSettings({
-        daily_dispatch_budget: Number(dailyBudget),
         per_repo_open_pr_cap: Number(perRepoCap),
         dismiss_cooldown_days: Number(cooldownDays),
         auto_heal_l1: autoHealL1,
@@ -198,13 +195,17 @@ export function GovernanceView() {
               <span className="text-muted-foreground">{t("labelRunnerProjectRoot")}: </span>
               <span className="font-mono">{runner?.project_root || "/workspace/project"}</span>
             </div>
-            <div>
-              <span className="text-muted-foreground">{t("labelRunnerOpsConcurrent")}: </span>
-              <span className="font-mono">{runner?.ops_max_concurrent ?? 4}</span>
+            <div className="sm:col-span-2">
+              <span className="text-muted-foreground">{t("labelConcurrencyMode")}: </span>
+              <span>{t("concurrencyAdaptive")}</span>
             </div>
             <div>
-              <span className="text-muted-foreground">{t("labelRunnerItemsConcurrent")}: </span>
-              <span className="font-mono">{runner?.items_max_concurrent ?? 6}</span>
+              <span className="text-muted-foreground">{t("labelItemAgent")}: </span>
+              <span className="font-mono">{runner?.item_agent || "antigravity"}</span>
+            </div>
+            <div>
+              <span className="text-muted-foreground">{t("labelItemModel")}: </span>
+              <span className="font-mono">{runner?.item_model || "gemini-pro-orchestrator"}</span>
             </div>
           </div>
         ) : (
@@ -300,25 +301,29 @@ export function GovernanceView() {
                 className="rounded-md border border-input bg-background px-2.5 py-1.5 font-mono text-xs"
               />
             </label>
+            <label className="flex flex-col gap-1 text-xs sm:col-span-2 lg:col-span-3">
+              <span className="text-muted-foreground">{t("labelConcurrencyMode")}</span>
+              <span className="rounded-md border border-border bg-muted/30 px-2.5 py-1.5 text-xs">
+                {t("concurrencyAdaptive")}
+              </span>
+            </label>
             <label className="flex flex-col gap-1 text-xs">
-              <span className="text-muted-foreground">{t("labelRunnerOpsConcurrent")}</span>
+              <span className="text-muted-foreground">{t("labelItemAgent")}</span>
               <input
-                type="number"
-                min={1}
-                max={20}
-                value={opsConcurrent}
-                onChange={(e) => setOpsConcurrent(Number(e.target.value))}
+                type="text"
+                value={itemAgent}
+                onChange={(e) => setItemAgent(e.target.value)}
+                placeholder="antigravity"
                 className="rounded-md border border-input bg-background px-2.5 py-1.5 font-mono text-xs"
               />
             </label>
             <label className="flex flex-col gap-1 text-xs">
-              <span className="text-muted-foreground">{t("labelRunnerItemsConcurrent")}</span>
+              <span className="text-muted-foreground">{t("labelItemModel")}</span>
               <input
-                type="number"
-                min={1}
-                max={20}
-                value={itemsConcurrent}
-                onChange={(e) => setItemsConcurrent(Number(e.target.value))}
+                type="text"
+                value={itemModel}
+                onChange={(e) => setItemModel(e.target.value)}
+                placeholder="gemini-pro-orchestrator"
                 className="rounded-md border border-input bg-background px-2.5 py-1.5 font-mono text-xs"
               />
             </label>
@@ -448,17 +453,10 @@ export function GovernanceView() {
           <p className="mt-2 text-xs text-muted-foreground">{t("settingsReadOnly")}</p>
         ) : (
           <form onSubmit={(e) => void handleSaveSettings(e)} className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
-            <label className="flex flex-col gap-1 text-xs">
-              <span className="text-muted-foreground">{t("labelDailyBudget")}</span>
-              <input
-                type="number"
-                min={0}
-                max={50}
-                value={dailyBudget}
-                onChange={(e) => setDailyBudget(Number(e.target.value))}
-                className="rounded-md border border-input bg-background px-2.5 py-1.5 font-mono text-xs"
-              />
-            </label>
+            <div className="flex flex-col gap-1 text-xs sm:col-span-3">
+              <span className="text-muted-foreground">{t("labelConcurrencyMode")}</span>
+              <span className="rounded-md border border-border bg-muted/30 px-2.5 py-1.5">{t("concurrencyAdaptive")}</span>
+            </div>
             <label className="flex flex-col gap-1 text-xs">
               <span className="text-muted-foreground">{t("labelPerRepoCap")}</span>
               <input
