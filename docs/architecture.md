@@ -11,7 +11,7 @@ Mothowl (pronounced `/motou/`, Chinese: **捕蛾枭**) pairs zero-token determin
 
 1. **Sense (0 tokens)**: Mothowl runs concurrent HTTP/TLS probes (Track A) alongside push-down SQL log aggregation and SHA-256 error fingerprinting (Track B).
 2. **Record & triage**: Evidence bundles (`report.json`, `report.md`, `report.html`, `events.jsonl`, `fingerprints.json`) stream into Acahti's built-in Argos via `--dash`, while the local SQLite lifecycle store (`~/.local/state/mothowl/state.db`) deduplicates anomalies into `MO-<id>` tasks.
-3. **Act & optimize**: Tasks dispatch directly to `benchyard-cn` (`POST /api/mcp` `sessions_start`, `sessions_read`, `sessions_changes`, `sessions_message(steer=true)`, `sessions_archive`) or bridge through an Acahti instance's existing Benchyard Runner (`I-N` items). Actions pass through strict L0–L3 autonomy gates.
+3. **Act & optimize**: Owl dispatches assigned Acahti items and patrol or playbook runs through independent Benchyard lanes. It starts or resumes sessions through MCP, reads status via `sessions_list`, and archives completed turns after a grace period. L3 approval stays in the Benchyard session.
 
 ## Reusing benchyard-cn vs rungent
 

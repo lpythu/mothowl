@@ -62,13 +62,27 @@ upstream_pairs:
   - upstream: upstream-repo
     downstream: forked-repo
 benchyard:
-  mode: auto
   benchyard_url: https://benchyard.example.com
   token_env: MOTHOWL_RUNNER_TOKEN
   workspace: ops-runner
   folder: mothowl
-  max_concurrent: 3
-  acahti_project: platform
+  items_max_concurrent: 6
+  ops_max_concurrent: 4
+  auto_archive_after_s: 300
+acahti:
+  acahti_url: https://acahti.example.com
+  token_env: ACAHTI_TOKEN
+  delegate_login: owl
+playbooks:
+  - id: compute-audit
+    title: Review idle compute
+    enabled: true
+    interval_s: 3600
+    target: compute
+    autonomy_level: L0_OBSERVE
+    playbook_url: https://ops.example.com/playbooks/compute.md
+    playbook_token_env: COMPUTE_PLAYBOOK_TOKEN
+    prompt: Report idle capacity and verify the inventory.
 policy:
   allowed_base_registries: []
 omni:
@@ -86,7 +100,9 @@ omni:
 
 ## Full-lifecycle Dashboard & Benchyard runner
 
-Run `mothowl dashboard --manifest ~/.config/mothowl/fleet.yaml --root ~/workspace --port 7420 --sync-on-start` to launch the Web Console and `GET /openapi.json`. Non-loopback binds automatically enforce a mode-`0600` bearer token at `~/.config/mothowl/dashboard.token`. Tasks route automatically to direct `benchyard-cn` `/api/mcp` when `MOTHOWL_RUNNER_TOKEN` (or a saved write-only token in `~/.config/mothowl/runner.json`) is present, or bridge through an Acahti instance whose Benchyard runner is enabled.
+Run `mothowl dashboard --manifest ~/.config/mothowl/fleet.yaml --root ~/workspace --port 7420 --sync-on-start` to launch the Web Console and `GET /openapi.json`. Non-loopback binds automatically enforce a mode-`0600` bearer token at `~/.config/mothowl/dashboard.token`.
+
+Configure the Benchyard workspace and token to enable autonomous dispatch. Mothowl polls assigned open items using an Acahti token with access to the global open-item view. The item and ops lanes have independent capacities. Playbooks run on their configured intervals, with one active run per ID. Patrol fixes remain governed by the allowlist and dispatch budget. Fleet shows pending questions and approvals with a link to the Benchyard session.
 
 ## Streaming to Acahti Argos
 

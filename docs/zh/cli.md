@@ -62,13 +62,27 @@ upstream_pairs:
   - upstream: upstream-repo
     downstream: forked-repo
 benchyard:
-  mode: auto
   benchyard_url: https://benchyard.example.com
   token_env: MOTHOWL_RUNNER_TOKEN
   workspace: ops-runner
   folder: mothowl
-  max_concurrent: 3
-  acahti_project: platform
+  items_max_concurrent: 6
+  ops_max_concurrent: 4
+  auto_archive_after_s: 300
+acahti:
+  acahti_url: https://acahti.example.com
+  token_env: ACAHTI_TOKEN
+  delegate_login: owl
+playbooks:
+  - id: compute-audit
+    title: Review idle compute
+    enabled: true
+    interval_s: 3600
+    target: compute
+    autonomy_level: L0_OBSERVE
+    playbook_url: https://ops.example.com/playbooks/compute.md
+    playbook_token_env: COMPUTE_PLAYBOOK_TOKEN
+    prompt: Report idle capacity and verify the inventory.
 policy:
   allowed_base_registries: []
 omni:
@@ -86,7 +100,9 @@ omni:
 
 ## 全流程控制台与 Benchyard 执行面
 
-运行 `mothowl dashboard --manifest ~/.config/mothowl/fleet.yaml --root ~/workspace --port 7420 --sync-on-start` 启动 Web 控制台与 `GET /openapi.json`。绑定非回环地址时自动启用 `~/.config/mothowl/dashboard.token`（权限 `0600`）鉴权。配置 `MOTHOWL_RUNNER_TOKEN`（或在控制台保存只写 Token 至 `~/.config/mothowl/runner.json`）后任务直连 `benchyard-cn` `/api/mcp`，否则自动桥接复用已启用 Benchyard Runner 的 Acahti 实例。
+运行 `mothowl dashboard --manifest ~/.config/mothowl/fleet.yaml --root ~/workspace --port 7420 --sync-on-start` 启动 Web 控制台与 `GET /openapi.json`。绑定非回环地址时自动启用 `~/.config/mothowl/dashboard.token`（权限 `0600`）鉴权。
+
+配置 Benchyard 工作区和令牌即可启用自治派发。Mothowl 使用可访问全局未关闭事项视图的 Acahti 令牌轮询已指派事项。事项通道与巡检通道分别限制并发数。Playbook 按各自间隔运行，同一 ID 同时只保留一次活动派发。巡检修复遵循白名单和派发预算。待处理问题和审批会在舰队页面显示，并链接至对应的 Benchyard 会话。
 
 ## 流式上报至 Acahti Argos
 

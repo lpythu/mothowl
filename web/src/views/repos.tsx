@@ -1,5 +1,5 @@
 import { useSession } from "@acahti/host/session";
-import { BotIcon, RefreshCwIcon, SearchCodeIcon } from "lucide-react";
+import { RefreshCwIcon, SearchCodeIcon } from "lucide-react";
 import { useState } from "react";
 
 import { useMothowlData } from "../context.tsx";
@@ -9,7 +9,7 @@ import { IconButton, StatusBadge } from "./badges.tsx";
 export function ReposView() {
   const t = useT();
   const { me } = useSession();
-  const { omni, spinningUpKey, refresh, startOptimize, spinupForRepo } = useMothowlData();
+  const { omni, refresh, startOptimize } = useMothowlData();
   const [onlyDrifted, setOnlyDrifted] = useState(false);
 
   const repos = (omni?.repo_matrix ?? []).filter((r) => {
@@ -63,13 +63,11 @@ export function ReposView() {
                   <th className="px-3 py-2 font-medium">{t("colBranch")}</th>
                   <th className="px-3 py-2 font-medium">{t("colHealth")}</th>
                   <th className="px-3 py-2 font-medium">{t("colPolicy")}</th>
-                  <th className="px-3 py-2 text-right font-medium">{t("colActions")}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">
                 {repos.map((repo) => {
                   const issues = (repo.policy ?? repo.policy_summary)?.issues ?? [];
-                  const busy = spinningUpKey === `repo-drift:${repo.repo}`;
                   return (
                     <tr key={repo.repo} className="hover:bg-muted/30">
                       <td className="px-3 py-2 font-mono text-[11px] font-medium">{repo.repo}</td>
@@ -77,15 +75,6 @@ export function ReposView() {
                       <td className="px-3 py-2 font-mono">{repo.health_score}</td>
                       <td className="max-w-md truncate px-3 py-2 text-muted-foreground">
                         {issues.length > 0 ? issues.join(" · ") : "—"}
-                      </td>
-                      <td className="px-3 py-2 text-right">
-                        <IconButton
-                          label={t("actionSpinupAgent")}
-                          disabled={busy}
-                          onClick={() => void spinupForRepo(repo.repo, repo.branch, issues)}
-                        >
-                          <BotIcon className="size-3.5" />
-                        </IconButton>
                       </td>
                     </tr>
                   );

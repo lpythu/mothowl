@@ -9,3 +9,5 @@ Deploy Mothowl as an independent container serving HTTPS at its plugin origin (`
 - `MOTHOWL_RUNNER_TOKEN` (optional env var, or saved write-only in **Governance**): Benchyard API token used to call `POST <benchyard_url>/api/mcp`.
 
 Then admit the signed release on the Acahti host so `/mothowl` appears in the header with the owl icon (`"icon": "owl"`), and configure the target Benchyard instance, workspace (`ops-runner`), folder (`mothowl`), and `project_root` (`/workspace/project`) under **Governance**.
+
+Install the [Owl skill](https://mothowl.com/skills/owl/SKILL.md) in the target workspace. Set `acahti.delegate_login` and the Acahti URL and token to poll assigned items. Add scheduled `playbooks` to the fleet manifest.

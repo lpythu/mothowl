@@ -167,7 +167,8 @@ export type RunnerConfig = {
   model: string;
   effort: string;
   project_root: string;
-  max_concurrent: number;
+  items_max_concurrent: number;
+  ops_max_concurrent: number;
   acahti_url?: string;
   acahti_token_env?: string;
   has_acahti_token?: boolean;
@@ -183,7 +184,8 @@ export type RunnerSaveInput = {
   model?: string;
   effort?: string;
   project_root?: string;
-  max_concurrent?: number;
+  items_max_concurrent?: number;
+  ops_max_concurrent?: number;
   token?: string;
   clear_token?: boolean;
 };
@@ -201,86 +203,38 @@ export type BenchyardSchedule = {
   folder?: string;
 };
 
-export type AgentTaskSummary = {
-  id: number;
+export type DispatchSummary = {
   ref: string;
+  item_id: number | null;
+  source_kind: "item" | "patrol" | "playbook";
+  title: string;
   target: string;
-  category: string;
-  priority: string;
-  autonomy_level: string;
-  loop_stage: string;
-  runner_status: string;
-  last_error?: string;
+  state: string;
+  waiting_kind: "question" | "permission" | "plan" | "approval" | "";
+  waiting_prompt: string;
+  session_url: string;
+  updated_at: string;
 };
 
-export type AgentSummary = {
+export type DispatchRow = DispatchSummary & {
+  id: number;
+  task_id: number | null;
   session_id: string;
-  workspace_id: string;
-  title: string;
-  state: string;
   agent: string;
   model: string;
-  cwd: string;
-  active_at: string;
-  changed_files_count: number;
-  active_command: string;
-  active_shells_count: number;
-  current_activity: string;
-  task: AgentTaskSummary | null;
+  last_error: string;
 };
 
 export type AgentsListPayload = {
-  agents: AgentSummary[];
-  active_count: number;
-  running_count: number;
-  waiting_count: number;
+  dispatches: DispatchRow[];
+  attention_items: DispatchSummary[];
   configured: boolean;
-  benchyard_url: string;
-  workspace: string;
-  folder: string;
-  error: string;
-};
-
-export type AgentShell = {
-  pid: number | string | null;
-  command: string;
-  elapsed: string;
-  waiting: boolean;
-  has_output: boolean;
-  output_tail: string;
-};
-
-export type AgentMessage = {
-  seq: number;
-  role: string;
-  text: string;
-  at: string;
-};
-
-export type AgentFileChange = {
-  path: string;
-  status: string;
-  added: number;
-  removed: number;
-};
-
-export type AgentDetail = {
-  session_id: string;
-  workspace_id: string;
-  title: string;
-  state: string;
-  agent: string;
-  model: string;
-  cwd: string;
-  active_at: string;
-  current_activity: string;
-  shells: AgentShell[];
-  messages: AgentMessage[];
-  changes: AgentFileChange[];
-  usage: Record<string, unknown> | number | string | null;
-  benchyard_url: string;
-  live_error: string;
-  task: AgentTaskSummary | null;
+  needs_human_count: number;
+  running_count: number;
+  items_running: number;
+  ops_running: number;
+  items_max_concurrent: number;
+  ops_max_concurrent: number;
 };
 
 export type OverviewPayload = {

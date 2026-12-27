@@ -840,10 +840,8 @@ class OmniEngine:
         cfg = self.orchestrator.settings()
         if self.orchestrator.active_backend(cfg) == "unconfigured":
             return []
-        today_iso = _utc_now().replace(hour=0, minute=0, second=0).isoformat()
+        today_iso = _utc_now().replace(hour=0, minute=0, second=0, microsecond=0).isoformat()
         dispatched_today = self.store.count_dispatched_since(today_iso)
-        metrics = self.store.pipeline_metrics()
-        active_slots = int(metrics.get("active_sessions") or 0)
         dispatched: list[dict[str, Any]] = []
 
         allow_all = "*" in st.allowlist_repos
@@ -851,8 +849,6 @@ class OmniEngine:
         known_repos = {str(r["repo"]) for r in self.store.list_repo_snapshots()}
 
         for task in self.store.list_tasks(status="open", limit=120):
-            if active_slots >= cfg.max_concurrent:
-                break
             if dispatched_today >= st.daily_dispatch_budget:
                 break
             if task.get("autonomy_level") != "L2_GITOPS_PR":
@@ -872,20 +868,19 @@ class OmniEngine:
             if self.store.repo_has_active_pr_task(resolved_repo) or self.store.repo_has_active_pr_task(target):
                 continue
             try:
-                updated = self.orchestrator.dispatch_task(int(task["id"]))
-                active_slots += 1
+                updated = self.orchestrator.queue_patrol(task, resolved_repo)
                 dispatched_today += 1
                 self.store.record_omni_event(
                     domain="metrics_cost",
                     source="governor",
                     kind="governor.auto_dispatched",
-                    title=f"Auto-dispatched {updated['ref']} -> {resolved_repo}",
-                    summary=f"slot {active_slots}/{cfg.max_concurrent} · daily {dispatched_today}/{st.daily_dispatch_budget}",
+                    title=f"Queued {updated['ref']} -> {resolved_repo}",
+                    summary=f"daily {dispatched_today}/{st.daily_dispatch_budget} · ops capacity {cfg.ops_max_concurrent}",
                     severity="info",
                     repo=resolved_repo,
-                    dedup_key=f"gov:{updated['id']}:{today_iso}",
+                    dedup_key=f"gov:{task['id']}:{today_iso}",
                 )
-                dispatched.append({"task_id": updated["id"], "ref": updated["ref"], "target": resolved_repo})
+                dispatched.append({"task_id": task["id"], "ref": updated["ref"], "target": resolved_repo})
             except Exception as exc:
                 self.store.record_omni_event(
                     domain="metrics_cost",
@@ -1097,23 +1092,23 @@ class OmniEngine:
             code = self.sync_code_domain()
             canaries = self.evaluate_canaries()
             acahti = self.sync_acahti_domains()
-            synced_tasks = self.orchestrator.sync_active_tasks()
+            self.orchestrator.dispatch_cycle()
             self.store.drain_resolved_linked_items()
             dispatched = self.evaluate_dispatch_governor()
+            self.orchestrator.start_queued()
             now_iso = _utc_now().isoformat()
             self.last_sync_at = now_iso
             self.store.set_meta("last_omni_sync_at", now_iso)
             self.store.record_event(
                 "omni.synced",
                 "system",
-                f"Omni sync: {code.get('repo_count', 0)} repos · {len(canaries)} canaries · {len(synced_tasks)} agents synced · {len(dispatched)} spun up",
+                f"Omni sync: {code.get('repo_count', 0)} repos · {len(canaries)} canaries · {len(dispatched)} patrol dispatches queued",
                 status="ok",
             )
             out: dict[str, Any] = {
                 "code": code,
                 "canaries": canaries,
                 "acahti": acahti,
-                "synced_tasks": len(synced_tasks),
                 "closed_items": 0,
                 "dispatched": dispatched,
             }
@@ -1198,11 +1193,11 @@ class OmniEngine:
     def quota_usage(self) -> dict[str, Any]:
         st = self.settings()
         cfg = self.orchestrator.settings()
-        today_iso = _utc_now().replace(hour=0, minute=0, second=0).isoformat()
+        today_iso = _utc_now().replace(hour=0, minute=0, second=0, microsecond=0).isoformat()
         metrics = self.store.pipeline_metrics()
         return {
             "active_sessions": int(metrics.get("active_sessions") or 0),
-            "max_concurrent": cfg.max_concurrent,
+            "max_concurrent": cfg.ops_max_concurrent,
             "dispatched_today": self.store.count_dispatched_since(today_iso),
             "daily_dispatch_budget": st.daily_dispatch_budget,
             "per_repo_open_pr_cap": st.per_repo_open_pr_cap,

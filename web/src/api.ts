@@ -1,9 +1,7 @@
 import type {
-  AgentDetail,
   AgentsListPayload,
   DrilldownLine,
   GuardDecision,
-  MothowlTask,
   OmniSettings,
   OmniSnapshot,
   OverviewPayload,
@@ -73,79 +71,8 @@ export function triggerSchedule(scheduleId: string): Promise<{ ok: boolean; resu
   });
 }
 
-export function fetchAgents(params?: {
-  includeArchived?: boolean;
-  limit?: number;
-}): Promise<AgentsListPayload> {
-  const qs = new URLSearchParams();
-  if (params?.includeArchived) qs.set("include_archived", "1");
-  if (params?.limit) qs.set("limit", String(params.limit));
-  const suffix = qs.toString() ? `?${qs.toString()}` : "";
-  return requestJson<AgentsListPayload>(`${PLUGIN_API}/agents${suffix}`);
-}
-
-export function spinupAgent(params: {
-  task_id?: number;
-  adhoc?: boolean;
-  dedup_key?: string;
-  stage?: string;
-  category?: string;
-  priority?: string;
-  autonomy_level?: string;
-  target?: string;
-  title?: string;
-  detail?: string;
-  evidence?: Record<string, unknown>;
-  prompt?: string;
-  agent?: string;
-  model?: string;
-  effort?: string;
-}): Promise<{ ok: boolean; task: MothowlTask; session_id: string }> {
-  return requestJson(`${PLUGIN_API}/agents/spinup`, {
-    method: "POST",
-    body: JSON.stringify(params),
-  });
-}
-
-export function fetchAgentDetail(sessionId: string): Promise<AgentDetail> {
-  return requestJson<AgentDetail>(`${PLUGIN_API}/agents/${encodeURIComponent(sessionId)}`);
-}
-
-export function fetchAgentDiff(
-  sessionId: string,
-  path: string,
-): Promise<{ session_id: string; path: string; diff: string }> {
-  const qs = new URLSearchParams({ path });
-  return requestJson(`${PLUGIN_API}/agents/${encodeURIComponent(sessionId)}/diff?${qs.toString()}`);
-}
-
-export function steerAgent(
-  sessionId: string,
-  prompt: string,
-): Promise<{ ok: boolean; session_id: string; state: string }> {
-  return requestJson(`${PLUGIN_API}/agents/${encodeURIComponent(sessionId)}/steer`, {
-    method: "POST",
-    body: JSON.stringify({ prompt }),
-  });
-}
-
-export function stopAgent(
-  sessionId: string,
-  interrupt = false,
-): Promise<{ ok: boolean; session_id: string; state: string }> {
-  return requestJson(`${PLUGIN_API}/agents/${encodeURIComponent(sessionId)}/stop`, {
-    method: "POST",
-    body: JSON.stringify({ interrupt }),
-  });
-}
-
-export function archiveAgent(
-  sessionId: string,
-): Promise<{ ok: boolean; session_id: string; state: string }> {
-  return requestJson(`${PLUGIN_API}/agents/${encodeURIComponent(sessionId)}/archive`, {
-    method: "POST",
-    body: JSON.stringify({}),
-  });
+export function fetchAgents(): Promise<AgentsListPayload> {
+  return requestJson<AgentsListPayload>(`${PLUGIN_API}/agents`);
 }
 
 export function triggerInspect(): Promise<{ ok: boolean; started: boolean; scanning: boolean; busy_op: string }> {

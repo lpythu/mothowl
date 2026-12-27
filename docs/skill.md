@@ -33,6 +33,10 @@ mothowl optimize --manifest ~/.config/mothowl/fleet.yaml --root ~/workspace
 mothowl omni --manifest ~/.config/mothowl/fleet.yaml --root ~/workspace --json
 ```
 
+## Dispatched agents
+
+Install the [Owl skill](https://mothowl.com/skills/owl/SKILL.md) in the Benchyard workspace that receives dispatches. It covers isolated worktrees at `$HOME/wt/<ref>`, handling the assigned Acahti item, asking the person in Benchyard, and executing playbooks with smoke tests.
+
 ## Safety rules
 
 1. Always check `mothowl guard --action <action>` before mutating infrastructure.

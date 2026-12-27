@@ -208,7 +208,8 @@ class OmniEngineE2ETests(unittest.TestCase):
                 )
 
                 # Seed an active Benchyard agent task so daily dispatch budget == 1 is occupied.
-                t_active = store.create_manual_task(
+                t_active = store.upsert_governed_task(
+                    dedup_key="probe:retry-storm",
                     stage="ops",
                     category="probe",
                     priority="P1",
@@ -217,7 +218,7 @@ class OmniEngineE2ETests(unittest.TestCase):
                     title="Retry storm",
                     detail="active session",
                 )
-                store.update_task(t_active["id"], session_id="sess-existing", runner_backend="benchyard_mcp", runner_status="idle")
+                store.update_task(t_active, session_id="sess-existing", runner_backend="benchyard_mcp", runner_status="idle")
 
                 res = engine.run_cycle()
                 # Transient billing#7 rerun exactly once!

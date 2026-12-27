@@ -262,19 +262,17 @@ def build_openapi_spec() -> dict[str, Any]:
             },
             "/api/plugins/mothowl/runner/test": {"post": op("Probe Benchyard MCP workspace connectivity (admin)", "POST", "plugin")},
             "/api/plugins/mothowl/schedules/{id}/run": {"post": op("Trigger a Benchyard cron patrol schedule (admin)", "POST", "plugin")},
-            "/api/plugins/mothowl/agents": {"get": op("List Mothowl Benchyard agent sessions with live activity", "GET", "plugin")},
-            "/api/plugins/mothowl/agents/spinup": {"post": op("Spin up an isolated Benchyard agent for a task, signal, or ad-hoc prompt", "POST", "plugin")},
-            "/api/plugins/mothowl/agents/{session_id}": {"get": op("Inspect live shells, transcript, usage, and file changes for an agent", "GET", "plugin")},
-            "/api/plugins/mothowl/agents/{session_id}/diff": {"get": op("Fetch unified diff for a changed file in an agent worktree", "GET", "plugin")},
-            "/api/plugins/mothowl/agents/{session_id}/steer": {"post": op("Send a steering message or L3 confirmation to an agent", "POST", "plugin")},
-            "/api/plugins/mothowl/agents/{session_id}/stop": {"post": op("Interrupt or stop a running agent session", "POST", "plugin")},
-            "/api/plugins/mothowl/agents/{session_id}/archive": {"post": op("Archive an agent session", "POST", "plugin")},
+            "/api/plugins/mothowl/agents": {"get": op("List recent dispatches and lane counts", "GET", "plugin")},
+            "/api/plugins/mothowl/attention": {"get": op("List dispatches awaiting a person", "GET", "plugin")},
+            "/api/plugins/mothowl/items/runs": {"get": op("Get the latest dispatch by Acahti item ID", "GET", "plugin")},
+            "/api/plugins/mothowl/rpc/mothowl_item_dispatch": {"post": op("Start or continue an assigned Acahti item (admin)", "POST", "plugin")},
+            "/api/agents": {"get": op("List recent dispatches and lane counts", "GET", "ops")},
+            "/api/attention": {"get": op("List dispatches awaiting a person", "GET", "ops")},
+            "/api/items/runs": {"get": op("Get the latest dispatch by Acahti item ID", "GET", "ops")},
+            "/api/items/dispatch": {"post": op("Start or continue an assigned Acahti item", "POST", "ops")},
             "/api/plugins/mothowl/anomalies/mute": {"post": op("Mute anomaly dedup_key or task with cooldown", "POST", "plugin")},
             "/api/plugins/mothowl/rpc/{op}": {"post": op("Execute a declared Mothowl Contract v3 RPC operation", "POST", "plugin")},
-            "/api/tasks/{id}": {"get": op("Sync and read a task with sanitized Benchyard transcript and changed files", "GET", "ops")},
-            "/api/tasks/{id}/dispatch": {"post": op("Spin up an isolated Benchyard MCP agent for an ops/optimize task", "POST", "ops")},
-            "/api/tasks/{id}/wake": {"post": op("Send a steering/follow-up prompt to a task's Benchyard session", "POST", "ops")},
-            "/api/tasks/{id}/status": {"post": op("Update task status (open, done, stopped, archived) and archive remote session when closed", "POST", "ops")},
+            "/api/tasks/{id}": {"get": op("Read a stored patrol finding", "GET", "ops")},
             "/api/tasks/{id}/mute": {"post": op("Archive a task and apply a dismissal cooldown lock (default 14 days)", "POST", "ops")},
             "/api/runner": {
                 "get": op("Read Benchyard runner settings (tokens are write-only and masked)", "GET", "runner"),
@@ -755,7 +753,7 @@ class DashboardApp:
             "argos_error": sched_runs["argos_error"],
         }
 
-    def run_inspect_now(self, push_dash: bool = True) -> dict[str, Any]:
+    def run_inspect_now(self, push_dash: bool = False) -> dict[str, Any]:
         if not self._busy_lock.acquire(blocking=False):
             raise RuntimeError(f"Another scan is running ({self.busy_op})")
         self.busy_op = "inspect"
@@ -810,7 +808,7 @@ class DashboardApp:
             remaining = max(0.0, deadline - time.monotonic())
             th.join(timeout=remaining)
 
-    def trigger_inspect_async(self, *, push_dash: bool = True) -> dict[str, Any]:
+    def trigger_inspect_async(self, *, push_dash: bool = False) -> dict[str, Any]:
         if self.busy_op:
             return {"ok": True, "started": False, "scanning": True, "busy_op": self.busy_op}
 
@@ -935,7 +933,7 @@ class DashboardApp:
             if matches(task.get("ref"), task.get("title"), task.get("target"), task.get("category"), task.get("detail")):
                 task_ref = str(task.get("ref") or f"MO-{task.get('id')}")
                 sid = str(task.get("session_id") or "").strip()
-                target_url = f"/mothowl/agents?session={urllib.parse.quote(sid)}" if sid else "/mothowl"
+                target_url = "/mothowl/agents" if sid else "/mothowl"
                 hits.append(
                     {
                         "type": "mothowl",
@@ -988,16 +986,17 @@ class DashboardApp:
         paged = hits[offset : offset + limit]
         return {"items": paged, "hits": paged, "total": len(hits)}
 
+    def dispatch_read(self, path: str, query: str) -> dict[str, Any] | None:
+        if path == "/attention":
+            return self.orchestrator.attention()
+        if path == "/items/runs":
+            return self.orchestrator.item_runs()
+        if path == "/agents":
+            limit = int((urllib.parse.parse_qs(query).get("limit") or ["40"])[0])
+            return self.orchestrator.list_agents(limit=limit)
+        return None
+
     def dispatch_rpc(self, actor: AcahtiActor, op: str, args: dict[str, Any]) -> dict[str, Any]:
-        if op == "mothowl_search":
-            q = str(args.get("q") or "")
-            if not q.strip():
-                raise ValueError("q is required")
-            return self.search(
-                q,
-                page=int(args.get("page") or 1),
-                page_size=int(args.get("page_size") or 20),
-            )
         if op == "mothowl_overview":
             return self.overview()
         if op == "mothowl_logs_drilldown":
@@ -1011,55 +1010,16 @@ class DashboardApp:
         if op == "mothowl_inspect_trigger":
             if not actor.admin:
                 raise PermissionError("admin required to trigger inspection")
-            return self.trigger_inspect_async(push_dash=True)
+            return self.trigger_inspect_async(push_dash=False)
         if op == "mothowl_guard_check":
             action = str(args.get("action") or "").strip()
             if not action:
                 raise ValueError("action is required")
             return classify_action(action).to_dict()
-        if op == "mothowl_agents_list":
-            return self.orchestrator.list_agents(
-                include_archived=bool(args.get("include_archived", False)),
-                limit=int(args.get("limit") or 40),
-            )
-        if op == "mothowl_agent_spinup":
-            if args.get("task_id"):
-                task = self.orchestrator.dispatch_task(
-                    int(args["task_id"]),
-                    agent=str(args.get("agent") or ""),
-                    model=str(args.get("model") or ""),
-                    effort=str(args.get("effort") or ""),
-                    custom_prompt=str(args.get("prompt") or ""),
-                )
-                return {"ok": True, "task": task}
-            if args.get("dedup_key"):
-                task = self.orchestrator.spinup_from_signal(
-                    dedup_key=str(args["dedup_key"]),
-                    stage=str(args.get("stage") or "inspect"),
-                    category=str(args.get("category") or "ops"),
-                    priority=str(args.get("priority") or "P2"),
-                    autonomy_level=str(args.get("autonomy_level") or "L2_GITOPS_PR"),
-                    target=str(args.get("target") or "fleet"),
-                    title=str(args.get("title") or args["dedup_key"]),
-                    detail=str(args.get("detail") or ""),
-                    agent=str(args.get("agent") or ""),
-                    model=str(args.get("model") or ""),
-                    effort=str(args.get("effort") or ""),
-                    custom_prompt=str(args.get("prompt") or ""),
-                )
-                return {"ok": True, "task": task}
-            task = self.orchestrator.spinup_adhoc(
-                title=str(args.get("title") or ""),
-                target=str(args.get("target") or "fleet"),
-                category=str(args.get("category") or "patrol"),
-                priority=str(args.get("priority") or "P2"),
-                autonomy_level=str(args.get("autonomy_level") or "L0_OBSERVE"),
-                prompt=str(args.get("prompt") or ""),
-                agent=str(args.get("agent") or ""),
-                model=str(args.get("model") or ""),
-                effort=str(args.get("effort") or ""),
-            )
-            return {"ok": True, "task": task}
+        if op == "mothowl_item_dispatch":
+            if not actor.admin:
+                raise PermissionError("admin required to dispatch an item")
+            return self.orchestrator.dispatch_item(args)
         raise KeyError(f"Unknown operation: {op}")
 
 
@@ -1307,22 +1267,10 @@ def _make_handler(app: DashboardApp) -> type[http.server.BaseHTTPRequestHandler]
                     if path == "/api/plugins/mothowl/runner":
                         self._send_json(200, app.orchestrator.runner_status(), ph)
                         return
-                    if path == "/api/plugins/mothowl/agents":
-                        inc_arch = (qs.get("include_archived") or ["0"])[0].lower() in ("1", "true", "yes")
-                        lim = int((qs.get("limit") or ["40"])[0] or 40)
-                        self._send_json(200, app.orchestrator.list_agents(include_archived=inc_arch, limit=lim), ph)
+                    dispatches = app.dispatch_read(path.removeprefix("/api/plugins/mothowl"), parsed_url.query)
+                    if dispatches is not None:
+                        self._send_json(200, dispatches, ph)
                         return
-                    if path.startswith("/api/plugins/mothowl/agents/"):
-                        rest = path.removeprefix("/api/plugins/mothowl/agents/").strip("/")
-                        parts = rest.split("/")
-                        sid = urllib.parse.unquote(parts[0])
-                        if len(parts) == 1 and sid:
-                            self._send_json(200, app.orchestrator.inspect_agent(sid), ph)
-                            return
-                        if len(parts) == 2 and parts[1] == "diff":
-                            fpath = (qs.get("path") or [""])[0]
-                            self._send_json(200, app.orchestrator.agent_file_diff(sid, fpath), ph)
-                            return
                     self._send_json(404, {"error": "not found"}, ph)
                 except ValueError as exc:
                     self._send_json(400, {"error": str(exc)}, ph)
@@ -1356,11 +1304,19 @@ def _make_handler(app: DashboardApp) -> type[http.server.BaseHTTPRequestHandler]
                 if path == "/api/runner":
                     self._send_json(200, app.orchestrator.runner_status())
                     return
+                dispatches = app.dispatch_read(path.removeprefix("/api"), parsed_url.query)
+                if dispatches is not None:
+                    self._send_json(200, dispatches)
+                    return
                 if path.startswith("/api/tasks/"):
                     raw_id = path.removeprefix("/api/tasks/").strip("/")
-                    task_id = int(raw_id)
-                    synced = app.orchestrator.sync_task(task_id)
-                    self._send_json(200, {"task": synced})
+                    if not raw_id.isdecimal():
+                        self._send_json(404, {"error": "not found"})
+                        return
+                    task = app.store.get_task(int(raw_id))
+                    if task is None:
+                        raise KeyError(f"Task {raw_id} not found")
+                    self._send_json(200, {"task": task})
                     return
                 self._send_json(404, {"error": "not found"})
             except KeyError as exc:
@@ -1415,6 +1371,8 @@ def _make_handler(app: DashboardApp) -> type[http.server.BaseHTTPRequestHandler]
                     body = self._parse_json_bytes(raw_body)
                     if path.startswith("/rpc/") or path.startswith("/api/plugins/mothowl/rpc/"):
                         op = path.removeprefix("/api/plugins/mothowl/rpc/").removeprefix("/rpc/").strip("/")
+                        if not app.plugin.has_rpc_operation(op):
+                            raise KeyError(f"Unknown operation: {op}")
                         res = app.dispatch_rpc(actor, op, body)
                         self._send_json(200, res, ph)
                         return
@@ -1422,7 +1380,7 @@ def _make_handler(app: DashboardApp) -> type[http.server.BaseHTTPRequestHandler]
                         if not actor.admin:
                             self._send_json(403, {"error": "admin required"}, ph)
                             return
-                        self._send_json(200, app.trigger_inspect_async(push_dash=bool(body.get("dash", True))), ph)
+                        self._send_json(200, app.trigger_inspect_async(push_dash=bool(body.get("dash", False))), ph)
                         return
                     if path == "/api/plugins/mothowl/optimize/run":
                         if not actor.admin:
@@ -1444,68 +1402,6 @@ def _make_handler(app: DashboardApp) -> type[http.server.BaseHTTPRequestHandler]
                         )
                         self._send_json(200, res, ph)
                         return
-                    if path == "/api/plugins/mothowl/agents/spinup":
-                        if body.get("task_id"):
-                            task = app.orchestrator.dispatch_task(
-                                int(body["task_id"]),
-                                agent=str(body.get("agent") or ""),
-                                model=str(body.get("model") or ""),
-                                effort=str(body.get("effort") or ""),
-                                custom_prompt=str(body.get("prompt") or ""),
-                            )
-                        elif body.get("adhoc"):
-                            task = app.orchestrator.spinup_adhoc(
-                                title=str(body.get("title") or ""),
-                                target=str(body.get("target") or "fleet"),
-                                category=str(body.get("category") or "patrol"),
-                                priority=str(body.get("priority") or "P2"),
-                                autonomy_level=str(body.get("autonomy_level") or "L0_OBSERVE"),
-                                prompt=str(body.get("prompt") or ""),
-                                agent=str(body.get("agent") or ""),
-                                model=str(body.get("model") or ""),
-                                effort=str(body.get("effort") or ""),
-                            )
-                        else:
-                            ev = body.get("evidence") if isinstance(body.get("evidence"), dict) else {}
-                            task = app.orchestrator.spinup_from_signal(
-                                dedup_key=str(body.get("dedup_key") or ""),
-                                stage=str(body.get("stage") or "inspect"),
-                                category=str(body.get("category") or "ops"),
-                                priority=str(body.get("priority") or "P2"),
-                                autonomy_level=str(body.get("autonomy_level") or "L2_GITOPS_PR"),
-                                target=str(body.get("target") or "fleet"),
-                                title=str(body.get("title") or ""),
-                                detail=str(body.get("detail") or ""),
-                                evidence=ev,
-                                agent=str(body.get("agent") or ""),
-                                model=str(body.get("model") or ""),
-                                effort=str(body.get("effort") or ""),
-                                custom_prompt=str(body.get("prompt") or ""),
-                            )
-                        app.store.record_event(
-                            "runner.dispatched",
-                            "ops",
-                            f"Spun up {task['ref']} -> {task['session_id'][:8]} ({actor.login})",
-                            status="info",
-                            meta={"task_id": task["id"], "session_id": task["session_id"], "actor": actor.login},
-                        )
-                        self._send_json(200, {"ok": True, "task": task, "session_id": task["session_id"]}, ph)
-                        return
-                    if path.startswith("/api/plugins/mothowl/agents/"):
-                        rest = path.removeprefix("/api/plugins/mothowl/agents/").strip("/")
-                        parts = rest.split("/")
-                        if len(parts) == 2:
-                            sid = urllib.parse.unquote(parts[0])
-                            act = parts[1]
-                            if act == "steer":
-                                self._send_json(200, app.orchestrator.steer_agent(sid, str(body.get("prompt") or "")), ph)
-                                return
-                            if act == "stop":
-                                self._send_json(200, app.orchestrator.stop_agent(sid, interrupt=bool(body.get("interrupt", False))), ph)
-                                return
-                            if act == "archive":
-                                self._send_json(200, app.orchestrator.archive_agent(sid), ph)
-                                return
                     if path == "/api/plugins/mothowl/runner/test":
                         if not actor.admin:
                             self._send_json(403, {"error": "admin required"}, ph)
@@ -1570,6 +1466,9 @@ def _make_handler(app: DashboardApp) -> type[http.server.BaseHTTPRequestHandler]
 
             try:
                 body = self._read_json()
+                if path == "/api/items/dispatch":
+                    self._send_json(200, app.orchestrator.dispatch_item(body))
+                    return
                 if path == "/api/omni/sync":
                     self._send_json(200, app.omni.run_cycle())
                     return
@@ -1577,7 +1476,7 @@ def _make_handler(app: DashboardApp) -> type[http.server.BaseHTTPRequestHandler]
                     self._send_json(200, app.omni.ingest_repo_scan(body))
                     return
                 if path == "/api/inspect/run":
-                    res = app.run_inspect_now(push_dash=bool(body.get("dash", True)))
+                    res = app.run_inspect_now(push_dash=bool(body.get("dash", False)))
                     self._send_json(200, res)
                     return
                 if path == "/api/optimize/run":
@@ -1608,40 +1507,6 @@ def _make_handler(app: DashboardApp) -> type[http.server.BaseHTTPRequestHandler]
                     if len(parts) == 2:
                         task_id = int(parts[0])
                         action = parts[1]
-                        if action == "dispatch":
-                            task = app.orchestrator.dispatch_task(task_id)
-                            app.store.record_event(
-                                "runner.dispatched",
-                                "ops",
-                                f"Dispatched {task['ref']} -> {task['runner_backend']}",
-                                status="info",
-                                meta={"task_id": task_id},
-                            )
-                            self._send_json(200, {"task": task})
-                            return
-                        if action == "wake":
-                            task = app.orchestrator.wake_task(task_id, str(body.get("prompt") or ""))
-                            app.store.record_event(
-                                "runner.steered",
-                                "ops",
-                                f"Steered {task['ref']} session",
-                                status="info",
-                                meta={"task_id": task_id},
-                            )
-                            self._send_json(200, {"task": task})
-                            return
-                        if action == "status":
-                            new_st = str(body.get("status") or "")
-                            task = app.orchestrator.set_task_status(task_id, new_st)
-                            app.store.record_event(
-                                "task.status",
-                                "ops",
-                                f"{task['ref']} marked {new_st}",
-                                status="ok" if new_st in ("done", "archived") else "info",
-                                meta={"task_id": task_id},
-                            )
-                            self._send_json(200, {"task": task})
-                            return
                         if action == "mute":
                             days = int(body.get("days") or app.omni.settings().dismiss_cooldown_days)
                             task = app.store.mute_task(task_id, days=days)
@@ -1801,6 +1666,20 @@ def serve_dashboard(
     stop_event = threading.Event()
     app.omni.start_sse()
 
+    def _poll_dispatches() -> None:
+        while not stop_event.is_set():
+            try:
+                app.orchestrator.dispatch_cycle()
+            except Exception as exc:
+                app.store.record_event(
+                    "dispatch.error", "runner", sanitize_runner_text(str(exc), 180), status="warning",
+                )
+            if stop_event.wait(15):
+                break
+
+    dispatch_worker = threading.Thread(target=_poll_dispatches, name="mothowl-dispatch", daemon=True)
+    dispatch_worker.start()
+
     if sync_on_start:
         def _warmup() -> None:
             try:
@@ -1829,7 +1708,7 @@ def serve_dashboard(
                 if stop_event.wait(interval):
                     break
                 try:
-                    app.run_inspect_now(push_dash=True)
+                    app.run_inspect_now(push_dash=bool(app.manifest.get("push_argos_dash", False)))
                     app.patrol_cycles += 1
                 except RuntimeError:
                     # Manual scan already in flight; skip this tick gracefully.
@@ -1867,5 +1746,6 @@ def serve_dashboard(
         app.omni.stop_sse()
         server.server_close()
         app.wait_background(timeout_s=5.0)
+        dispatch_worker.join()
         app.store.close()
     return 0
