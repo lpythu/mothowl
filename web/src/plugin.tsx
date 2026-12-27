@@ -10,6 +10,7 @@ import {
 } from "@acahti/host/sidebar";
 import {
   ActivityIcon,
+  BotIcon,
   FileSearchIcon,
   GitCompareArrowsIcon,
   RadarIcon,
@@ -21,6 +22,7 @@ import { Link, Route, Routes, useLocation } from "react-router-dom";
 import { MothowlDataProvider, useMothowlData } from "./context.tsx";
 import { I18nProvider, useT } from "./i18n/index.tsx";
 import "./plugin.css";
+import { AgentsView } from "./views/agents.tsx";
 import { GovernanceView } from "./views/governance.tsx";
 import { LogsView } from "./views/logs.tsx";
 import { OverviewView } from "./views/overview.tsx";
@@ -31,6 +33,7 @@ export function Page() {
   return (
     <Routes>
       <Route path="/mothowl" element={<OverviewView />} />
+      <Route path="/mothowl/agents" element={<AgentsView />} />
       <Route path="/mothowl/logs" element={<LogsView />} />
       <Route path="/mothowl/probes" element={<ProbesView />} />
       <Route path="/mothowl/repos" element={<ReposView />} />
@@ -43,21 +46,22 @@ export function Sidebar() {
   const t = useT();
   const { pathname } = useLocation();
   const { setOpenMobile } = useSidebar();
-  const { overview, approvals } = useMothowlData();
+  const { overview, agents } = useMothowlData();
 
   const openAnomalies = overview?.pipeline?.open_tasks ?? 0;
+  const activeAgents = agents?.active_count ?? overview?.pipeline?.active_sessions ?? 0;
   const unexpectedLogs =
     (overview?.latest_inspection?.unexpected_clusters ?? 0) +
     (overview?.latest_inspection?.expired_clusters ?? 0);
   const failedProbes = overview?.latest_inspection?.fail_count ?? 0;
-  const pendingApprovals = approvals.filter((a) => a.status === "pending").length;
 
   const entries: Array<{ to: string; label: string; icon: ReactNode; badge: number }> = [
     { to: "/mothowl", label: t("navOverview"), icon: <RadarIcon />, badge: openAnomalies },
+    { to: "/mothowl/agents", label: t("navAgents"), icon: <BotIcon />, badge: activeAgents },
     { to: "/mothowl/logs", label: t("navLogs"), icon: <FileSearchIcon />, badge: unexpectedLogs },
     { to: "/mothowl/probes", label: t("navProbes"), icon: <ActivityIcon />, badge: failedProbes },
     { to: "/mothowl/repos", label: t("navRepos"), icon: <GitCompareArrowsIcon />, badge: 0 },
-    { to: "/mothowl/governance", label: t("navGovernance"), icon: <ShieldCheckIcon />, badge: pendingApprovals },
+    { to: "/mothowl/governance", label: t("navGovernance"), icon: <ShieldCheckIcon />, badge: 0 },
   ];
 
   return (

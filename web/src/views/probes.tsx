@@ -1,4 +1,4 @@
-import { BarChart3Icon, FlaskConicalIcon, RefreshCwIcon } from "lucide-react";
+import { BarChart3Icon, BotIcon, FlaskConicalIcon, RefreshCwIcon } from "lucide-react";
 import { Link } from "react-router-dom";
 
 import { useMothowlData } from "../context.tsx";
@@ -7,7 +7,7 @@ import { IconButton, StatusBadge } from "./badges.tsx";
 
 export function ProbesView() {
   const t = useT();
-  const { overview, refresh } = useMothowlData();
+  const { overview, spinningUpKey, refresh, spinupForProbe } = useMothowlData();
   const instances = overview?.instances ?? [];
   const cases = overview?.latest_inspection?.report?.cases ?? [];
 
@@ -75,7 +75,7 @@ export function ProbesView() {
           <p className="px-3 py-8 text-center text-xs text-muted-foreground">{t("probesEmpty")}</p>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[640px] text-left text-xs">
+            <table className="w-full min-w-[680px] text-left text-xs">
               <thead className="border-b border-border bg-muted/40 text-muted-foreground">
                 <tr>
                   <th className="px-3 py-2 font-medium">{t("colTarget")}</th>
@@ -83,11 +83,14 @@ export function ProbesView() {
                   <th className="px-3 py-2 font-medium">{t("colLatency")}</th>
                   <th className="px-3 py-2 font-medium">{t("colTls")}</th>
                   <th className="px-3 py-2 font-medium">{t("colIssue")}</th>
+                  <th className="px-3 py-2 text-right font-medium">{t("colActions")}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">
                 {cases.map((c) => {
                   const tls = c.metrics?.tls_days_remaining;
+                  const needsAgent = c.status === "fail" || (tls != null && tls < 21);
+                  const busy = spinningUpKey === `probe:${c.id}`;
                   return (
                     <tr key={c.id} className="hover:bg-muted/30">
                       <td className="px-3 py-2 font-medium">{c.title}</td>
@@ -99,6 +102,21 @@ export function ProbesView() {
                         {tls != null ? t("metricDays", { days: tls }) : t("metricDash")}
                       </td>
                       <td className="max-w-md truncate px-3 py-2 text-muted-foreground">{c.error || c.summary}</td>
+                      <td className="px-3 py-2 text-right">
+                        {needsAgent ? (
+                          <div className="flex justify-end">
+                            <IconButton
+                              label={t("actionSpinupAgent")}
+                              disabled={busy}
+                              onClick={() => void spinupForProbe(c)}
+                            >
+                              <BotIcon className="size-3.5" />
+                            </IconButton>
+                          </div>
+                        ) : (
+                          <span className="text-muted-foreground">—</span>
+                        )}
+                      </td>
                     </tr>
                   );
                 })}

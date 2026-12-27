@@ -1,5 +1,5 @@
 import { useSession } from "@acahti/host/session";
-import { PlusCircleIcon, RefreshCwIcon, SearchCodeIcon } from "lucide-react";
+import { BotIcon, RefreshCwIcon, SearchCodeIcon } from "lucide-react";
 import { useState } from "react";
 
 import { useMothowlData } from "../context.tsx";
@@ -9,13 +9,14 @@ import { IconButton, StatusBadge } from "./badges.tsx";
 export function ReposView() {
   const t = useT();
   const { me } = useSession();
-  const { omni, refresh, startOptimize, fileItemForRepo } = useMothowlData();
+  const { omni, spinningUpKey, refresh, startOptimize, spinupForRepo } = useMothowlData();
   const [onlyDrifted, setOnlyDrifted] = useState(false);
 
   const repos = (omni?.repo_matrix ?? []).filter((r) => {
     if (!onlyDrifted) return true;
-    const issues = r.policy_summary?.issues ?? [];
-    const rules = Object.values(r.policy_summary?.rules ?? {});
+    const pol = r.policy ?? r.policy_summary;
+    const issues = pol?.issues ?? [];
+    const rules = Object.values(pol?.rules ?? {});
     return issues.length > 0 || rules.some((v) => v === "fail" || v === "warn") || r.health_score < 95;
   });
   const canaries = omni?.canaries ?? [];
@@ -67,7 +68,8 @@ export function ReposView() {
               </thead>
               <tbody className="divide-y divide-border">
                 {repos.map((repo) => {
-                  const issues = repo.policy_summary?.issues ?? [];
+                  const issues = (repo.policy ?? repo.policy_summary)?.issues ?? [];
+                  const busy = spinningUpKey === `repo-drift:${repo.repo}`;
                   return (
                     <tr key={repo.repo} className="hover:bg-muted/30">
                       <td className="px-3 py-2 font-mono text-[11px] font-medium">{repo.repo}</td>
@@ -78,10 +80,11 @@ export function ReposView() {
                       </td>
                       <td className="px-3 py-2 text-right">
                         <IconButton
-                          label={t("actionFileItem")}
-                          onClick={() => void fileItemForRepo(repo.repo, repo.branch, issues)}
+                          label={t("actionSpinupAgent")}
+                          disabled={busy}
+                          onClick={() => void spinupForRepo(repo.repo, repo.branch, issues)}
                         >
-                          <PlusCircleIcon className="size-3.5" />
+                          <BotIcon className="size-3.5" />
                         </IconButton>
                       </td>
                     </tr>

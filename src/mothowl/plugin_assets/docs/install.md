@@ -6,5 +6,6 @@ Deploy Mothowl as an independent container serving HTTPS at its plugin origin (`
 - `ACAHTI_PLUGIN_ISSUER`: Acahti host origin (e.g. `https://acahti.example.com`).
 - `ACAHTI_PLUGIN_ISSUER_KEY`: Base64url-encoded 32-byte Ed25519 public key from the Acahti gateway.
 - `ACAHTI_PLUGIN_VERSION`, `ACAHTI_PLUGIN_COMMIT`, `ACAHTI_PLUGIN_IMAGE`, `ACAHTI_PLUGIN_SOURCE`, `ACAHTI_PLUGIN_PUBLISHER`.
+- `MOTHOWL_RUNNER_TOKEN` (optional env var, or saved write-only in **Governance**): Benchyard API token used to call `POST <benchyard_url>/api/mcp`.
 
-Then admit the signed release on the Acahti host so `/mothowl` appears in the header with the owl icon (`"icon": "owl"`).
+Then admit the signed release on the Acahti host so `/mothowl` appears in the header with the owl icon (`"icon": "owl"`), and configure the target Benchyard instance, workspace (`ops-runner`), folder (`mothowl`), and `project_root` (`/workspace/project`) under **Governance**.

@@ -3,9 +3,8 @@ import {
   ActivityIcon,
   BotIcon,
   FlaskConicalIcon,
-  PlusCircleIcon,
+  PlayIcon,
   RefreshCwIcon,
-  ShieldAlertIcon,
   VolumeXIcon,
   ZapIcon,
 } from "lucide-react";
@@ -13,7 +12,7 @@ import { Link } from "react-router-dom";
 
 import { useMothowlData } from "../context.tsx";
 import { useT } from "../i18n/index.tsx";
-import { IconButton, ItemLink, TierBadge } from "./badges.tsx";
+import { AgentLink, AgentStateBadge, IconButton, TierBadge } from "./badges.tsx";
 
 export function OverviewView() {
   const t = useT();
@@ -21,14 +20,14 @@ export function OverviewView() {
   const {
     overview,
     omni,
-    runner,
+    agents,
     loading,
     error,
+    spinningUpKey,
     refresh,
     startInspect,
     startOmniSync,
-    fileItemForTask,
-    submitL3Approval,
+    spinupForTask,
     muteTaskItem,
   } = useMothowlData();
 
@@ -56,6 +55,7 @@ export function OverviewView() {
   const activeTasks = (overview?.tasks ?? []).filter(
     (task) => task.runner_status !== "done" && task.runner_status !== "archived",
   );
+  const liveAgents = (agents?.agents ?? []).filter((a) => a.state === "running" || a.state === "waiting");
   const minTls = overview?.latest_inspection?.min_tls_days;
   const scanning = Boolean(hb?.busy_op);
 
@@ -99,12 +99,53 @@ export function OverviewView() {
 
       <section className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <MetricCard label={t("metricOpenAnomalies")} value={String(pipe?.open_tasks ?? 0)} />
-        <MetricCard label={t("metricActiveRunner")} value={String(pipe?.active_sessions ?? 0)} />
+        <MetricCard
+          label={t("metricActiveAgents")}
+          value={String(agents?.active_count ?? pipe?.active_sessions ?? 0)}
+        />
         <MetricCard label={t("metricVerified")} value={String(pipe?.auto_verified_count ?? 0)} />
         <MetricCard
           label={t("metricMinTls")}
           value={minTls != null ? t("metricDays", { days: minTls }) : t("metricDash")}
         />
+      </section>
+
+      <section className="min-w-0 rounded-lg border border-border bg-card">
+        <div className="flex items-center justify-between border-b border-border px-3 py-2.5">
+          <h2 className="flex items-center gap-1.5 text-sm font-medium">
+            <BotIcon className="size-4" />
+            {t("liveAgentsStripTitle")}
+          </h2>
+          <Link to="/mothowl/agents" className="text-xs font-medium text-primary hover:underline">
+            {t("actionOpenAgentsFleet")}
+          </Link>
+        </div>
+        {liveAgents.length === 0 ? (
+          <p className="px-3 py-4 text-xs text-muted-foreground">{t("liveAgentsStripEmpty")}</p>
+        ) : (
+          <div className="divide-y divide-border">
+            {liveAgents.slice(0, 5).map((ag) => (
+              <Link
+                key={ag.session_id}
+                to={`/mothowl/agents?session=${encodeURIComponent(ag.session_id)}`}
+                className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-xs hover:bg-muted/40"
+              >
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-2">
+                    <span className="font-mono text-[11px] font-medium">
+                      {ag.task?.ref || ag.session_id.slice(0, 8)}
+                    </span>
+                    <span className="truncate font-medium text-foreground">{ag.title}</span>
+                  </div>
+                  <div className="truncate font-mono text-[11px] text-muted-foreground">
+                    {ag.active_command ? `▶ ${ag.active_command}` : ag.current_activity || "—"}
+                  </div>
+                </div>
+                <AgentStateBadge state={ag.state} />
+              </Link>
+            ))}
+          </div>
+        )}
       </section>
 
       <section className="rounded-lg border border-border bg-card p-3">
@@ -147,13 +188,13 @@ export function OverviewView() {
                   <th className="px-3 py-2 font-medium">{t("colIssue")}</th>
                   <th className="px-3 py-2 font-medium">{t("colLevel")}</th>
                   <th className="px-3 py-2 font-medium">{t("colHits")}</th>
-                  <th className="px-3 py-2 font-medium">{t("colItem")}</th>
+                  <th className="px-3 py-2 font-medium">{t("colAgent")}</th>
                   <th className="px-3 py-2 text-right font-medium">{t("colActions")}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">
                 {activeTasks.map((task) => {
-                  const isL3 = task.autonomy_level === "L3_HUMAN_APPROVAL";
+                  const busy = spinningUpKey === `task:${task.id}`;
                   return (
                     <tr key={task.id} className="hover:bg-muted/30">
                       <td className="px-3 py-2 font-mono text-[11px]">{task.target}</td>
@@ -166,36 +207,31 @@ export function OverviewView() {
                       </td>
                       <td className="px-3 py-2 font-mono">{task.hit_count}</td>
                       <td className="px-3 py-2">
-                        <ItemLink itemId={task.acahti_item_id} />
+                        <AgentLink
+                          sessionId={task.session_id}
+                          refLabel={task.ref}
+                          state={task.session_id ? task.runner_status : null}
+                        />
                       </td>
                       <td className="px-3 py-2">
                         <div className="flex items-center justify-end gap-1">
-                          {isL3 ? (
-                            <IconButton
-                              label={t("actionRequestL3")}
-                              onClick={() =>
-                                void submitL3Approval({
-                                  task,
-                                  dedupKey: task.dedup_key,
-                                  action: "prod_deploy",
-                                  target: task.target,
-                                  title: `[L3] ${task.title}`,
-                                  evidence: task.detail,
-                                })
-                              }
+                          {task.session_id &&
+                          (task.runner_status === "running" || task.runner_status === "blocked") ? (
+                            <Link
+                              to={`/mothowl/agents?session=${encodeURIComponent(task.session_id)}`}
+                              title={t("actionWatchAgent")}
+                              aria-label={t("actionWatchAgent")}
+                              className="inline-flex size-8 items-center justify-center rounded-md border border-primary/40 bg-primary/10 text-primary hover:bg-primary/20"
                             >
-                              <ShieldAlertIcon className="size-3.5 text-amber-600 dark:text-amber-300" />
-                            </IconButton>
+                              <BotIcon className="size-3.5" />
+                            </Link>
                           ) : (
                             <IconButton
-                              label={runner?.enabled ? t("actionDelegateRunner") : t("actionFileItem")}
-                              onClick={() => void fileItemForTask(task, Boolean(runner?.enabled))}
+                              label={t("actionSpinupAgent")}
+                              disabled={busy}
+                              onClick={() => void spinupForTask(task)}
                             >
-                              {runner?.enabled ? (
-                                <BotIcon className="size-3.5" />
-                              ) : (
-                                <PlusCircleIcon className="size-3.5" />
-                              )}
+                              <PlayIcon className="size-3.5" />
                             </IconButton>
                           )}
                           <IconButton label={t("actionMute14d")} onClick={() => void muteTaskItem(task)}>

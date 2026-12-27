@@ -704,61 +704,8 @@ class OmniEngine:
         except Exception:
             pass
 
-        # Domain 3: Work items (new bugs/ops, blocked, verify_failed auto-wake)
-        try:
-            items = bridge.list_work_items(limit=25)
-            stats["work_items"] = len(items)
-            active_tasks_by_item = {
-                int(t["acahti_item_id"]): t
-                for t in self.store.list_tasks(limit=200)
-                if t.get("acahti_item_id") is not None
-            }
-            for it in items:
-                if not isinstance(it, dict) or not it.get("id"):
-                    continue
-                iid = int(it["id"])
-                itype = str(it.get("type") or "")
-                istatus = str(it.get("status") or "")
-                blocked = bool(it.get("blocked_reason") or istatus == "blocked")
-                if itype in ("bug", "ops") or blocked:
-                    self.store.record_omni_event(
-                        domain="work",
-                        source="acahti_api",
-                        kind="item.blocked" if blocked else f"item.{itype}",
-                        title=f"I-{iid} [{itype}/{istatus}] {str(it.get('title') or '')[:90]}",
-                        summary=sanitize_runner_text(str(it.get("blocked_reason") or it.get("description") or ""), 200),
-                        severity="warning" if blocked else "info",
-                        item_id=iid,
-                        causal_group=f"item:{iid}",
-                        dedup_key=f"item:{iid}:{istatus}:{'blk' if blocked else 'ok'}",
-                        dedup_window_s=3600,
-                    )
-                linked = active_tasks_by_item.get(iid)
-                if linked and istatus == "in_progress" and linked.get("runner_status") == "idle":
-                    wake_key = f"wake-verify:{iid}:{it.get('updated_at') or ''}"
-                    if it.get("verify_failed") or (str(it.get("last_verify_status") or "") == "failed"):
-                        if not self.store.get_meta(wake_key):
-                            try:
-                                self.orchestrator.wake_task(
-                                    linked["id"],
-                                    f"Verification failed on Acahti I-{iid}; inspect reporter feedback and fix.",
-                                )
-                                self.store.set_meta(wake_key, "1")
-                                stats["woke_items"] += 1
-                                self.store.record_omni_event(
-                                    domain="work",
-                                    source="acahti_api",
-                                    kind="work.verify_failed_woke",
-                                    title=f"Auto-woke session for rejected I-{iid}",
-                                    severity="warning",
-                                    item_id=iid,
-                                    causal_group=f"item:{iid}",
-                                    dedup_key=wake_key,
-                                )
-                            except Exception:
-                                pass
-        except Exception:
-            pass
+        # Domain 3 (Work items) intentionally omitted: Mothowl operates independently of Acahti
+        # Work Items (I-N) and Item Runner to avoid overlapping automation loops.
 
         # Domain 4: Argos runs across all suites (latest per (slug, env) -> governed task / auto-close)
         try:
@@ -816,39 +763,9 @@ class OmniEngine:
         except Exception:
             pass
 
-        # Domain 5: Approvals L0 secret/IP pre-flight scan (sign-off stays L3_HUMAN_APPROVAL)
-        try:
-            approvals = bridge.list_work_items(view="to_approve", limit=20)
-            stats["approvals"] = len(approvals)
-            for ap in approvals:
-                if not isinstance(ap, dict) or not ap.get("id"):
-                    continue
-                aid = int(ap["id"])
-                blob = f"{ap.get('title') or ''}\n{ap.get('description') or ''}"
-                has_secret = redact_secrets(blob) != blob
-                has_ip = bool(_PRIVATE_IP_RE.search(blob))
-                sev = "warning" if (has_secret or has_ip) else "info"
-                flags: list[str] = []
-                if has_secret:
-                    flags.append("possible_secret")
-                if has_ip:
-                    flags.append("private_ip")
-                self.store.record_omni_event(
-                    domain="approval_docs",
-                    source="acahti_api",
-                    kind="approval.precheck",
-                    title=f"Approval pre-check I-{aid}: {'WARN ' + ','.join(flags) if flags else 'clean'}",
-                    summary=str(ap.get("title") or "")[:180],
-                    severity=sev,
-                    item_id=aid,
-                    causal_group=f"item:{aid}",
-                    dedup_key=f"approval-pre:{aid}:{','.join(flags) or 'ok'}",
-                    dedup_window_s=3600,
-                )
-        except Exception:
-            pass
+        # Domain 5: Approvals L0 secret/IP pre-flight scan disabled (no work-item API reads).
 
-        # Domain 6: Team Metric breaches (auto-file Acahti ops governance card & auto-close on recovery)
+        # Domain 6: Team Metric breaches (tracked strictly as Mothowl ops_tasks; zero Work Item creation)
         try:
             metrics = bridge.list_team_metrics(window="7d")
             fallback_thresh = {
@@ -857,7 +774,6 @@ class OmniEngine:
                 "argos_pass_rate": ("lt", 0.85),
             }
             breached_keys: set[str] = set()
-            proj_default = self.orchestrator.settings().acahti_project
             for m in metrics:
                 if not isinstance(m, dict) or not m.get("enabled", True):
                     continue
@@ -893,7 +809,7 @@ class OmniEngine:
                         dedup_key=f"metric:{key}:{_utc_now().date().isoformat()}",
                         dedup_window_s=3600 * 6,
                     )
-                    tid = self.store.upsert_governed_task(
+                    self.store.upsert_governed_task(
                         dedup_key=dk,
                         stage="optimize",
                         category="metric-breach",
@@ -904,25 +820,6 @@ class OmniEngine:
                         detail=f"7d metric {key} breached threshold (sample={sample})",
                         evidence={"recommendation": {"category": "metric-breach", "metric": m}},
                     )
-                    if tid and st.auto_heal_l1 and hasattr(bridge, "create_governance_item"):
-                        task_obj = self.store.get_task(tid)
-                        if task_obj and task_obj.get("acahti_item_id") is None:
-                            try:
-                                body = (
-                                    f"Mothowl 7d team metric governance follow-up.\n\n"
-                                    f"- Metric: `{key}`\n- Current value: `{val}` (sample={sample})\n"
-                                    f"- Threshold: `{thresh}` ({direction})\n"
-                                    f"- Auto-closure: Mothowl closes this card once the 7d metric returns within threshold."
-                                )
-                                item_id = bridge.create_governance_item(task_obj, proj_default, body)
-                                self.store.update_task(
-                                    tid,
-                                    runner_backend="acahti_delegate",
-                                    runner_status="idle",
-                                    acahti_item_id=item_id,
-                                )
-                            except Exception:
-                                pass
             if metrics:
                 self.store.auto_resolve_by_prefix(
                     "opt:metric:",
@@ -1201,9 +1098,7 @@ class OmniEngine:
             canaries = self.evaluate_canaries()
             acahti = self.sync_acahti_domains()
             synced_tasks = self.orchestrator.sync_active_tasks()
-            closed_items = self.orchestrator.close_linked_acahti_items(
-                self.store.drain_resolved_linked_items()
-            )
+            self.store.drain_resolved_linked_items()
             dispatched = self.evaluate_dispatch_governor()
             now_iso = _utc_now().isoformat()
             self.last_sync_at = now_iso
@@ -1211,7 +1106,7 @@ class OmniEngine:
             self.store.record_event(
                 "omni.synced",
                 "system",
-                f"Omni sync: {code.get('repo_count', 0)} repos · {len(canaries)} canaries · {len(synced_tasks)} synced · {closed_items} closed · {len(dispatched)} dispatched",
+                f"Omni sync: {code.get('repo_count', 0)} repos · {len(canaries)} canaries · {len(synced_tasks)} agents synced · {len(dispatched)} spun up",
                 status="ok",
             )
             out: dict[str, Any] = {
@@ -1219,7 +1114,7 @@ class OmniEngine:
                 "canaries": canaries,
                 "acahti": acahti,
                 "synced_tasks": len(synced_tasks),
-                "closed_items": closed_items,
+                "closed_items": 0,
                 "dispatched": dispatched,
             }
             if remote_repos:

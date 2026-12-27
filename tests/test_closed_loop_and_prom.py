@@ -320,7 +320,7 @@ class ClosedLoopAndPromTests(unittest.TestCase):
         self.assertEqual(len(cls), 1)
         self.assertEqual(cls[0].app, "proj-dev-log")
 
-    def test_acahti_item_done_auto_closes_task_and_governor_skips_non_repo(self) -> None:
+    def test_governor_skips_non_repo_and_sync_ignores_legacy_delegate(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             store = LifecycleStore(Path(tmp) / "state.db")
             manifest = {
@@ -338,24 +338,9 @@ class ClosedLoopAndPromTests(unittest.TestCase):
                     title="endpoint down",
                     detail="502",
                 )
-                store.update_task(
-                    t["id"],
-                    runner_backend="acahti_delegate",
-                    runner_status="idle",
-                    acahti_item_id=77,
-                )
-
-                class _FakeBridge:
-                    def sync_item_run(self, item_id: int) -> dict:
-                        return {"run": {"status": "idle"}, "messages": []}
-
-                    def get_work_item(self, item_id: int) -> dict:
-                        return {"id": item_id, "status": "done"}
-
-                with patch.object(orch, "_acahti_bridge", return_value=_FakeBridge()):
-                    synced = orch.sync_task(t["id"])
-                self.assertEqual(synced["runner_status"], "done")
-                self.assertEqual(synced["resolution"]["verified_by"], "acahti_item_done")
+                store.update_task(t["id"], runner_backend="benchyard_mcp", runner_status="idle")
+                synced = orch.sync_task(t["id"])
+                self.assertEqual(synced["runner_status"], "idle")
 
                 # Non-repo target skipped by governor when repo_snapshots exist
                 store.upsert_repo_snapshot({"repo": "real-repo", "path": "/tmp/r", "remote_host": "github.com", "branch": "main", "head_sha": "abc"})
@@ -369,7 +354,7 @@ class ClosedLoopAndPromTests(unittest.TestCase):
                     detail="down",
                 )
                 omni = OmniEngine(store, orch, manifest)
-                with patch.object(orch, "active_backend", return_value="acahti_delegate"):
+                with patch.object(orch, "active_backend", return_value="benchyard_mcp"):
                     dispatched = omni.evaluate_dispatch_governor()
                 self.assertEqual(dispatched, [])
             finally:
