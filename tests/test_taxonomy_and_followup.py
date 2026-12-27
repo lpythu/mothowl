@@ -211,49 +211,12 @@ class TaxonomyAndFollowUpTests(unittest.TestCase):
             self.assertEqual(rep["repos"][0]["rules"]["branch"], "warn")
             self.assertEqual(rep["bundles"], [])
 
-    def test_acahti_bridge_bug_env_request_key_and_bilateral_close(self) -> None:
+    def test_telemetry_client_is_readonly_and_metric_breach_stays_in_mothowl(self) -> None:
         bridge = AcahtiRunnerBridge("https://acahti.example.com", "tok")
-        calls: list[tuple[str, str, dict | None]] = []
+        self.assertFalse(hasattr(bridge, "dispatch_task_item"))
+        self.assertFalse(hasattr(bridge, "create_governance_item"))
+        self.assertFalse(hasattr(bridge, "close_verified_item"))
 
-        def _fake_req(method: str, path: str, payload: dict | None = None) -> dict:
-            calls.append((method, path, payload))
-            if method == "POST" and path == "/api/work/items":
-                return {"id": 99}
-            if method == "POST" and path == "/api/work/items/99/run/wake":
-                return {"run": {"status": "queued"}}
-            if method == "GET" and path == "/api/work/items/99":
-                return {"id": 99, "revision": 3, "type": "bug", "status": "in_progress", "environment": "test"}
-            return {"ok": True}
-
-        with patch.object(bridge, "_request", side_effect=_fake_req):
-            bridge.dispatch_task_item(
-                {
-                    "ref": "MO-10",
-                    "dedup_key": "fp:abc",
-                    "stage": "inspect",
-                    "priority": "P2",
-                    "title": "error spike",
-                    "target": "billing-svc",
-                    "argos_sid": "sid123",
-                },
-                "billing",
-                "benchyard",
-                environment="test",
-            )
-            bridge.close_verified_item(99, "Auto-verified")
-
-        create_body = calls[0][2]
-        assert create_body is not None
-        self.assertEqual(create_body["type"], "bug")
-        self.assertEqual(create_body["environment"], "test")
-        self.assertEqual(create_body["request_key"], "mothowl:fp:abc")
-        self.assertEqual(create_body["links"], [{"to_type": "argos", "to_key": "sid123"}])
-
-        patch_call = next(c for c in calls if c[0] == "PATCH")
-        self.assertEqual(patch_call[1], "/api/work/items/99")
-        self.assertEqual(patch_call[2], {"revision": 3, "status": "done", "environment": "test"})
-
-    def test_metric_breach_creates_governance_item_and_auto_resolves(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             store = LifecycleStore(Path(tmp) / "state.db")
             manifest = {
@@ -266,12 +229,8 @@ class TaxonomyAndFollowUpTests(unittest.TestCase):
                 class _Bridge:
                     def __init__(self, metrics: list[dict]) -> None:
                         self.metrics = metrics
-                        self.created = 0
 
                     def list_pipelines(self, limit: int = 30) -> list[dict]:
-                        return []
-
-                    def list_work_items(self, view: str = "", limit: int = 25) -> list[dict]:
                         return []
 
                     def list_all_argos_runs(self, limit: int = 30) -> list[dict]:
@@ -280,17 +239,12 @@ class TaxonomyAndFollowUpTests(unittest.TestCase):
                     def list_team_metrics(self, window: str = "7d") -> list[dict]:
                         return self.metrics
 
-                    def create_governance_item(self, task: dict, project: str, body: str) -> int:
-                        self.created += 1
-                        return 501
-
                 b1 = _Bridge([{"key": "wip_age", "enabled": True, "direction": "down", "threshold": 10, "current": {"value": 20.5, "sample": 10}}])
                 with patch.object(omni, "_bridge", return_value=b1):
                     omni.sync_acahti_domains()
                 t = store.list_tasks(limit=10)[0]
-                self.assertEqual(t["acahti_item_id"], 501)
-                self.assertEqual(t["loop_stage"], "verifying")
-                self.assertEqual(b1.created, 1)
+                self.assertIsNone(t["acahti_item_id"])
+                self.assertEqual(t["runner_status"], "open")
 
                 b2 = _Bridge([{"key": "wip_age", "enabled": True, "direction": "down", "threshold": 10, "current": {"value": 4.0, "sample": 10}}])
                 with patch.object(omni, "_bridge", return_value=b2):

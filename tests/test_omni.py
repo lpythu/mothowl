@@ -24,6 +24,7 @@ class _MockAcahtiHandler(http.server.BaseHTTPRequestHandler):
     reruns: list[str] = []
     dispatches: list[dict[str, object]] = []
     wakes: list[dict[str, object]] = []
+    work_item_hits: list[str] = []
 
     def log_message(self, format: str, *args: object) -> None:
         return
@@ -81,36 +82,9 @@ class _MockAcahtiHandler(http.server.BaseHTTPRequestHandler):
         if self.path.startswith("/api/repos/acme/api/pipelines/8/log"):
             self._send(200, {"log": "SyntaxError: invalid syntax at line 42"})
             return
-        if self.path.startswith("/api/work/items") and "view=to_approve" in self.path:
-            self._send(
-                200,
-                {
-                    "items": [
-                        {
-                            "id": 901,
-                            "title": "Outbound proposal with 10.0.0.5",
-                            "description": "internal ip leak test",
-                        }
-                    ]
-                },
-            )
-            return
         if self.path.startswith("/api/work/items"):
-            self._send(
-                200,
-                {
-                    "items": [
-                        {
-                            "id": 500,
-                            "type": "bug",
-                            "status": "in_progress",
-                            "title": "Billing retry storm",
-                            "verify_failed": True,
-                            "updated_at": "2026-12-26T08:00:00Z",
-                        }
-                    ]
-                },
-            )
+            self.work_item_hits.append(f"GET {self.path}")
+            self._send(410, {"error": "mothowl must not access /api/work/items"})
             return
         if self.path.startswith("/api/argos/runs"):
             self._send(
@@ -147,13 +121,9 @@ class _MockAcahtiHandler(http.server.BaseHTTPRequestHandler):
             self.reruns.append("acme/billing#7")
             self._send(200, {"ok": True})
             return
-        if self.path == "/api/work/items":
-            self.dispatches.append(body)
-            self._send(201, {"id": 700 + len(self.dispatches)})
-            return
-        if self.path.endswith("/run/wake"):
-            self.wakes.append({"path": self.path, "body": body})
-            self._send(200, {"run": {"status": "queued", "session_id": "sess-1"}})
+        if self.path.startswith("/api/work/items"):
+            self.work_item_hits.append(f"POST {self.path}")
+            self._send(410, {"error": "mothowl must not mutate /api/work/items"})
             return
         self._send(404, {"error": "not found"})
 
@@ -163,6 +133,7 @@ class OmniEngineE2ETests(unittest.TestCase):
         _MockAcahtiHandler.reruns = []
         _MockAcahtiHandler.dispatches = []
         _MockAcahtiHandler.wakes = []
+        _MockAcahtiHandler.work_item_hits = []
         mock_srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _MockAcahtiHandler)
         mock_port = mock_srv.server_address[1]
         threading.Thread(target=mock_srv.serve_forever, daemon=True).start()
@@ -236,34 +207,33 @@ class OmniEngineE2ETests(unittest.TestCase):
                     stamp="20261226-080600",
                 )
 
-                # Seed a task linked to I-500 (verify_failed -> auto-wake)
-                t_wake = store.create_manual_task(
+                # Seed an active Benchyard agent task so daily dispatch budget == 1 is occupied.
+                t_active = store.create_manual_task(
                     stage="ops",
                     category="probe",
                     priority="P1",
                     autonomy_level="L2_GITOPS_PR",
                     target="billing",
                     title="Retry storm",
-                    detail="linked",
+                    detail="active session",
                 )
-                store.update_task(t_wake["id"], acahti_item_id=500, runner_backend="acahti_delegate", runner_status="idle")
+                store.update_task(t_active["id"], session_id="sess-existing", runner_backend="benchyard_mcp", runner_status="idle")
 
                 res = engine.run_cycle()
                 # Transient billing#7 rerun exactly once!
                 self.assertEqual(_MockAcahtiHandler.reruns, ["acme/billing#7"])
                 # Canary detected regression!
                 self.assertEqual(res["canaries"][0]["status"], "regression_detected")
-                # verify_failed item woke linked session!
-                self.assertTrue(any("/500/run/wake" in w["path"] for w in _MockAcahtiHandler.wakes))
+                # Zero calls to Acahti Work Items API!
+                self.assertEqual(_MockAcahtiHandler.work_item_hits, [])
                 # Daily dispatch budget == 1 caps auto-dispatch at 1!
-                self.assertEqual(len(res["dispatched"]), 0)  # t_wake already occupies 1 dispatched slot today!
+                self.assertEqual(len(res["dispatched"]), 0)
 
-                # Domain counts populated across multiple domains
+                # Domain counts populated across read-only telemetry domains
                 counts = store.omni_domain_counts()
                 self.assertGreaterEqual(counts["code"], 1)
                 self.assertGreaterEqual(counts["pipeline"], 1)
                 self.assertGreaterEqual(counts["argos"], 1)
-                self.assertGreaterEqual(counts["approval_docs"], 1)
                 self.assertGreaterEqual(counts["metrics_cost"], 1)
                 store.close()
 

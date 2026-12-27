@@ -6,57 +6,62 @@ import {
   useEffect,
   useState,
 } from "react";
-import { useLocation, useNavigate } from "react-router-dom";
+import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 
 import {
-  fetchAcahtiRunnerStatus,
-  fetchMothowlApprovals,
-  fileAcahtiOpsItem,
-  requestAcahtiL3Approval,
-} from "./acahti-bridge.ts";
-import {
+  fetchAgents,
   fetchOmni,
   fetchOverview,
+  fetchRunner,
   muteAnomaly,
+  spinupAgent,
   triggerInspect,
   triggerOmniSync,
   triggerOptimize,
 } from "./api.ts";
 import { useT } from "./i18n/index.tsx";
 import type {
-  AcahtiApproval,
-  AcahtiRunnerStatus,
+  AgentsListPayload,
+  DrilldownLine,
   LogCluster,
   MothowlTask,
   OmniSnapshot,
   OverviewPayload,
+  ProbeCase,
+  RunnerConfig,
 } from "./types.ts";
+
+type AdhocSpinupParams = {
+  title: string;
+  target: string;
+  autonomyLevel: "L0_OBSERVE" | "L1_SAFE_HEAL" | "L2_GITOPS_PR" | "L3_HUMAN_APPROVAL";
+  prompt: string;
+  agent?: string;
+  model?: string;
+  category?: string;
+};
 
 type MothowlContextValue = {
   overview: OverviewPayload | null;
   omni: OmniSnapshot | null;
-  runner: AcahtiRunnerStatus | null;
-  approvals: AcahtiApproval[];
+  runner: RunnerConfig | null;
+  agents: AgentsListPayload | null;
   loading: boolean;
   error: string;
+  spinningUpKey: string;
   refresh: () => Promise<void>;
+  refreshAgents: (includeArchived?: boolean) => Promise<void>;
   startInspect: () => Promise<void>;
   startOptimize: () => Promise<void>;
   startOmniSync: () => Promise<void>;
-  fileItemForTask: (task: MothowlTask, delegateRunner: boolean) => Promise<void>;
-  fileItemForFingerprint: (cluster: LogCluster, bucket: string) => Promise<void>;
-  fileItemForRepo: (repo: string, branch: string, issues: string[]) => Promise<void>;
-  submitL3Approval: (params: {
-    task?: MothowlTask;
-    dedupKey: string;
-    action: string;
-    target: string;
-    title: string;
-    evidence: string;
-  }) => Promise<void>;
+  spinupForTask: (task: MothowlTask) => Promise<string | null>;
+  spinupForFingerprint: (cluster: LogCluster, bucket: string, drillLines?: DrilldownLine[]) => Promise<string | null>;
+  spinupForProbe: (probe: ProbeCase) => Promise<string | null>;
+  spinupForRepo: (repo: string, branch: string, issues: string[]) => Promise<string | null>;
+  spinupAdhocAgent: (params: AdhocSpinupParams) => Promise<string | null>;
   muteTaskItem: (task: MothowlTask) => Promise<void>;
-  openItemDrawer: (itemId: number) => void;
+  openAgentInspector: (sessionId: string) => void;
 };
 
 const MothowlCtx = createContext<MothowlContextValue | null>(null);
@@ -64,33 +69,49 @@ const MothowlCtx = createContext<MothowlContextValue | null>(null);
 export function MothowlDataProvider({ children }: { children: ReactNode }) {
   const t = useT();
   const navigate = useNavigate();
-  const location = useLocation();
   const [overview, setOverview] = useState<OverviewPayload | null>(null);
   const [omni, setOmni] = useState<OmniSnapshot | null>(null);
-  const [runner, setRunner] = useState<AcahtiRunnerStatus | null>(null);
-  const [approvals, setApprovals] = useState<AcahtiApproval[]>([]);
+  const [runner, setRunner] = useState<RunnerConfig | null>(null);
+  const [agents, setAgents] = useState<AgentsListPayload | null>(null);
+  const [includeArchivedAgents, setIncludeArchivedAgents] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [spinningUpKey, setSpinningUpKey] = useState("");
+
+  const refreshAgents = useCallback(
+    async (includeArchived?: boolean) => {
+      const inc = includeArchived ?? includeArchivedAgents;
+      if (includeArchived !== undefined) setIncludeArchivedAgents(includeArchived);
+      try {
+        const res = await fetchAgents({ includeArchived: inc, limit: 40 });
+        setAgents(res);
+      } catch {
+        // Keep previous snapshot when Benchyard is temporarily unreachable
+      }
+    },
+    [includeArchivedAgents],
+  );
 
   const refresh = useCallback(async () => {
     try {
-      const [ov, om, rn, ap] = await Promise.all([
+      const [ov, om, rn, ag] = await Promise.all([
         fetchOverview(),
         fetchOmni().catch(() => null),
-        fetchAcahtiRunnerStatus(),
-        fetchMothowlApprovals(),
+        fetchRunner().catch(() => null),
+        fetchAgents({ includeArchived: includeArchivedAgents, limit: 40 }).catch(() => null),
       ]);
       setOverview(ov);
       if (om) setOmni(om);
-      setRunner(rn);
-      setApprovals(ap);
+      if (rn) setRunner(rn);
+      else if (ov.runner) setRunner(ov.runner);
+      if (ag) setAgents(ag);
       setError("");
     } catch (err) {
       setError((err as Error).message || "unknown error");
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [includeArchivedAgents]);
 
   useEffect(() => {
     void refresh();
@@ -104,17 +125,20 @@ export function MothowlDataProvider({ children }: { children: ReactNode }) {
     return () => window.clearInterval(timer);
   }, [overview?.busy_op, refresh]);
 
-  const openItemDrawer = useCallback(
-    (itemId: number) => {
-      const params = new URLSearchParams(location.search);
-      const alreadyOpen = Boolean(params.get("item"));
-      params.set("item", String(itemId));
-      void navigate(
-        { pathname: location.pathname, search: `?${params.toString()}` },
-        { replace: alreadyOpen, state: { ...(location.state as object | null), itemPreview: true } },
-      );
+  useEffect(() => {
+    const activeCount = agents?.active_count ?? 0;
+    if (activeCount <= 0) return;
+    const timer = window.setInterval(() => {
+      void refreshAgents();
+    }, 5000);
+    return () => window.clearInterval(timer);
+  }, [agents?.active_count, refreshAgents]);
+
+  const openAgentInspector = useCallback(
+    (sessionId: string) => {
+      void navigate(`/mothowl/agents?session=${encodeURIComponent(sessionId)}`);
     },
-    [location.pathname, location.search, location.state, navigate],
+    [navigate],
   );
 
   const startInspect = useCallback(async () => {
@@ -147,124 +171,165 @@ export function MothowlDataProvider({ children }: { children: ReactNode }) {
     }
   }, [refresh, t]);
 
-  const fileItemForTask = useCallback(
-    async (task: MothowlTask, delegateRunner: boolean) => {
+  const spinupForTask = useCallback(
+    async (task: MothowlTask): Promise<string | null> => {
+      const key = `task:${task.id}`;
+      setSpinningUpKey(key);
       try {
-        const type = task.category.includes("log") || task.category.includes("probe") ? "bug" : "ops";
-        const itemId = await fileAcahtiOpsItem({
-          taskId: task.id,
-          dedupKey: task.dedup_key,
-          project: task.resolved_project || "platform",
-          type,
-          title: `[${task.target}] ${task.title}`,
-          description: `${task.detail}\n\n- Tier: ${task.autonomy_level}\n- Category: ${task.category}\n- Dedup: \`${task.dedup_key}\`\n- Hits: ${task.hit_count}`,
-          target: task.target,
-          category: task.category,
-          autonomyLevel: task.autonomy_level,
-          assigneeLogin: delegateRunner && runner?.enabled ? runner.delegate_login : undefined,
-        });
-        toast.success(t("toastItemFiled", { id: itemId }));
-        await refresh();
-        openItemDrawer(itemId);
+        const res = await spinupAgent({ task_id: task.id });
+        toast.success(t("toastAgentSpunUp", { ref: res.task.ref, sid: res.session_id.slice(0, 8) }));
+        await Promise.all([refresh(), refreshAgents()]);
+        openAgentInspector(res.session_id);
+        return res.session_id;
       } catch (err) {
         toast.error(t("toastError", { msg: (err as Error).message }));
+        return null;
+      } finally {
+        setSpinningUpKey("");
       }
     },
-    [openItemDrawer, refresh, runner, t],
+    [openAgentInspector, refresh, refreshAgents, t],
   );
 
-  const fileItemForFingerprint = useCallback(
-    async (cluster: LogCluster, bucket: string) => {
+  const spinupForFingerprint = useCallback(
+    async (cluster: LogCluster, bucket: string, drillLines?: DrilldownLine[]): Promise<string | null> => {
+      const dedupKey = `log-fp:${cluster.app}:${cluster.fingerprint}`;
+      setSpinningUpKey(dedupKey);
       try {
         const shortFp = cluster.fingerprint.slice(0, 12);
-        const dedupKey = `log-fp:${cluster.app}:${cluster.fingerprint}`;
-        const title = `[${cluster.app}] Unexpected log fingerprint ${shortFp}`;
-        const detail = cluster.template || cluster.sample || "";
-        const itemId = await fileAcahtiOpsItem({
-          dedupKey,
-          project: "platform",
-          type: "bug",
-          title,
-          description: `- Bucket: ${bucket}\n- App: \`${cluster.app}\`\n- Fingerprint: \`${cluster.fingerprint}\`\n- Count: ${cluster.count}\n\n${detail}`,
-          target: cluster.app,
+        const contextSample =
+          drillLines && drillLines.length > 0
+            ? drillLines
+                .slice(-20)
+                .map((ln) => `${ln.timestamp} ${ln.line}`)
+                .join("\n")
+            : "";
+        const res = await spinupAgent({
+          dedup_key: dedupKey,
+          stage: "inspect",
           category: "log-fingerprint",
-          autonomyLevel: "L2_GITOPS_PR",
-          assigneeLogin: runner?.enabled ? runner.delegate_login : undefined,
-        });
-        toast.success(t("toastItemFiled", { id: itemId }));
-        await refresh();
-        openItemDrawer(itemId);
-      } catch (err) {
-        toast.error(t("toastError", { msg: (err as Error).message }));
-      }
-    },
-    [openItemDrawer, refresh, runner, t],
-  );
-
-  const fileItemForRepo = useCallback(
-    async (repo: string, branch: string, issues: string[]) => {
-      try {
-        const dedupKey = `repo-drift:${repo}`;
-        const title = `[${repo}] Policy & drift remediation (${branch})`;
-        const itemId = await fileAcahtiOpsItem({
-          dedupKey,
-          project: "platform",
-          type: "ops",
-          title,
-          description: issues.length > 0 ? issues.map((i) => `- ${i}`).join("\n") : title,
-          target: repo,
-          category: "policy-bundle",
-          autonomyLevel: "L2_GITOPS_PR",
-          assigneeLogin: runner?.enabled ? runner.delegate_login : undefined,
-        });
-        toast.success(t("toastItemFiled", { id: itemId }));
-        await refresh();
-        openItemDrawer(itemId);
-      } catch (err) {
-        toast.error(t("toastError", { msg: (err as Error).message }));
-      }
-    },
-    [openItemDrawer, refresh, runner, t],
-  );
-
-  const submitL3Approval = useCallback(
-    async (params: {
-      task?: MothowlTask;
-      dedupKey: string;
-      action: string;
-      target: string;
-      title: string;
-      evidence: string;
-    }) => {
-      try {
-        const { itemId, version } = await requestAcahtiL3Approval({
-          taskId: params.task?.id,
-          dedupKey: params.dedupKey,
-          project: params.task?.resolved_project || "platform",
-          title: params.title,
-          summary: params.evidence.slice(0, 300),
-          action: params.action,
-          target: params.target,
-          category: params.task?.category || "ops",
-          autonomyLevel: "L3_HUMAN_APPROVAL",
-          evidence: params.evidence,
-          blastRadius: t("blastRadiusDefault"),
-          labels: {
-            tier: t("fieldTier"),
-            action: t("fieldAction"),
-            target: t("fieldTarget"),
-            blastRadius: t("fieldBlastRadius"),
-            evidence: t("fieldEvidence"),
+          priority: bucket === "unexpected" ? "P1" : "P2",
+          autonomy_level: "L2_GITOPS_PR",
+          target: cluster.app,
+          title: `Unexpected log fingerprint ${shortFp}`,
+          detail: (cluster.template || cluster.sample || "").slice(0, 500),
+          evidence: {
+            bucket,
+            app: cluster.app,
+            fingerprint: cluster.fingerprint,
+            count: cluster.count,
+            last_ts: cluster.last_ts,
+            drilldown_tail: contextSample.slice(0, 1800),
           },
         });
-        toast.success(t("toastApprovalFiled", { id: itemId, version }));
-        await refresh();
-        openItemDrawer(itemId);
+        toast.success(t("toastAgentSpunUp", { ref: res.task.ref, sid: res.session_id.slice(0, 8) }));
+        await Promise.all([refresh(), refreshAgents()]);
+        openAgentInspector(res.session_id);
+        return res.session_id;
       } catch (err) {
         toast.error(t("toastError", { msg: (err as Error).message }));
+        return null;
+      } finally {
+        setSpinningUpKey("");
       }
     },
-    [openItemDrawer, refresh, t],
+    [openAgentInspector, refresh, refreshAgents, t],
+  );
+
+  const spinupForProbe = useCallback(
+    async (probe: ProbeCase): Promise<string | null> => {
+      const dedupKey = `probe:${probe.id}`;
+      setSpinningUpKey(dedupKey);
+      try {
+        const target = probe.metrics?.instance || probe.group || probe.id;
+        const isTls = probe.metrics?.tls_days_remaining != null && probe.metrics.tls_days_remaining < 21;
+        const res = await spinupAgent({
+          dedup_key: dedupKey,
+          stage: "inspect",
+          category: isTls ? "tls" : "probe",
+          priority: probe.status === "fail" ? "P1" : "P2",
+          autonomy_level: isTls ? "L2_GITOPS_PR" : "L0_OBSERVE",
+          target,
+          title: `Probe ${probe.status}: ${probe.title}`,
+          detail: (probe.error || probe.summary || probe.title).slice(0, 500),
+          evidence: {
+            probe_id: probe.id,
+            status: probe.status,
+            elapsed_s: probe.elapsed_s,
+            metrics: probe.metrics ?? {},
+          },
+        });
+        toast.success(t("toastAgentSpunUp", { ref: res.task.ref, sid: res.session_id.slice(0, 8) }));
+        await Promise.all([refresh(), refreshAgents()]);
+        openAgentInspector(res.session_id);
+        return res.session_id;
+      } catch (err) {
+        toast.error(t("toastError", { msg: (err as Error).message }));
+        return null;
+      } finally {
+        setSpinningUpKey("");
+      }
+    },
+    [openAgentInspector, refresh, refreshAgents, t],
+  );
+
+  const spinupForRepo = useCallback(
+    async (repo: string, branch: string, issues: string[]): Promise<string | null> => {
+      const dedupKey = `repo-drift:${repo}`;
+      setSpinningUpKey(dedupKey);
+      try {
+        const res = await spinupAgent({
+          dedup_key: dedupKey,
+          stage: "optimize",
+          category: "policy-bundle",
+          priority: "P2",
+          autonomy_level: "L2_GITOPS_PR",
+          target: repo,
+          title: `Policy & drift remediation (${branch})`,
+          detail: (issues.length > 0 ? issues.join(" · ") : `Drift check on ${repo}`).slice(0, 500),
+          evidence: { repo, branch, issues },
+        });
+        toast.success(t("toastAgentSpunUp", { ref: res.task.ref, sid: res.session_id.slice(0, 8) }));
+        await Promise.all([refresh(), refreshAgents()]);
+        openAgentInspector(res.session_id);
+        return res.session_id;
+      } catch (err) {
+        toast.error(t("toastError", { msg: (err as Error).message }));
+        return null;
+      } finally {
+        setSpinningUpKey("");
+      }
+    },
+    [openAgentInspector, refresh, refreshAgents, t],
+  );
+
+  const spinupAdhocAgent = useCallback(
+    async (params: AdhocSpinupParams): Promise<string | null> => {
+      setSpinningUpKey("adhoc");
+      try {
+        const res = await spinupAgent({
+          adhoc: true,
+          title: params.title,
+          target: params.target || "fleet",
+          category: params.category || "patrol",
+          priority: "P2",
+          autonomy_level: params.autonomyLevel,
+          prompt: params.prompt,
+          agent: params.agent || undefined,
+          model: params.model || undefined,
+        });
+        toast.success(t("toastAgentSpunUp", { ref: res.task.ref, sid: res.session_id.slice(0, 8) }));
+        await Promise.all([refresh(), refreshAgents()]);
+        openAgentInspector(res.session_id);
+        return res.session_id;
+      } catch (err) {
+        toast.error(t("toastError", { msg: (err as Error).message }));
+        return null;
+      } finally {
+        setSpinningUpKey("");
+      }
+    },
+    [openAgentInspector, refresh, refreshAgents, t],
   );
 
   const muteTaskItem = useCallback(
@@ -287,19 +352,22 @@ export function MothowlDataProvider({ children }: { children: ReactNode }) {
         overview,
         omni,
         runner,
-        approvals,
+        agents,
         loading,
         error,
+        spinningUpKey,
         refresh,
+        refreshAgents,
         startInspect,
         startOptimize,
         startOmniSync,
-        fileItemForTask,
-        fileItemForFingerprint,
-        fileItemForRepo,
-        submitL3Approval,
+        spinupForTask,
+        spinupForFingerprint,
+        spinupForProbe,
+        spinupForRepo,
+        spinupAdhocAgent,
         muteTaskItem,
-        openItemDrawer,
+        openAgentInspector,
       }}
     >
       {children}

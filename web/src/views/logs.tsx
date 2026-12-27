@@ -1,23 +1,17 @@
-import { BotIcon, PlusCircleIcon, RefreshCwIcon } from "lucide-react";
+import { BotIcon, RefreshCwIcon } from "lucide-react";
 import { useState } from "react";
 
 import { drilldownLogs } from "../api.ts";
 import { useMothowlData } from "../context.tsx";
 import { useT } from "../i18n/index.tsx";
 import type { DrilldownLine, LogCluster } from "../types.ts";
-import { IconButton, ItemLink } from "./badges.tsx";
+import { IconButton } from "./badges.tsx";
 
 type BucketFilter = "all" | "unexpected" | "expired" | "suppressed";
 
-function parseTicketItemId(ticket?: string): number | null {
-  if (!ticket) return null;
-  const m = ticket.match(/^(?:I-)?(\d+)$/i);
-  return m ? Number(m[1]) : null;
-}
-
 export function LogsView() {
   const t = useT();
-  const { overview, runner, refresh, fileItemForFingerprint } = useMothowlData();
+  const { overview, spinningUpKey, refresh, spinupForFingerprint } = useMothowlData();
   const [filter, setFilter] = useState<BucketFilter>("all");
   const [selected, setSelected] = useState<LogCluster | null>(null);
   const [drillLoading, setDrillLoading] = useState(false);
@@ -157,8 +151,13 @@ export function LogsView() {
               </thead>
               <tbody className="divide-y divide-border">
                 {rows.map(({ bucket, cluster }) => {
-                  const ticketId = parseTicketItemId(cluster.ticket);
                   const isExpired = bucket === "expired";
+                  const key = `log-fp:${cluster.app}:${cluster.fingerprint}`;
+                  const busy = spinningUpKey === key;
+                  const linesForCluster =
+                    selected?.app === cluster.app && selected?.fingerprint === cluster.fingerprint
+                      ? drillLines
+                      : undefined;
                   return (
                     <tr
                       key={`${bucket}-${cluster.fingerprint}-${cluster.app}`}
@@ -190,10 +189,8 @@ export function LogsView() {
                       <td className="max-w-md truncate px-3 py-2 font-mono text-[11px]">
                         {cluster.template || cluster.sample || "—"}
                       </td>
-                      <td className="px-3 py-2" onClick={(e) => e.stopPropagation()}>
-                        {ticketId ? (
-                          <ItemLink itemId={ticketId} />
-                        ) : cluster.ticket ? (
+                      <td className="px-3 py-2">
+                        {cluster.ticket ? (
                           <span className="font-mono text-[11px] text-muted-foreground">{cluster.ticket}</span>
                         ) : (
                           "—"
@@ -203,14 +200,11 @@ export function LogsView() {
                         {bucket === "unexpected" || isExpired ? (
                           <div className="flex justify-end">
                             <IconButton
-                              label={runner?.enabled ? t("actionDelegateRunner") : t("actionFileItem")}
-                              onClick={() => void fileItemForFingerprint(cluster, bucket)}
+                              label={t("actionSpinupAgent")}
+                              disabled={busy}
+                              onClick={() => void spinupForFingerprint(cluster, bucket, linesForCluster)}
                             >
-                              {runner?.enabled ? (
-                                <BotIcon className="size-3.5" />
-                              ) : (
-                                <PlusCircleIcon className="size-3.5" />
-                              )}
+                              <BotIcon className="size-3.5" />
                             </IconButton>
                           </div>
                         ) : (

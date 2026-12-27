@@ -72,7 +72,10 @@ export type MothowlTask = {
   runner_backend: string;
   runner_status: string;
   loop_stage: string;
-  acahti_item_id: number | null;
+  workspace_id?: string;
+  session_id?: string;
+  session_title?: string;
+  last_error?: string;
   resolved_repo?: string;
   resolved_project?: string;
   auto_followup_state?: string;
@@ -125,6 +128,10 @@ export type RepoSnapshot = {
   latest_tag: string;
   ci_platforms: string[];
   health_score: number;
+  policy?: {
+    rules?: Record<string, string>;
+    issues?: string[];
+  };
   policy_summary?: {
     rules?: Record<string, string>;
     issues?: string[];
@@ -146,6 +153,134 @@ export type OmniSnapshot = {
   canaries: ReleaseCanary[];
   last_sync_at: string;
   domain_counts: Record<string, number>;
+};
+
+export type RunnerConfig = {
+  enabled: boolean;
+  benchyard_url: string;
+  benchyard_token_env: string;
+  has_token: boolean;
+  has_benchyard_token: boolean;
+  workspace: string;
+  folder: string;
+  agent: string;
+  model: string;
+  effort: string;
+  project_root: string;
+  max_concurrent: number;
+  acahti_url?: string;
+  acahti_token_env?: string;
+  has_acahti_token?: boolean;
+  active_backend: "benchyard_mcp" | "unconfigured";
+};
+
+export type RunnerSaveInput = {
+  enabled?: boolean;
+  benchyard_url?: string;
+  workspace?: string;
+  folder?: string;
+  agent?: string;
+  model?: string;
+  effort?: string;
+  project_root?: string;
+  max_concurrent?: number;
+  token?: string;
+  clear_token?: boolean;
+};
+
+export type BenchyardSchedule = {
+  id: string;
+  name?: string;
+  title?: string;
+  cron?: string;
+  schedule?: string;
+  enabled?: boolean;
+  next_run_at?: string;
+  last_run_at?: string;
+  workspace?: string;
+  folder?: string;
+};
+
+export type AgentTaskSummary = {
+  id: number;
+  ref: string;
+  target: string;
+  category: string;
+  priority: string;
+  autonomy_level: string;
+  loop_stage: string;
+  runner_status: string;
+  last_error?: string;
+};
+
+export type AgentSummary = {
+  session_id: string;
+  workspace_id: string;
+  title: string;
+  state: string;
+  agent: string;
+  model: string;
+  cwd: string;
+  active_at: string;
+  changed_files_count: number;
+  active_command: string;
+  active_shells_count: number;
+  current_activity: string;
+  task: AgentTaskSummary | null;
+};
+
+export type AgentsListPayload = {
+  agents: AgentSummary[];
+  active_count: number;
+  running_count: number;
+  waiting_count: number;
+  configured: boolean;
+  benchyard_url: string;
+  workspace: string;
+  folder: string;
+  error: string;
+};
+
+export type AgentShell = {
+  pid: number | string | null;
+  command: string;
+  elapsed: string;
+  waiting: boolean;
+  has_output: boolean;
+  output_tail: string;
+};
+
+export type AgentMessage = {
+  seq: number;
+  role: string;
+  text: string;
+  at: string;
+};
+
+export type AgentFileChange = {
+  path: string;
+  status: string;
+  added: number;
+  removed: number;
+};
+
+export type AgentDetail = {
+  session_id: string;
+  workspace_id: string;
+  title: string;
+  state: string;
+  agent: string;
+  model: string;
+  cwd: string;
+  active_at: string;
+  current_activity: string;
+  shells: AgentShell[];
+  messages: AgentMessage[];
+  changes: AgentFileChange[];
+  usage: Record<string, unknown> | number | string | null;
+  benchyard_url: string;
+  live_error: string;
+  task: AgentTaskSummary | null;
 };
 
 export type OverviewPayload = {
@@ -189,6 +324,9 @@ export type OverviewPayload = {
     };
   } | null;
   tasks: MothowlTask[];
+  runner?: RunnerConfig;
+  schedules?: BenchyardSchedule[];
+  schedule_error?: string;
 };
 
 export type DrilldownLine = {
@@ -203,23 +341,4 @@ export type GuardDecision = {
   allowed_unattended: boolean;
   requires_approval: boolean;
   reason: string;
-};
-
-export type AcahtiRunnerStatus = {
-  enabled: boolean;
-  delegate_login: string;
-  agent?: string;
-  model?: string;
-};
-
-export type AcahtiApproval = {
-  id: number;
-  item_id: number;
-  version: string;
-  flow_key?: string;
-  title: string;
-  status: "pending" | "approved" | "rejected" | "cancelled";
-  requester_login: string;
-  created_at: string;
-  updated_at: string;
 };

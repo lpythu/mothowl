@@ -43,6 +43,18 @@
       "authentication": "principal"
     },
     {
+      "prefix": "/api/plugins/mothowl/agents",
+      "authentication": "principal"
+    },
+    {
+      "prefix": "/api/plugins/mothowl/runner",
+      "authentication": "principal"
+    },
+    {
+      "prefix": "/api/plugins/mothowl/schedules",
+      "authentication": "principal"
+    },
+    {
       "prefix": "/api/plugins/mothowl/rpc",
       "authentication": "principal"
     }
@@ -74,7 +86,7 @@
   "operations": [
     {
       "name": "mothowl_search",
-      "description": "Search active Mothowl anomalies, SHA-256 log fingerprints, monitored probes, and drifted repositories.",
+      "description": "Search active Mothowl anomalies, spun-up agents, SHA-256 log fingerprints, monitored probes, and drifted repositories.",
       "method": "GET",
       "path": "/api/plugins/mothowl/search",
       "schema": {
@@ -109,6 +121,103 @@
       "schema": {
         "type": "object",
         "properties": {},
+        "required": [],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "mothowl_agents_list",
+      "description": "List Mothowl Benchyard agent sessions with live running shell command, current activity headline, and changed file count.",
+      "method": "GET",
+      "path": "/api/plugins/mothowl/agents",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "include_archived": {
+            "type": "boolean"
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "mothowl_agent_spinup",
+      "description": "Spin up an isolated Benchyard MCP ops or patrol agent for a Mothowl task, signal dedup_key, or ad-hoc prompt without creating Acahti work items.",
+      "method": "POST",
+      "path": "/api/plugins/mothowl/rpc/mothowl_agent_spinup",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "dedup_key": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 240
+          },
+          "stage": {
+            "type": "string",
+            "maxLength": 40
+          },
+          "target": {
+            "type": "string",
+            "maxLength": 160
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "detail": {
+            "type": "string",
+            "maxLength": 2000
+          },
+          "prompt": {
+            "type": "string",
+            "maxLength": 8000
+          },
+          "autonomy_level": {
+            "type": "string",
+            "enum": [
+              "L0_OBSERVE",
+              "L1_SAFE_HEAL",
+              "L2_GITOPS_PR",
+              "L3_HUMAN_APPROVAL"
+            ]
+          },
+          "priority": {
+            "type": "string",
+            "enum": [
+              "P0",
+              "P1",
+              "P2",
+              "P3"
+            ]
+          },
+          "category": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "agent": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "model": {
+            "type": "string",
+            "maxLength": 120
+          },
+          "effort": {
+            "type": "string",
+            "maxLength": 32
+          }
+        },
         "required": [],
         "additionalProperties": false
       }

@@ -1456,81 +1456,27 @@ class LifecycleStore:
             row = self._conn.execute("SELECT * FROM ops_tasks WHERE id = ?", (task_id,)).fetchone()
         return self._row_to_task(row) if row is not None else None
 
-    def link_acahti_item(
-        self,
-        *,
-        item_id: int,
-        task_id: int | None = None,
-        dedup_key: str = "",
-        title: str = "",
-        target: str = "",
-        category: str = "ops",
-        autonomy_level: str = "L2_GITOPS_PR",
-        approval_version: str = "",
-        actor_login: str = "",
-    ) -> dict[str, Any]:
-        """Link a Mothowl anomaly/task to an Acahti I-N item and optional approval round."""
-        now = _utc_now()
+    def get_task_by_session(self, session_id: str) -> dict[str, Any] | None:
+        sid = (session_id or "").strip()
+        if not sid:
+            return None
         with self._lock:
-            row: sqlite3.Row | None = None
-            if task_id is not None:
-                row = self._conn.execute("SELECT * FROM ops_tasks WHERE id = ?", (task_id,)).fetchone()
-            if row is None and dedup_key:
-                row = self._conn.execute(
-                    "SELECT * FROM ops_tasks WHERE dedup_key = ? ORDER BY id DESC LIMIT 1",
-                    (dedup_key,),
-                ).fetchone()
-            if row is None:
-                key = dedup_key or f"manual:{category}:{target or 'fleet'}:item-{item_id}"
-                tid = self._upsert_task_locked(
-                    dedup_key=key,
-                    stage="ops",
-                    category=category,
-                    priority="P2",
-                    autonomy_level=autonomy_level,
-                    target=target or "fleet",
-                    title=title or f"Acahti item I-{item_id}",
-                    detail=f"Linked to Acahti item I-{item_id}",
-                    evidence={},
-                    now=now,
-                )
-                row = self._conn.execute("SELECT * FROM ops_tasks WHERE id = ?", (tid,)).fetchone()
-            assert row is not None
-            tid = int(row["id"])
-            ev = json.loads(row["evidence_json"] or "{}")
-            if not isinstance(ev, dict):
-                ev = {}
-            ev["acahti_item_id"] = int(item_id)
-            if approval_version:
-                ev["approval_version"] = approval_version
-            if actor_login:
-                ev["linked_by"] = actor_login
-            new_status = str(row["runner_status"])
-            if new_status == "open":
-                new_status = "queued"
-            self._conn.execute(
-                "UPDATE ops_tasks SET acahti_item_id = ?, runner_status = ?, runner_backend = ?, "
-                "evidence_json = ?, updated_at = ? WHERE id = ?",
-                (
-                    int(item_id),
-                    new_status,
-                    str(row["runner_backend"] or "acahti_delegate"),
-                    json.dumps(ev, ensure_ascii=False),
-                    now,
-                    tid,
-                ),
-            )
-            self._record_event_locked(
-                "acahti.item_linked",
-                "ops",
-                f"MO-{tid} linked to I-{item_id}" + (f" ({approval_version})" if approval_version else ""),
-                status="info",
-                meta={"task_id": tid, "acahti_item_id": int(item_id), "actor": actor_login},
-            )
-            self._conn.commit()
-            updated = self._conn.execute("SELECT * FROM ops_tasks WHERE id = ?", (tid,)).fetchone()
-        assert updated is not None
-        return self._row_to_task(updated)
+            row = self._conn.execute(
+                "SELECT * FROM ops_tasks WHERE session_id = ? ORDER BY id DESC LIMIT 1",
+                (sid,),
+            ).fetchone()
+        return self._row_to_task(row) if row is not None else None
+
+    def get_task_by_dedup_key(self, dedup_key: str) -> dict[str, Any] | None:
+        dk = (dedup_key or "").strip()
+        if not dk:
+            return None
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT * FROM ops_tasks WHERE dedup_key = ? ORDER BY id DESC LIMIT 1",
+                (dk,),
+            ).fetchone()
+        return self._row_to_task(row) if row is not None else None
 
     def mute_by_dedup_key_or_task(
         self,

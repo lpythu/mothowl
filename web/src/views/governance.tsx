@@ -1,26 +1,57 @@
 import { useSession } from "@acahti/host/session";
-import { BotIcon, CheckSquareIcon, ShieldCheckIcon } from "lucide-react";
+import { BotIcon, CalendarClockIcon, PlayIcon, ShieldCheckIcon } from "lucide-react";
 import { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
 import { toast } from "sonner";
 
-import { checkGuardAction, saveOmniSettings } from "../api.ts";
+import { checkGuardAction, saveOmniSettings, saveRunner, testRunner, triggerSchedule } from "../api.ts";
 import { useMothowlData } from "../context.tsx";
 import { useT } from "../i18n/index.tsx";
 import type { GuardDecision } from "../types.ts";
-import { ItemLink, StatusBadge, TierBadge } from "./badges.tsx";
+import { StatusBadge, TierBadge } from "./badges.tsx";
 
 export function GovernanceView() {
   const t = useT();
   const { me } = useSession();
-  const { omni, runner, approvals, refresh } = useMothowlData();
+  const { overview, omni, runner, refresh } = useMothowlData();
+
   const [actionInput, setActionInput] = useState("prod_deploy");
   const [decision, setDecision] = useState<GuardDecision | null>(null);
+
+  // Runner settings state
+  const [runnerEnabled, setRunnerEnabled] = useState(runner?.enabled ?? true);
+  const [benchyardUrl, setBenchyardUrl] = useState(runner?.benchyard_url ?? "");
+  const [workspace, setWorkspace] = useState(runner?.workspace ?? "");
+  const [folder, setFolder] = useState(runner?.folder ?? "mothowl");
+  const [runnerAgent, setRunnerAgent] = useState(runner?.agent ?? "");
+  const [runnerModel, setRunnerModel] = useState(runner?.model ?? "");
+  const [runnerEffort, setRunnerEffort] = useState(runner?.effort ?? "");
+  const [projectRoot, setProjectRoot] = useState(runner?.project_root ?? "/workspace/project");
+  const [maxConcurrent, setMaxConcurrent] = useState(runner?.max_concurrent ?? 3);
+  const [runnerToken, setRunnerToken] = useState("");
+  const [clearToken, setClearToken] = useState(false);
+  const [testingRunner, setTestingRunner] = useState(false);
+  const [runnerTestResult, setRunnerTestResult] = useState<{ ok: boolean; text: string } | null>(null);
+  const [runningScheduleId, setRunningScheduleId] = useState("");
+
+  // 4-valve governor state
   const [dailyBudget, setDailyBudget] = useState(omni?.settings.daily_dispatch_budget ?? 3);
   const [perRepoCap, setPerRepoCap] = useState(omni?.settings.per_repo_open_pr_cap ?? 1);
   const [cooldownDays, setCooldownDays] = useState(omni?.settings.dismiss_cooldown_days ?? 14);
   const [autoHealL1, setAutoHealL1] = useState(omni?.settings.auto_heal_l1 ?? true);
   const [autoDispatchL2, setAutoDispatchL2] = useState(omni?.settings.auto_dispatch_l2 ?? false);
+
+  useEffect(() => {
+    if (!runner) return;
+    setRunnerEnabled(runner.enabled);
+    setBenchyardUrl(runner.benchyard_url);
+    setWorkspace(runner.workspace);
+    setFolder(runner.folder || "mothowl");
+    setRunnerAgent(runner.agent || "");
+    setRunnerModel(runner.model || "");
+    setRunnerEffort(runner.effort || "");
+    setProjectRoot(runner.project_root || "/workspace/project");
+    setMaxConcurrent(runner.max_concurrent || 3);
+  }, [runner]);
 
   useEffect(() => {
     if (!omni?.settings) return;
@@ -41,6 +72,68 @@ export function GovernanceView() {
     }
   }
 
+  async function handleSaveRunner(e: React.FormEvent) {
+    e.preventDefault();
+    try {
+      await saveRunner({
+        enabled: runnerEnabled,
+        benchyard_url: benchyardUrl.trim(),
+        workspace: workspace.trim(),
+        folder: folder.trim() || "mothowl",
+        agent: runnerAgent.trim(),
+        model: runnerModel.trim(),
+        effort: runnerEffort.trim(),
+        project_root: projectRoot.trim() || "/workspace/project",
+        max_concurrent: Number(maxConcurrent),
+        ...(runnerToken.trim() ? { token: runnerToken.trim() } : {}),
+        ...(clearToken ? { clear_token: true } : {}),
+      });
+      setRunnerToken("");
+      setClearToken(false);
+      setRunnerTestResult(null);
+      toast.success(t("toastRunnerSaved"));
+      await refresh();
+    } catch (err) {
+      toast.error(t("toastError", { msg: (err as Error).message }));
+    }
+  }
+
+  async function handleTestRunner() {
+    setTestingRunner(true);
+    setRunnerTestResult(null);
+    try {
+      const res = await testRunner();
+      if (res.status === "ok") {
+        setRunnerTestResult({
+          ok: true,
+          text: t("runnerTestOk", {
+            ws: res.workspace_name || res.workspace_id || workspace || "ok",
+            state: res.online ? t("runnerOnline") : res.phase || "ok",
+          }),
+        });
+      } else {
+        setRunnerTestResult({ ok: false, text: res.error || res.status });
+      }
+    } catch (err) {
+      setRunnerTestResult({ ok: false, text: (err as Error).message });
+    } finally {
+      setTestingRunner(false);
+    }
+  }
+
+  async function handleRunSchedule(id: string) {
+    setRunningScheduleId(id);
+    try {
+      await triggerSchedule(id);
+      toast.success(t("toastScheduleTriggered", { id }));
+      await refresh();
+    } catch (err) {
+      toast.error(t("toastError", { msg: (err as Error).message }));
+    } finally {
+      setRunningScheduleId("");
+    }
+  }
+
   async function handleSaveSettings(e: React.FormEvent) {
     e.preventDefault();
     try {
@@ -58,6 +151,8 @@ export function GovernanceView() {
     }
   }
 
+  const schedules = overview?.schedules ?? [];
+
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4 lg:p-6">
       <header className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3">
@@ -65,17 +160,230 @@ export function GovernanceView() {
           <h1 className="text-base font-semibold tracking-tight">{t("titleGovernance")}</h1>
           <p className="text-xs text-muted-foreground">{t("subtitleGovernance")}</p>
         </div>
-        <Link
-          to="/approvals"
-          title={t("actionOpenApprovals")}
-          aria-label={t("actionOpenApprovals")}
-          className="inline-flex size-8 items-center justify-center rounded-md border border-input bg-background text-foreground hover:bg-accent"
-        >
-          <CheckSquareIcon className="size-4" />
-        </Link>
       </header>
 
+      <section className="rounded-lg border border-border bg-card p-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="flex items-center gap-1.5 text-sm font-medium">
+            <BotIcon className="size-4" />
+            {t("runnerTitle")}
+          </h2>
+          <StatusBadge status={runner?.active_backend === "benchyard_mcp" ? "ok" : "pending"} />
+        </div>
+        <p className="mt-1 text-xs text-muted-foreground">{t("runnerHint")}</p>
+
+        {!me?.admin ? (
+          <div className="mt-3 grid grid-cols-1 gap-2 rounded-md border border-border bg-muted/30 p-3 text-xs sm:grid-cols-3">
+            <div>
+              <span className="text-muted-foreground">{t("labelBenchyardUrl")}: </span>
+              <span className="font-mono">{runner?.benchyard_url || "—"}</span>
+            </div>
+            <div>
+              <span className="text-muted-foreground">{t("labelRunnerWorkspace")}: </span>
+              <span className="font-mono">{runner?.workspace || "—"}</span>
+            </div>
+            <div>
+              <span className="text-muted-foreground">{t("labelRunnerFolder")}: </span>
+              <span className="font-mono">{runner?.folder || "mothowl"}</span>
+            </div>
+            <div>
+              <span className="text-muted-foreground">{t("labelRunnerToken")}: </span>
+              <span className="font-mono">{runner?.has_token ? t("runnerTokenSet") : t("runnerTokenMissing")}</span>
+            </div>
+            <div>
+              <span className="text-muted-foreground">{t("labelRunnerProjectRoot")}: </span>
+              <span className="font-mono">{runner?.project_root || "/workspace/project"}</span>
+            </div>
+            <div>
+              <span className="text-muted-foreground">{t("labelRunnerMaxConcurrent")}: </span>
+              <span className="font-mono">{runner?.max_concurrent ?? 3}</span>
+            </div>
+          </div>
+        ) : (
+          <form onSubmit={(e) => void handleSaveRunner(e)} className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            <label className="flex items-center gap-2 text-xs sm:col-span-2 lg:col-span-3">
+              <input
+                type="checkbox"
+                checked={runnerEnabled}
+                onChange={(e) => setRunnerEnabled(e.target.checked)}
+              />
+              <span>{t("labelRunnerEnabled")}</span>
+            </label>
+            <label className="flex flex-col gap-1 text-xs sm:col-span-2">
+              <span className="text-muted-foreground">{t("labelBenchyardUrl")}</span>
+              <input
+                type="url"
+                value={benchyardUrl}
+                onChange={(e) => setBenchyardUrl(e.target.value)}
+                placeholder="https://benchyard.example.com"
+                className="rounded-md border border-input bg-background px-2.5 py-1.5 font-mono text-xs"
+              />
+            </label>
+            <label className="flex flex-col gap-1 text-xs">
+              <span className="text-muted-foreground">{t("labelRunnerWorkspace")}</span>
+              <input
+                type="text"
+                value={workspace}
+                onChange={(e) => setWorkspace(e.target.value)}
+                placeholder="ops-runner"
+                className="rounded-md border border-input bg-background px-2.5 py-1.5 font-mono text-xs"
+              />
+            </label>
+            <label className="flex flex-col gap-1 text-xs">
+              <span className="text-muted-foreground">
+                {t("labelRunnerToken")} ({runner?.has_token ? t("runnerTokenSet") : t("runnerTokenMissing")})
+              </span>
+              <input
+                type="password"
+                autoComplete="new-password"
+                value={runnerToken}
+                onChange={(e) => setRunnerToken(e.target.value)}
+                placeholder={runner?.has_token ? t("placeholderTokenKeep") : t("placeholderTokenNew")}
+                className="rounded-md border border-input bg-background px-2.5 py-1.5 font-mono text-xs"
+              />
+            </label>
+            <label className="flex flex-col gap-1 text-xs">
+              <span className="text-muted-foreground">{t("labelRunnerFolder")}</span>
+              <input
+                type="text"
+                value={folder}
+                onChange={(e) => setFolder(e.target.value)}
+                placeholder="mothowl"
+                className="rounded-md border border-input bg-background px-2.5 py-1.5 font-mono text-xs"
+              />
+            </label>
+            <label className="flex flex-col gap-1 text-xs">
+              <span className="text-muted-foreground">{t("labelRunnerProjectRoot")}</span>
+              <input
+                type="text"
+                value={projectRoot}
+                onChange={(e) => setProjectRoot(e.target.value)}
+                placeholder="/workspace/project"
+                className="rounded-md border border-input bg-background px-2.5 py-1.5 font-mono text-xs"
+              />
+            </label>
+            <label className="flex flex-col gap-1 text-xs">
+              <span className="text-muted-foreground">{t("labelRunnerAgent")}</span>
+              <input
+                type="text"
+                value={runnerAgent}
+                onChange={(e) => setRunnerAgent(e.target.value)}
+                placeholder="codex"
+                className="rounded-md border border-input bg-background px-2.5 py-1.5 font-mono text-xs"
+              />
+            </label>
+            <label className="flex flex-col gap-1 text-xs">
+              <span className="text-muted-foreground">{t("labelRunnerModel")}</span>
+              <input
+                type="text"
+                value={runnerModel}
+                onChange={(e) => setRunnerModel(e.target.value)}
+                placeholder="default"
+                className="rounded-md border border-input bg-background px-2.5 py-1.5 font-mono text-xs"
+              />
+            </label>
+            <label className="flex flex-col gap-1 text-xs">
+              <span className="text-muted-foreground">{t("labelRunnerEffort")}</span>
+              <input
+                type="text"
+                value={runnerEffort}
+                onChange={(e) => setRunnerEffort(e.target.value)}
+                placeholder="high"
+                className="rounded-md border border-input bg-background px-2.5 py-1.5 font-mono text-xs"
+              />
+            </label>
+            <label className="flex flex-col gap-1 text-xs">
+              <span className="text-muted-foreground">{t("labelRunnerMaxConcurrent")}</span>
+              <input
+                type="number"
+                min={1}
+                max={20}
+                value={maxConcurrent}
+                onChange={(e) => setMaxConcurrent(Number(e.target.value))}
+                className="rounded-md border border-input bg-background px-2.5 py-1.5 font-mono text-xs"
+              />
+            </label>
+            {runner?.has_token ? (
+              <label className="flex items-center gap-2 self-end pb-1.5 text-xs">
+                <input
+                  type="checkbox"
+                  checked={clearToken}
+                  onChange={(e) => setClearToken(e.target.checked)}
+                />
+                <span>{t("labelClearToken")}</span>
+              </label>
+            ) : (
+              <div />
+            )}
+            <div className="flex flex-wrap items-center justify-end gap-2 sm:col-span-2 lg:col-span-3">
+              <button
+                type="button"
+                disabled={testingRunner}
+                onClick={() => void handleTestRunner()}
+                className="rounded-md border border-input bg-background px-3 py-1.5 text-xs font-medium hover:bg-accent disabled:opacity-50"
+              >
+                {testingRunner ? t("actionTestingRunner") : t("actionTestRunner")}
+              </button>
+              <button
+                type="submit"
+                className="rounded-md bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground hover:opacity-90"
+              >
+                {t("actionSaveRunner")}
+              </button>
+            </div>
+            {runnerTestResult ? (
+              <div
+                className={`rounded-md px-3 py-2 text-xs sm:col-span-2 lg:col-span-3 ${
+                  runnerTestResult.ok
+                    ? "border border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+                    : "border border-destructive/30 bg-destructive/10 text-destructive"
+                }`}
+              >
+                {runnerTestResult.text}
+              </div>
+            ) : null}
+          </form>
+        )}
+      </section>
+
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+        <section className="rounded-lg border border-border bg-card p-4">
+          <h2 className="flex items-center gap-1.5 text-sm font-medium">
+            <CalendarClockIcon className="size-4" />
+            {t("schedulesTitle")}
+          </h2>
+          {overview?.schedule_error ? (
+            <p className="mt-2 text-xs text-destructive">{overview.schedule_error}</p>
+          ) : null}
+          {schedules.length === 0 ? (
+            <p className="mt-3 text-xs text-muted-foreground">{t("schedulesEmpty")}</p>
+          ) : (
+            <div className="mt-3 divide-y divide-border rounded-md border border-border text-xs">
+              {schedules.map((sch) => (
+                <div key={sch.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
+                  <div className="min-w-0">
+                    <div className="truncate font-medium">{sch.name || sch.title || sch.id}</div>
+                    <div className="font-mono text-[11px] text-muted-foreground">
+                      {sch.cron || sch.schedule || sch.id}
+                    </div>
+                  </div>
+                  {me?.admin ? (
+                    <button
+                      type="button"
+                      disabled={runningScheduleId === sch.id}
+                      onClick={() => void handleRunSchedule(sch.id)}
+                      className="inline-flex items-center gap-1 rounded-md border border-input bg-background px-2.5 py-1 text-[11px] font-medium hover:bg-accent disabled:opacity-50"
+                    >
+                      <PlayIcon className="size-3" />
+                      {t("actionRunSchedule")}
+                    </button>
+                  ) : null}
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+
         <section className="rounded-lg border border-border bg-card p-4">
           <h2 className="flex items-center gap-1.5 text-sm font-medium">
             <ShieldCheckIcon className="size-4" />
@@ -113,58 +421,7 @@ export function GovernanceView() {
             </div>
           ) : null}
         </section>
-
-        <section className="rounded-lg border border-border bg-card p-4">
-          <h2 className="flex items-center gap-1.5 text-sm font-medium">
-            <BotIcon className="size-4" />
-            {t("runnerTitle")}
-          </h2>
-          <p className="mt-2 text-xs text-muted-foreground">
-            {runner?.enabled
-              ? t("runnerEnabled", { login: runner.delegate_login })
-              : t("runnerDisabled")}
-          </p>
-          {runner?.enabled && (runner.agent || runner.model) ? (
-            <div className="mt-2 font-mono text-[11px] text-muted-foreground">
-              {[runner.agent, runner.model].filter(Boolean).join(" · ")}
-            </div>
-          ) : null}
-        </section>
       </div>
-
-      <section className="min-w-0 rounded-lg border border-border bg-card">
-        <div className="border-b border-border px-3 py-2.5 text-sm font-medium">{t("approvalsTitle")}</div>
-        {approvals.length === 0 ? (
-          <p className="px-3 py-6 text-center text-xs text-muted-foreground">{t("approvalsEmpty")}</p>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[560px] text-left text-xs">
-              <thead className="border-b border-border bg-muted/40 text-muted-foreground">
-                <tr>
-                  <th className="px-3 py-2 font-medium">{t("colItem")}</th>
-                  <th className="px-3 py-2 font-medium">{t("colVersion")}</th>
-                  <th className="px-3 py-2 font-medium">{t("colIssue")}</th>
-                  <th className="px-3 py-2 font-medium">{t("colStatus")}</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-border">
-                {approvals.map((ap) => (
-                  <tr key={`${ap.item_id}-${ap.version}`} className="hover:bg-muted/30">
-                    <td className="px-3 py-2">
-                      <ItemLink itemId={ap.item_id} />
-                    </td>
-                    <td className="px-3 py-2 font-mono">{ap.version}</td>
-                    <td className="px-3 py-2 font-medium">{ap.title}</td>
-                    <td className="px-3 py-2">
-                      <StatusBadge status={ap.status} />
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </section>
 
       <section className="rounded-lg border border-border bg-card p-4">
         <h2 className="text-sm font-medium">{t("settingsTitle")}</h2>
