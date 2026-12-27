@@ -77,6 +77,11 @@ _TRANSIENT_PRESSURE_RE = re.compile(
     r"temporarily unavailable",
     re.IGNORECASE,
 )
+_TRANSIENT_ERR_RE = re.compile(
+    r"didn't answer in time|try again|restart the workspace|workspace is not online|"
+    r"temporarily unavailable",
+    re.IGNORECASE,
+)
 _AGENT_UNAVAILABLE_RE = re.compile(
     r"not signed in|unknown agent|agent.*unavailable|is not available",
     re.IGNORECASE,
@@ -120,6 +125,9 @@ def build_task_prompt(task: dict[str, Any], project_root: str = "") -> str:
             "delegate implementation and verification sub-tasks to other signed-in agents/models/sub-sessions "
             "(via Benchyard sessions_start and the delegate-agents skill) when beneficial; review and land "
             "the final result yourself.",
+            "Evaluate the item pragmatically: if the request is reasonable and actionable, "
+            "implement and submit a PR; if it is unreasonable, obsolete, or needs no code change, "
+            "reply directly on the Acahti item explaining why without blocking.",
             f"Work on Acahti {ref} only. Reference it in your PR and update it as appropriate. "
             "Never create a duplicate item.",
             f"Acahti: {task['acahti_url']}/items/{task['item_id']}" if task.get("acahti_url") else "",
@@ -881,8 +889,14 @@ class MothowlOrchestrator:
                         previous["id"], brief_json=json.dumps(prior_brief, ensure_ascii=False),
                     )
                 return previous
-            if not prior_brief.get("assignment_ended") and all(
-                prior_brief.get(key, "") == brief.get(key, "") for key in poll_fields
+            transient_failed = (
+                previous["state"] == "failed"
+                and _TRANSIENT_ERR_RE.search(str(previous.get("last_error") or ""))
+            )
+            if (
+                not transient_failed
+                and not prior_brief.get("assignment_ended")
+                and all(prior_brief.get(key, "") == brief.get(key, "") for key in poll_fields)
             ):
                 return previous
 
@@ -1191,7 +1205,10 @@ class MothowlOrchestrator:
                     fallback_marked = True
                     agent, model = fb_agent, fb_model
                     continue
-                if fallback_marked and (_TRANSIENT_PRESSURE_RE.search(msg) or _QUOTA_ERR_RE.search(msg)):
+                if _TRANSIENT_ERR_RE.search(msg) or (
+                    fallback_marked
+                    and (_TRANSIENT_PRESSURE_RE.search(msg) or _QUOTA_ERR_RE.search(msg))
+                ):
                     self.store.update_dispatch(
                         row["id"], state="queued", session_id="", session_url="", workspace_id="",
                         waiting_kind="", waiting_prompt="", idle_since=None,

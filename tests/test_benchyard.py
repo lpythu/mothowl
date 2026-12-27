@@ -13,6 +13,7 @@ from mothowl.benchyard import (
     BenchyardMCPClient,
     MothowlOrchestrator,
     RunnerSettings,
+    _TRANSIENT_ERR_RE,
     load_runner_settings,
     sanitize_runner_text,
     select_model,
@@ -197,6 +198,38 @@ class DispatcherTests(unittest.TestCase):
         self.orch.dispatch_cycle()
         self.assertEqual(self.store.latest_dispatch(patrol["ref"])["state"], "failed")
         self.assertEqual(len(self.fake.starts()), 5)
+
+    def test_transient_workspace_timeout_requeues_on_start_and_poll_recovery(self) -> None:
+        msg = (
+            "The workspace didn't answer in time. Try again; if it keeps happening, "
+            "restart the workspace."
+        )
+        self.assertIsNotNone(_TRANSIENT_ERR_RE.search(msg))
+        self.fake.failures = [msg]
+        first = self.orch.dispatch_item({"item_id": 4002, "title": "Recover me"})["run"]
+        self.assertEqual(first["state"], "queued")
+        self.fake.failures = []
+        self.orch._backoff_until = 0.0
+        self.orch.dispatch_cycle()
+        self.assertEqual(self.store.latest_dispatch("I-4002")["state"], "running")
+
+        self.orch.dispatch_item({"item_id": 4003, "title": "Stale failure"})
+        failed_row = self.store.latest_dispatch("I-4003")
+        self.store.update_dispatch(
+            failed_row["id"], state="failed", last_error=msg, session_id="", workspace_id="",
+        )
+        self.settings.acahti_url = "https://acahti.example.com"
+        self.settings.acahti_token = "test"
+        self.settings.delegate_login = "owl"
+        polled = {"id": 4003, "title": "Stale failure", "assignee_login": "owl"}
+        with (
+            patch.object(AcahtiTelemetryClient, "list_assigned_items", return_value=[polled]),
+            patch.object(self.orch, "_start_queued"),
+        ):
+            self.orch.dispatch_cycle()
+        recovered = self.store.latest_dispatch("I-4003")
+        self.assertEqual(recovered["state"], "queued")
+        self.assertGreater(recovered["id"], failed_row["id"])
 
     def test_start_failure_resets_task_open_and_store_budget_counts_real_patrols(self) -> None:
         task = self.patrol("probe", "L2_GITOPS_PR")
