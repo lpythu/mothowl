@@ -46,7 +46,7 @@
   "statusCancelled": "Cancelled",
   "agentStateRunning": "Running",
   "agentStateWaiting": "Waiting",
-  "agentStateIdle": "Idle",
+  "agentStateIdle": "Turn finished",
   "agentStateStopped": "Stopped",
   "agentStateDone": "Done",
   "agentStateArchived": "Archived",

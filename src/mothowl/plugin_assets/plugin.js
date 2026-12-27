@@ -13,7 +13,7 @@ var c = Object.defineProperty, u = Object.getOwnPropertyDescriptor, i = Object.g
 		enumerable: !r || r.enumerable
 	}));
 	return e;
-}, n = (e, t, n) => (s(e, t, "default"), n && s(n, t, "default")),
+}, n = (e, t, n) => (s(e, t, "default"), n && s(n, t, "default")), 
 // \0acahti-host/sidebar
 l = /* @__PURE__ */ t({}, 2);
 import * as r from "/_plugin-sdk/sidebar.js";
@@ -38,18 +38,18 @@ var m = (e) => {
 	let t = "", n = !1;
 	for (let r of e) r === "-" || r === "_" || r <= " " ? n = t.length > 0 : (t.length === 0 ? t += r.toLowerCase() : t += n ? r.toUpperCase() : r, n = !1);
 	return t;
-},
+}, 
 // node_modules/lucide-react/dist/esm/shared/src/utils/toPascalCase.mjs
 h = (e) => {
 	let t = m(e);
 	return t.charAt(0).toUpperCase() + t.slice(1);
-},
+}, 
 // node_modules/lucide-react/dist/esm/shared/src/utils/mergeClasses.mjs
 g = (...e) => {
 	let t = /* @__PURE__ */ new Set();
 	for (let n of e) if (typeof n == "string") for (let e of n.split(/\s+/)) e && t.add(e);
 	return [...t].join(" ");
-},
+}, 
 // node_modules/lucide-react/dist/esm/shared/src/build/defaultAttributes.mjs
 _ = {
 	xmlns: "http://www.w3.org/2000/svg",
@@ -121,9 +121,9 @@ var x = (e) => {
 	if (typeof e != "object" || !e) return !1;
 	for (let t in e) if (Object.prototype.hasOwnProperty.call(e, t) && (t.startsWith("aria-") || t === "role" || t === "title") && e[t] != null) return !0;
 	return !1;
-},
+}, 
 // node_modules/lucide-react/dist/esm/context.mjs
-S = (0, d.createContext)({}),
+S = (0, d.createContext)({}), 
 // node_modules/lucide-react/dist/esm/Icon.mjs
 C = (0, d.forwardRef)(({ color: e, size: t, width: n, height: r, strokeWidth: i, absoluteStrokeWidth: a, nonScalingStroke: o, className: s = "", children: c, iconNode: l = [], icon: u = {
 	node: l,
@@ -166,7 +166,7 @@ var T = {
 	}]]
 };
 T.node;
-var E = w(T),
+var E = w(T), 
 // node_modules/lucide-react/dist/esm/icons/arrow-up-right.mjs
 D = {
 	name: "arrow-up-right",
@@ -180,7 +180,7 @@ D = {
 	}]]
 };
 D.node;
-var O = w(D),
+var O = w(D), 
 // node_modules/lucide-react/dist/esm/icons/calendar-clock.mjs
 k = {
 	name: "calendar-clock",
@@ -215,7 +215,7 @@ k = {
 	]
 };
 k.node;
-var ee = w(k),
+var ee = w(k), 
 // node_modules/lucide-react/dist/esm/icons/chart-column.mjs
 A = {
 	name: "chart-column",
@@ -241,7 +241,7 @@ A = {
 	aliases: ["bar-chart-3"]
 };
 A.node;
-var j = w(A),
+var j = w(A), 
 // node_modules/lucide-react/dist/esm/icons/circle-check.mjs
 M = {
 	name: "circle-check",
@@ -258,7 +258,7 @@ M = {
 	aliases: ["check-circle-2"]
 };
 M.node;
-var N = w(M),
+var N = w(M), 
 // node_modules/lucide-react/dist/esm/icons/circle-pause.mjs
 P = {
 	name: "circle-pause",
@@ -288,7 +288,7 @@ P = {
 	aliases: ["pause-circle"]
 };
 P.node;
-var te = w(P),
+var te = w(P), 
 // node_modules/lucide-react/dist/esm/icons/circle-stop.mjs
 F = {
 	name: "circle-stop",
@@ -309,7 +309,7 @@ F = {
 	aliases: ["stop-circle"]
 };
 F.node;
-var I = w(F),
+var I = w(F), 
 // node_modules/lucide-react/dist/esm/icons/file-search.mjs
 L = {
 	name: "file-search",
@@ -336,7 +336,7 @@ L = {
 	]
 };
 L.node;
-var ne = w(L),
+var ne = w(L), 
 // node_modules/lucide-react/dist/esm/icons/flask-conical.mjs
 re = {
 	name: "flask-conical",
@@ -357,7 +357,7 @@ re = {
 	]
 };
 re.node;
-var R = w(re),
+var R = w(re), 
 // node_modules/lucide-react/dist/esm/icons/git-compare-arrows.mjs
 ie = {
 	name: "git-compare-arrows",
@@ -394,7 +394,7 @@ ie = {
 	]
 };
 ie.node;
-var ae = w(ie),
+var ae = w(ie), 
 // node_modules/lucide-react/dist/esm/icons/loader-circle.mjs
 z = {
 	name: "loader-circle",
@@ -406,7 +406,7 @@ z = {
 	aliases: ["loader-2"]
 };
 z.node;
-var oe = w(z),
+var oe = w(z), 
 // node_modules/lucide-react/dist/esm/icons/message-circle.mjs
 B = {
 	name: "message-circle",
@@ -417,7 +417,7 @@ B = {
 	}]]
 };
 B.node;
-var V = w(B),
+var V = w(B), 
 // node_modules/lucide-react/dist/esm/icons/play.mjs
 H = {
 	name: "play",
@@ -428,7 +428,7 @@ H = {
 	}]]
 };
 H.node;
-var se = w(H),
+var se = w(H), 
 // node_modules/lucide-react/dist/esm/icons/radar.mjs
 ce = {
 	name: "radar",
@@ -471,7 +471,7 @@ ce = {
 	]
 };
 ce.node;
-var le = w(ce),
+var le = w(ce), 
 // node_modules/lucide-react/dist/esm/icons/refresh-cw.mjs
 ue = {
 	name: "refresh-cw",
@@ -496,7 +496,7 @@ ue = {
 	]
 };
 ue.node;
-var U = w(ue),
+var U = w(ue), 
 // node_modules/lucide-react/dist/esm/icons/search-code.mjs
 de = {
 	name: "search-code",
@@ -523,7 +523,7 @@ de = {
 	]
 };
 de.node;
-var et = w(de),
+var et = w(de), 
 // node_modules/lucide-react/dist/esm/icons/shield-check.mjs
 tt = {
 	name: "shield-check",
@@ -537,7 +537,7 @@ tt = {
 	}]]
 };
 tt.node;
-var nt = w(tt),
+var nt = w(tt), 
 // node_modules/lucide-react/dist/esm/icons/shield-exclamation-point.mjs
 rt = {
 	name: "shield-exclamation-point",
@@ -559,7 +559,7 @@ rt = {
 	aliases: ["shield-alert"]
 };
 rt.node;
-var it = w(rt),
+var it = w(rt), 
 // node_modules/lucide-react/dist/esm/icons/shield-off.mjs
 at = {
 	name: "shield-off",
@@ -580,7 +580,7 @@ at = {
 	]
 };
 at.node;
-var ot = w(at),
+var ot = w(at), 
 // node_modules/lucide-react/dist/esm/icons/triangle-exclamation-point.mjs
 st = {
 	name: "triangle-exclamation-point",
@@ -602,7 +602,7 @@ st = {
 	aliases: ["alert-triangle", "triangle-alert"]
 };
 st.node;
-var ct = w(st),
+var ct = w(st), 
 // node_modules/lucide-react/dist/esm/icons/volume-x.mjs
 lt = {
 	name: "volume-x",
@@ -623,7 +623,7 @@ lt = {
 	]
 };
 lt.node;
-var ut = w(lt),
+var ut = w(lt), 
 // node_modules/lucide-react/dist/esm/icons/zap.mjs
 dt = {
 	name: "zap",
@@ -634,7 +634,7 @@ dt = {
 	}]]
 };
 dt.node;
-var en = w(dt),
+var en = w(dt), 
 // \0acahti-host/router
 W = /* @__PURE__ */ t({}, 2);
 import * as tn from "/_plugin-sdk/router.js";
@@ -787,7 +787,7 @@ var cr = {
 	statusCancelled: "Cancelled",
 	agentStateRunning: "Running",
 	agentStateWaiting: "Waiting",
-	agentStateIdle: "Idle",
+	agentStateIdle: "Turn finished",
 	agentStateStopped: "Stopped",
 	agentStateDone: "Done",
 	agentStateArchived: "Archived",
@@ -974,10 +974,10 @@ var cr = {
 	statusCancelled: "已撤回",
 	agentStateRunning: "运行中",
 	agentStateWaiting: "等待输入",
-	agentStateIdle: "空闲",
+	agentStateIdle: "本轮已结束",
 	agentStateStopped: "已停止",
 	agentStateDone: "已完成",
-	agentStateArchived: "已归档",
+	agentStateArchived: "已结束归档",
 	metricOpenAnomalies: "待处理异常",
 	metricActiveAgents: "工作中的 Owl",
 	metricVerified: "自动验证闭合",
@@ -1113,7 +1113,7 @@ var cr = {
 	labelItemModel: "事项编排模型",
 	fleetAdaptiveLabel: "自适应并行",
 	fleetQueued: "排队 {count}"
-},
+}, 
 // \0acahti-host/jsx-runtime
 J = /* @__PURE__ */ t({}, 2);
 import * as ur from "/_plugin-sdk/jsx-runtime.js";
@@ -1240,24 +1240,41 @@ function Z(e) {
 		viewBox: "0 0 24 24",
 		fill: "none",
 		stroke: "currentColor",
-		strokeWidth: 1.85,
+		strokeWidth: 1.75,
 		strokeLinecap: "round",
 		strokeLinejoin: "round",
 		"aria-hidden": "true",
 		...e,
 		children: [
-			/* @__PURE__ */ (0, J.jsx)("path", { d: "M12 18.5c-3.6 0-6-2.6-6-6.1V3l3.4 2.6a7.4 7.4 0 0 1 5.2 0L18 3v9.4c0 3.5-2.4 6.1-6 6.1Z" }),
+			/* @__PURE__ */ (0, J.jsx)("path", { d: "M7.5 4.2 9.4 6a6.4 6.4 0 0 1 5.2 0l1.9-1.8" }),
+			/* @__PURE__ */ (0, J.jsx)("path", { d: "M6.4 9.5a5.6 5.6 0 0 1 11.2 0c0 1.4-.4 2.5-1.1 3.3.8 1.2 1.1 2.7.7 4.2-.6 2-2.4 3.2-5.2 3.2s-4.6-1.2-5.2-3.2c-.4-1.5-.1-3 .7-4.2-.7-.8-1.1-1.9-1.1-3.3Z" }),
 			/* @__PURE__ */ (0, J.jsx)("circle", {
-				cx: "9.5",
-				cy: "9",
-				r: "1"
+				cx: "9.6",
+				cy: "9.7",
+				r: "1.7"
 			}),
 			/* @__PURE__ */ (0, J.jsx)("circle", {
-				cx: "14.5",
-				cy: "9",
-				r: "1"
+				cx: "14.4",
+				cy: "9.7",
+				r: "1.7"
 			}),
-			/* @__PURE__ */ (0, J.jsx)("path", { d: "m11.4 11.4.6.8.6-.8M14.8 13.2c-.7 1.9-2.1 3-4.1 3.4M9.5 18.2V21m5-2.8V21M5 21h14" })
+			/* @__PURE__ */ (0, J.jsx)("circle", {
+				cx: "9.6",
+				cy: "9.7",
+				r: "0.45",
+				fill: "currentColor",
+				stroke: "none"
+			}),
+			/* @__PURE__ */ (0, J.jsx)("circle", {
+				cx: "14.4",
+				cy: "9.7",
+				r: "0.45",
+				fill: "currentColor",
+				stroke: "none"
+			}),
+			/* @__PURE__ */ (0, J.jsx)("path", { d: "M11.2 11.7 12 13l.8-1.3" }),
+			/* @__PURE__ */ (0, J.jsx)("path", { d: "M8.5 14.2c.8 1.1 2 1.7 3.5 1.7s2.7-.6 3.5-1.7" }),
+			/* @__PURE__ */ (0, J.jsx)("path", { d: "M9.6 20.1v1.4M14.4 20.1v1.4M5 21.5h14" })
 		]
 	});
 }

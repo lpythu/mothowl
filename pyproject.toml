@@ -1,6 +1,6 @@
 [project]
 name = "mothowl"
-version = "0.12.0"
+version = "0.12.1"
 description = "Mothowl (/motou/) — autonomous inspection, white-box log intelligence, L0-L3 ops guard, and fleet optimization"
 license = "Apache-2.0"
 license-files = ["LICENSE"]
