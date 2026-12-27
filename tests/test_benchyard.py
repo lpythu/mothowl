@@ -15,6 +15,7 @@ from mothowl.benchyard import (
     RunnerSettings,
     load_runner_settings,
     sanitize_runner_text,
+    select_model,
     validate_https_or_local_url,
 )
 from mothowl.config import load_config
@@ -48,6 +49,14 @@ class FakeBenchyard(BenchyardMCPClient):
                 for sid in args["sessions"]:
                     self.sessions[sid]["archived"] = True
                 return {}
+            elif tool == "agents_signins":
+                return {
+                    "running": True,
+                    "agents": [
+                        {"agent": "antigravity", "signed_in": True},
+                        {"agent": "cursor", "signed_in": True, "plan_usage": 10},
+                    ],
+                }
             else:
                 raise AssertionError(f"Unexpected MCP tool {tool}")
         if self.first_starts:
@@ -67,7 +76,7 @@ class DispatcherTests(unittest.TestCase):
         self.fake = FakeBenchyard()
         self.settings = RunnerSettings(
             benchyard_url=self.fake.base_url, benchyard_token="test", workspace="ops-ws", folder="",
-            items_max_concurrent=1, ops_max_concurrent=1, auto_archive_after_s=20,
+            auto_archive_after_s=20,
         )
         self.orch = MothowlOrchestrator(self.store, {})
         self.enterContext(patch.object(self.orch, "settings", return_value=self.settings))
@@ -82,7 +91,7 @@ class DispatcherTests(unittest.TestCase):
         assert task is not None
         return task
 
-    def test_dual_lanes_start_concurrently_and_each_enforces_capacity(self) -> None:
+    def test_dual_lanes_start_concurrently_without_static_caps(self) -> None:
         self.settings.enabled = False
         for item_id in (5, 6):
             run = self.orch.dispatch_item({"item_id": item_id, "title": "Implement feature"})["run"]
@@ -90,23 +99,23 @@ class DispatcherTests(unittest.TestCase):
         patrol_a = self.orch.queue_patrol(self.patrol(), "sample")
         patrol_b = self.orch.queue_patrol(self.patrol("policy-bundle"), "sample")
         self.settings.enabled = True
-        # A start in either lane waits for the other, so a serial dispatcher fails this test.
-        self.fake.first_starts = threading.Barrier(2)
+        self.fake.first_starts = threading.Barrier(4)
         self.orch.dispatch_cycle()
         self.fake.first_starts = None
         fleet = self.orch.list_agents()
-        self.assertEqual((fleet["items_running"], fleet["ops_running"]), (1, 1))
+        self.assertEqual((fleet["items_running"], fleet["ops_running"]), (2, 2))
+        self.assertEqual(fleet["concurrency_mode"], "adaptive")
         states = {row["ref"]: row["state"] for row in fleet["dispatches"]}
         self.assertEqual(states, {
-            "I-5": "running", "I-6": "queued", patrol_a["ref"]: "running", patrol_b["ref"]: "queued",
+            "I-5": "running", "I-6": "running", patrol_a["ref"]: "running", patrol_b["ref"]: "running",
         })
         starts = self.fake.starts()
-        self.assertEqual(len(starts), 2)
-        for started in starts:
-            self.assertEqual((started["agent"], started["model"]), ("cursor", "composer-2.5[fast=true]"))
-            self.assertIn("owl skill", started["prompt"])
+        self.assertEqual(len(starts), 4)
         item_start = next(args for args in starts if "I-5" in args["prompt"])
         patrol_start = next(args for args in starts if "sample" in args["prompt"])
+        self.assertEqual((item_start["agent"], item_start["model"]), ("antigravity", "gemini-pro-orchestrator"))
+        self.assertEqual((patrol_start["agent"], patrol_start["model"]), ("cursor", "composer-2.5[fast=true]"))
+        self.assertIn("owl skill", item_start["prompt"])
         self.assertIn("$HOME/wt/I-5", item_start["prompt"])
         self.assertIn("sample", patrol_start["prompt"])
         with self.assertRaises(PermissionError):
@@ -150,7 +159,7 @@ class DispatcherTests(unittest.TestCase):
         self.assertEqual(summary["attention_items"][0]["waiting_kind"], "approval")
         self.assertIn("Open Benchyard", summary["attention_items"][0]["waiting_prompt"])
         self.assertEqual(summary["attention_items"][0]["session_url"], f"{self.fake.base_url}/w/ops-ws/s/{sid}")
-        self.assertEqual(len(self.fake.calls), 3)
+        self.assertGreaterEqual(len(self.fake.calls), 3)
 
         self.orch.dispatch_item({"item_id": 2})
         self.fake.sessions[sid]["state"] = "idle"
@@ -166,13 +175,13 @@ class DispatcherTests(unittest.TestCase):
         self.assertEqual(self.orch.attention()["needs_human_count"], 0)
 
     def test_quota_fallback_for_startup_and_runtime_is_bounded(self) -> None:
-        self.fake.failures = ["HTTP 429: rate limit", "quota exceeded"]
+        self.fake.failures = ["HTTP 429: rate limit", "quota exceeded", "quota exhausted"]
         failed = self.orch.dispatch_item({"item_id": 77})
         self.assertFalse(failed["ok"])
         self.assertEqual(failed["run"]["state"], "failed")
-        self.assertEqual([start["agent"] for start in self.fake.starts()], ["cursor", "codex"])
+        self.assertEqual([start["agent"] for start in self.fake.starts()], ["antigravity", "cursor", "codex"])
         self.orch.dispatch_cycle()
-        self.assertEqual(len(self.fake.starts()), 2)
+        self.assertEqual(len(self.fake.starts()), 3)
 
         patrol = self.orch.queue_patrol(self.patrol(), "sample")
         self.orch.dispatch_cycle()
@@ -181,13 +190,13 @@ class DispatcherTests(unittest.TestCase):
         self.fake.sessions[sid].update(state="error", last_error="Upgrade your plan to continue")
         self.orch.dispatch_cycle()
         self.assertTrue(self.fake.sessions[sid]["archived"])
-        self.assertEqual([start["agent"] for start in self.fake.starts()][2:], ["cursor", "codex"])
+        self.assertEqual([start["agent"] for start in self.fake.starts()][3:], ["cursor", "codex"])
         row = self.store.latest_dispatch(patrol["ref"])
         self.fake.sessions[row["session_id"]].update(state="error", limited=True)
         self.settings.auto_archive_after_s = 0
         self.orch.dispatch_cycle()
         self.assertEqual(self.store.latest_dispatch(patrol["ref"])["state"], "failed")
-        self.assertEqual(len(self.fake.starts()), 4)
+        self.assertEqual(len(self.fake.starts()), 5)
 
     def test_start_failure_resets_task_open_and_store_budget_counts_real_patrols(self) -> None:
         task = self.patrol("probe", "L2_GITOPS_PR")
@@ -249,13 +258,14 @@ class DispatcherTests(unittest.TestCase):
         self.settings.acahti_url = "https://acahti.example.com"
         self.settings.acahti_token = "test"
         self.settings.delegate_login = "owl"
-        self.settings.items_max_concurrent = 2
         item = {"id": 20, "title": "Build it", "project": "sample", "assignee_login": "owl"}
         other = {"id": 21, "title": "Review it", "assignee_login": "owl"}
 
         def response(_bridge, method, path):
             self.assertEqual(method, "GET")
-            self.assertTrue(path.startswith("/api/work/items?view=global_open&assignee=owl&closed=false"))
+            self.assertIn("view=global_open", path)
+            self.assertIn("closed=false", path)
+            self.assertNotIn("assignee=", path)
             if "&page=1&" in path:
                 return {"items": [item, {**item, "id": 99, "status": "done"},
                                   {**item, "id": 98, "assignee_login": "someone"}], "has_more": True}
@@ -287,13 +297,16 @@ class DispatcherTests(unittest.TestCase):
         item = {"id": 2, "title": "Follow up", "assignee_login": "owl"}
         with patch.object(AcahtiTelemetryClient, "list_assigned_items", side_effect=[[item], [], [item]]):
             self.orch.dispatch_cycle()
-            self.assertEqual(self.orch.item_runs()["runs"]["2"]["state"], "queued")
+            self.assertEqual(self.orch.item_runs()["runs"]["2"]["state"], "running")
+            second_sid = self.orch.item_runs()["runs"]["2"]["session_id"]
             self.fake.sessions[first["session_id"]]["state"] = "idle"
+            self.fake.sessions[second_sid]["state"] = "idle"
             self.orch.dispatch_cycle()
             self.assertEqual(self.orch.item_runs()["runs"]["2"]["state"], "archived")
-            self.assertEqual(len(self.fake.starts()), 1)
+            self.assertEqual(len(self.fake.starts()), 2)
             self.orch.dispatch_cycle()
             self.assertEqual(self.orch.item_runs()["runs"]["2"]["state"], "running")
+            self.assertEqual(len(self.fake.starts()), 3)
 
     def test_legacy_patrol_adoption_preserves_verification_state(self) -> None:
         patrol = self.patrol()
@@ -317,12 +330,18 @@ class ClientTests(unittest.TestCase):
                 validate_https_or_local_url(url)
         self.assertNotIn("bya_example1234", sanitize_runner_text("token=bya_example1234"))
         cfg = load_runner_settings({})
-        self.assertEqual((cfg.items_max_concurrent, cfg.ops_max_concurrent, cfg.auto_archive_after_s), (6, 4, 300))
+        self.assertEqual((cfg.items_max_concurrent, cfg.ops_max_concurrent, cfg.auto_archive_after_s), (0, 0, 60))
         with patch.dict(os.environ, {"OWL_TEST_TOKEN": "token"}):
             cfg = load_runner_settings({"benchyard": {"max_concurrent": 3}, "acahti": {
                 "url": "https://acahti.example.com", "token_env": "OWL_TEST_TOKEN", "delegate_login": "owl",
             }})
-        self.assertEqual((cfg.items_max_concurrent, cfg.ops_max_concurrent, cfg.delegate_login), (6, 3, "owl"))
+        self.assertEqual((cfg.items_max_concurrent, cfg.ops_max_concurrent, cfg.delegate_login), (0, 0, "owl"))
+        pub = cfg.to_public_dict()
+        self.assertEqual(pub["concurrency_mode"], "adaptive")
+        self.assertEqual(
+            select_model({"source_kind": "item"}, cfg),
+            ("antigravity", "gemini-pro-orchestrator"),
+        )
         self.assertEqual(cfg.acahti_url, "https://acahti.example.com")
         self.assertTrue(cfg.to_public_dict()["has_acahti_token"])
         self.assertNotIn("acahti_token", cfg.to_public_dict())

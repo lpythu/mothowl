@@ -4,6 +4,7 @@ import { useState } from "react";
 import { drilldownLogs } from "../api.ts";
 import { useMothowlData } from "../context.tsx";
 import { useT } from "../i18n/index.tsx";
+import { buildTaskIndex, OwlFollowupCell } from "../owl-followup.tsx";
 import type { DrilldownLine, LogCluster } from "../types.ts";
 import { IconButton } from "./badges.tsx";
 
@@ -11,7 +12,10 @@ type BucketFilter = "all" | "unexpected" | "expired" | "suppressed";
 
 export function LogsView() {
   const t = useT();
-  const { overview, refresh } = useMothowlData();
+  const { overview, agents, refresh } = useMothowlData();
+  const runnerBase = (overview?.runner?.benchyard_url ?? "").replace(/\/+$/, "");
+  const runnerWs = overview?.runner?.workspace ?? "";
+  const taskIndex = buildTaskIndex(overview?.tasks, agents?.dispatches);
   const [filter, setFilter] = useState<BucketFilter>("all");
   const [selected, setSelected] = useState<LogCluster | null>(null);
   const [drillLoading, setDrillLoading] = useState(false);
@@ -146,11 +150,16 @@ export function LogsView() {
                   <th className="px-3 py-2 font-medium">{t("colFingerprint")}</th>
                   <th className="px-3 py-2 font-medium">{t("colTemplate")}</th>
                   <th className="px-3 py-2 font-medium">{t("colTicket")}</th>
+                  <th className="px-3 py-2 font-medium">{t("colAgent")}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">
                 {rows.map(({ bucket, cluster }) => {
                   const isExpired = bucket === "expired";
+                  const dedupKey =
+                    bucket === "expired"
+                      ? `expired-noise:${cluster.fingerprint}`
+                      : `fp:${cluster.fingerprint}`;
                   return (
                     <tr
                       key={`${bucket}-${cluster.fingerprint}-${cluster.app}`}
@@ -188,6 +197,14 @@ export function LogsView() {
                         ) : (
                           "—"
                         )}
+                      </td>
+                      <td className="px-3 py-2">
+                        <OwlFollowupCell
+                          dedupKey={dedupKey}
+                          index={taskIndex}
+                          runnerBase={runnerBase}
+                          runnerWs={runnerWs}
+                        />
                       </td>
                     </tr>
                   );

@@ -68,10 +68,31 @@ def format_session_title(task: dict[str, Any]) -> str:
 
 
 _DEFAULT_CURSOR_MODEL = "composer-2.5[fast=true]"
+_DEFAULT_ITEM_AGENT = "antigravity"
+_DEFAULT_ITEM_MODEL = "gemini-pro-orchestrator"
+
+_TRANSIENT_PRESSURE_RE = re.compile(
+    r"\bHTTP 5\d\d\b|timed out|timeout|too many requests|rate[- ]limit|"
+    r"service unavailable|bad gateway|gateway timeout|connection reset|"
+    r"temporarily unavailable",
+    re.IGNORECASE,
+)
+_AGENT_UNAVAILABLE_RE = re.compile(
+    r"not signed in|unknown agent|agent.*unavailable|is not available",
+    re.IGNORECASE,
+)
+_LANE_ORDER = {"item": 0, "patrol": 1, "playbook": 2}
 
 
 def select_model(task: dict[str, Any], settings: "RunnerSettings") -> tuple[str, str]:
-    """Default autonomous dispatches to Cursor's fast pool with quota fallback to Codex."""
+    """Pick agent/model for patrol, playbook, or item (orchestrator) lanes."""
+    kind = str(task.get("source_kind") or "patrol")
+    if kind == "item":
+        if settings.item_agent or settings.item_model:
+            return settings.item_agent or _DEFAULT_ITEM_AGENT, settings.item_model
+        if settings.agent or settings.model:
+            return settings.agent, settings.model
+        return _DEFAULT_ITEM_AGENT, _DEFAULT_ITEM_MODEL
     if settings.agent or settings.model:
         return settings.agent, settings.model
     return "cursor", _DEFAULT_CURSOR_MODEL
@@ -95,6 +116,10 @@ def build_task_prompt(task: dict[str, Any], project_root: str = "") -> str:
         prompt.append(f"Repository lookup root: {project_root}")
     if kind == "item":
         prompt.extend([
+            "Act as the orchestrator for this item: plan and decompose the work, then adaptively "
+            "delegate implementation and verification sub-tasks to other signed-in agents/models/sub-sessions "
+            "(via Benchyard sessions_start and the delegate-agents skill) when beneficial; review and land "
+            "the final result yourself.",
             f"Work on Acahti {ref} only. Reference it in your PR and update it as appropriate. "
             "Never create a duplicate item.",
             f"Acahti: {task['acahti_url']}/items/{task['item_id']}" if task.get("acahti_url") else "",
@@ -156,11 +181,13 @@ class RunnerSettings:
     folder: str = "mothowl"
     agent: str = ""
     model: str = ""
+    item_agent: str = ""
+    item_model: str = ""
     effort: str = ""
     project_root: str = "/workspace/project"
-    items_max_concurrent: int = 6
-    ops_max_concurrent: int = 4
-    auto_archive_after_s: int = 300
+    items_max_concurrent: int = 0
+    ops_max_concurrent: int = 0
+    auto_archive_after_s: int = 60
     delegate_login: str = ""
     acahti_url: str = ""
     acahti_token_env: str = "ACAHTI_TOKEN"
@@ -180,10 +207,13 @@ class RunnerSettings:
             "folder": self.folder,
             "agent": self.agent,
             "model": self.model,
+            "item_agent": self.item_agent,
+            "item_model": self.item_model,
             "effort": self.effort,
             "project_root": self.project_root,
-            "items_max_concurrent": self.items_max_concurrent,
-            "ops_max_concurrent": self.ops_max_concurrent,
+            "concurrency_mode": "adaptive",
+            "items_max_concurrent": 0,
+            "ops_max_concurrent": 0,
             "auto_archive_after_s": self.auto_archive_after_s,
             "delegate_login": self.delegate_login,
             "acahti_url": self.acahti_url,
@@ -248,13 +278,13 @@ def load_runner_settings(
         folder=str(pick("folder", by_cfg, "mothowl")).strip() or "mothowl",
         agent=str(pick("agent", by_cfg, "")).strip(),
         model=str(pick("model", by_cfg, "")).strip(),
+        item_agent=str(pick("item_agent", by_cfg, "")).strip(),
+        item_model=str(pick("item_model", by_cfg, "")).strip(),
         effort=str(pick("effort", by_cfg, "")).strip(),
         project_root=str(pick("project_root", by_cfg, "/workspace/project")).strip() or "/workspace/project",
-        items_max_concurrent=bounded_int("items_max_concurrent", 6, 1, 20),
-        ops_max_concurrent=bounded_int(
-            "ops_max_concurrent", bounded_int("max_concurrent", 4, 1, 20), 1, 20,
-        ),
-        auto_archive_after_s=bounded_int("auto_archive_after_s", 300, 0, 86400),
+        items_max_concurrent=0,
+        ops_max_concurrent=0,
+        auto_archive_after_s=bounded_int("auto_archive_after_s", 60, 15, 600),
         delegate_login=str(pick("delegate_login", ac_cfg, by_cfg.get("delegate_login") or "")).strip(),
         acahti_url=ac_url,
         acahti_token_env=ac_tok_env,
@@ -288,6 +318,8 @@ def save_runner_overrides(path: str | Path, updates: dict[str, Any]) -> None:
         "folder",
         "agent",
         "model",
+        "item_agent",
+        "item_model",
         "effort",
         "project_root",
         "delegate_login",
@@ -295,11 +327,10 @@ def save_runner_overrides(path: str | Path, updates: dict[str, Any]) -> None:
         if key in updates and updates[key] is not None:
             current[key] = str(updates[key]).strip()
 
-    for key in ("items_max_concurrent", "ops_max_concurrent", "max_concurrent", "auto_archive_after_s"):
-        if key in updates and updates[key] not in (None, ""):
-            maximum = 86400 if key == "auto_archive_after_s" else 20
-            minimum = 0 if key == "auto_archive_after_s" else 1
-            current[key] = max(minimum, min(maximum, int(updates[key])))
+    if "auto_archive_after_s" in updates and updates["auto_archive_after_s"] not in (None, ""):
+        current["auto_archive_after_s"] = max(15, min(600, int(updates["auto_archive_after_s"])))
+    current["items_max_concurrent"] = 0
+    current["ops_max_concurrent"] = 0
 
     if "token" in updates and str(updates["token"] or "").strip():
         current["token"] = str(updates["token"]).strip()
@@ -394,6 +425,42 @@ class BenchyardMCPClient:
                 "phase": str(ws.get("phase") or ""),
             }
         raise RuntimeError(f"Workspace {target!r} not found on Benchyard")
+
+    def probe_capacity(self, workspace: str) -> dict[str, Any]:
+        """Best-effort agents_signins probe; fail open when MCP is unavailable."""
+        try:
+            data = self.call_tool("agents_signins", {"workspace": workspace})
+        except (AssertionError, RuntimeError, OSError, urllib.error.URLError, TimeoutError):
+            return {"online": True, "signed_in": set(), "preferred_agent": ""}
+        signed_in: set[str] = set()
+        preferred_agent = ""
+        agents = data.get("agents") if isinstance(data, dict) else data
+        if isinstance(agents, list):
+            cursor_high = False
+            codex_ok = False
+            for entry in agents:
+                if not isinstance(entry, dict):
+                    continue
+                name = str(entry.get("agent") or entry.get("name") or "").strip().lower()
+                if not name:
+                    continue
+                if entry.get("signed_in"):
+                    signed_in.add(name)
+                usage = entry.get("plan_usage")
+                try:
+                    pct = float(usage) if usage is not None else 0.0
+                except (TypeError, ValueError):
+                    pct = 0.0
+                if name == "cursor" and (not entry.get("signed_in") or pct >= 95.0):
+                    cursor_high = True
+                if name == "codex" and entry.get("signed_in") and pct < 95.0:
+                    codex_ok = True
+            if cursor_high and codex_ok:
+                preferred_agent = "codex"
+        online = True
+        if isinstance(data, dict) and data.get("running") is False:
+            online = False
+        return {"online": online, "signed_in": signed_in, "preferred_agent": preferred_agent}
 
     def list_schedules(self) -> list[dict[str, Any]]:
         data = self.call_tool("schedules_list", {})
@@ -560,34 +627,51 @@ class AcahtiTelemetryClient:
         items = res.get("metrics") or []
         return items if isinstance(items, list) else []
 
+    def _fetch_item_page(self, view: str, page: int) -> dict[str, Any]:
+        query = urllib.parse.urlencode({
+            "view": view, "closed": "false", "page": page, "page_size": 100,
+        })
+        return self._request("GET", f"/api/work/items?{query}")
+
     def list_assigned_items(self, login: str) -> list[dict[str, Any]]:
-        items: list[dict[str, Any]] = []
-        page = 1
-        view = "global_open"
-        while True:
-            query = urllib.parse.urlencode({
-                "view": view, "assignee": login, "closed": "false", "page": page, "page_size": 100,
-            })
-            try:
-                result = self._request("GET", f"/api/work/items?{query}")
-            except RuntimeError as exc:
-                cause = exc.__cause__
-                if not isinstance(cause, urllib.error.HTTPError) or cause.code != 403 or view != "global_open" or page != 1:
-                    raise
-                view = "mine"
-                continue
-            for item in result.get("items") or []:
-                if not isinstance(item, dict):
-                    continue
-                assignee = item.get("assignee_login") or item.get("assignee")
-                status = item.get("status") or item.get("state")
-                if str(assignee).casefold() == login.casefold() and status not in (
-                    "done", "cancelled", "canceled", "closed", "archived",
-                ) and not item.get("closed_at"):
-                    items.append(item)
-            if not result.get("has_more"):
-                return items
-            page += 1
+        login_fold = login.casefold()
+        blocked = ("verifying", "done", "cancelled", "canceled", "closed", "archived")
+
+        def matches(item: dict[str, Any]) -> bool:
+            delegate = str(item.get("delegate_login") or "").casefold()
+            assignee = str(item.get("assignee_login") or item.get("assignee") or "").casefold()
+            if login_fold not in (delegate, assignee):
+                return False
+            status = str(item.get("status") or item.get("state") or "").lower()
+            return status not in blocked and not item.get("closed_at")
+
+        def collect_views(views: tuple[str, ...]) -> list[dict[str, Any]]:
+            out: list[dict[str, Any]] = []
+            seen: set[Any] = set()
+            for view in views:
+                page = 1
+                while True:
+                    result = self._fetch_item_page(view, page)
+                    for item in result.get("items") or []:
+                        if not isinstance(item, dict) or not matches(item):
+                            continue
+                        item_id = item.get("id") or item.get("item_id")
+                        if item_id in seen:
+                            continue
+                        seen.add(item_id)
+                        out.append(item)
+                    if not result.get("has_more"):
+                        break
+                    page += 1
+            return out
+
+        try:
+            return collect_views(("global_open",))
+        except RuntimeError as exc:
+            cause = exc.__cause__
+            if not isinstance(cause, urllib.error.HTTPError) or cause.code != 403:
+                raise
+        return collect_views(("delegated", "assigned"))
 
     def list_repos(self, limit: int = 200) -> list[dict[str, Any]]:
         out: list[dict[str, Any]] = []
@@ -633,7 +717,7 @@ _SESSION_STATES = {
 }
 _ITEM_LIMITS = {
     "project": 160, "type": 64, "title": 300, "description": 16000, "acceptance": 8000,
-    "reporter": 160, "assignee": 160, "prompt": 8000,
+    "reporter": 160, "assignee": 160, "delegate": 160, "prompt": 8000,
 }
 _ATTENTION_FIELDS = (
     "ref", "item_id", "source_kind", "title", "target", "state", "waiting_kind",
@@ -659,6 +743,14 @@ class MothowlOrchestrator:
         self.manifest = manifest
         self.runner_config_path = runner_config_path
         self._dispatch_lock = threading.RLock()
+        self._wave_size = 16
+        self._backoff_s = 0.0
+        self._backoff_until = 0.0
+        self._pressure_reason = ""
+        self._preferred_agent = ""
+        self._signed_in_agents: set[str] = set()
+        self._workspace_online = True
+        self._last_probe_mono = 0.0
 
     def settings(self) -> RunnerSettings:
         return load_runner_settings(self.manifest, self.runner_config_path)
@@ -857,6 +949,7 @@ class MothowlOrchestrator:
                 "item_id": item.get("id") or item.get("item_id"),
                 "reporter": str(item.get("created_by") or item.get("reporter") or ""),
                 "assignee": str(item.get("assignee_login") or item.get("assignee") or ""),
+                "delegate": str(item.get("delegate_login") or ""),
             })
             if isinstance(item.get("repos"), list):
                 payload["repos"] = item["repos"]
@@ -957,7 +1050,10 @@ class MothowlOrchestrator:
     ) -> None:
         if not archived:
             client.archive_session(row["workspace_id"], row["session_id"])
-        replacement = "codex" if agent == "cursor" else "cursor"
+        if agent == "antigravity":
+            replacement = "cursor"
+        else:
+            replacement = "codex" if agent == "cursor" else "cursor"
         self.store.update_dispatch(
             row["id"], state="queued", session_id="", session_url="", workspace_id="",
             waiting_kind="", waiting_prompt="", idle_since=None, agent=replacement,
@@ -1020,41 +1116,98 @@ class MothowlOrchestrator:
                 if task["runner_status"] != patrol_state:
                     self.store.update_task(task["id"], runner_status=patrol_state)
 
+    def _fallback_agent(self, agent: str) -> tuple[str, str]:
+        if agent == "antigravity":
+            return "cursor", _DEFAULT_CURSOR_MODEL
+        if agent == "cursor":
+            return "codex", ""
+        if agent == "codex":
+            return "cursor", _DEFAULT_CURSOR_MODEL
+        return "cursor", _DEFAULT_CURSOR_MODEL
+
     def _start_one(
         self, cfg: RunnerSettings, client: BenchyardMCPClient, row: dict[str, Any],
-    ) -> None:
+    ) -> bool:
+        """Start one queued dispatch; return True when re-queued due to transient pressure."""
         if row["task_id"]:
             task = self.store.get_task(row["task_id"])
             if not task or task["runner_status"] in {"done", "archived"}:
                 self.store.update_dispatch(row["id"], state="archived")
-                return
+                return False
         brief = json.loads(row["brief_json"])
         if row["source_kind"] == "item" and cfg.acahti_url:
             brief["acahti_url"] = cfg.acahti_url
         agent, model = select_model(brief, cfg)
         if row["fallback_used"]:
             agent, model = row["agent"], row["model"]
-        retried = bool(row["fallback_used"])
+        elif agent == "antigravity" and self._signed_in_agents and "antigravity" not in self._signed_in_agents:
+            agent, model = (
+                ("codex", "") if self._preferred_agent == "codex" else ("cursor", _DEFAULT_CURSOR_MODEL)
+            )
+        elif (
+            agent == "cursor"
+            and not cfg.agent
+            and not row["fallback_used"]
+            and self._preferred_agent == "codex"
+        ):
+            agent, model = "codex", ""
+
         self.store.update_dispatch(
             row["id"], started_at=datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
             agent=agent, model=model,
         )
-        try:
+
+        def try_start(use_agent: str, use_model: str) -> dict[str, str]:
+            return client.start_session(brief, cfg, agent=use_agent, model=use_model)
+
+        started: dict[str, str] | None = None
+        attempts = [(agent, model)]
+        if not row["fallback_used"]:
+            chain_agent = agent
+            for _ in range(3):
+                nxt_agent, nxt_model = self._fallback_agent(chain_agent)
+                attempts.append((nxt_agent, nxt_model))
+                chain_agent = nxt_agent
+        seen_attempts: set[tuple[str, str]] = set()
+        last_exc: Exception | None = None
+        fallback_marked = bool(row["fallback_used"])
+        for use_agent, use_model in attempts:
+            key = (use_agent, use_model)
+            if key in seen_attempts:
+                continue
+            seen_attempts.add(key)
             try:
-                started = client.start_session(brief, cfg, agent=agent, model=model)
+                started = try_start(use_agent, use_model)
+                agent, model = use_agent, use_model
+                break
             except Exception as exc:
-                if retried or not _QUOTA_ERR_RE.search(str(exc)):
-                    raise
-                agent = "codex" if agent == "cursor" else "cursor"
-                model = _DEFAULT_CURSOR_MODEL if agent == "cursor" else ""
-                self.store.update_dispatch(row["id"], agent=agent, model=model, fallback_used=1)
-                started = client.start_session(brief, cfg, agent=agent, model=model)
-        except Exception as exc:
-            error = sanitize_runner_text(str(exc), 240)
+                last_exc = exc
+                msg = str(exc)
+                if _QUOTA_ERR_RE.search(msg) or _AGENT_UNAVAILABLE_RE.search(msg):
+                    fb_agent, fb_model = self._fallback_agent(use_agent)
+                    self.store.update_dispatch(
+                        row["id"], agent=fb_agent, model=fb_model, fallback_used=1,
+                    )
+                    fallback_marked = True
+                    agent, model = fb_agent, fb_model
+                    continue
+                if fallback_marked and (_TRANSIENT_PRESSURE_RE.search(msg) or _QUOTA_ERR_RE.search(msg)):
+                    self.store.update_dispatch(
+                        row["id"], state="queued", session_id="", session_url="", workspace_id="",
+                        waiting_kind="", waiting_prompt="", idle_since=None,
+                        last_error=sanitize_runner_text(msg, 240),
+                    )
+                    if row["task_id"]:
+                        self.store.update_task(row["task_id"], runner_status="queued", session_id="", last_error="")
+                    return True
+                break
+
+        if not started:
+            error = sanitize_runner_text(str(last_exc or "start failed"), 240)
             self.store.update_dispatch(row["id"], state="failed", last_error=error)
             if row["task_id"]:
                 self.store.update_task(row["task_id"], runner_status="open", session_id="", last_error=error)
-            return
+            return False
 
         self.store.update_dispatch(
             row["id"], **started, state="running", last_error="", idle_since=None,
@@ -1067,25 +1220,50 @@ class MothowlOrchestrator:
                     workspace_id=started["workspace_id"], session_id=started["session_id"],
                     session_title=format_session_title(brief), last_error="",
                 )
+        return False
 
     def _start_queued(self, cfg: RunnerSettings, client: BenchyardMCPClient) -> None:
-        rows = self.store.list_dispatches()
-        available = {"item": cfg.items_max_concurrent, "ops": cfg.ops_max_concurrent}
-        for row in rows:
-            if row["state"] != "queued":
-                lane = "item" if row["source_kind"] == "item" else "ops"
-                available[lane] -= 1
-        selected: list[dict[str, Any]] = []
-        for row in rows:
-            lane = "item" if row["source_kind"] == "item" else "ops"
-            if row["state"] == "queued" and available[lane] > 0:
-                available[lane] -= 1
-                selected.append(row)
-        if selected:
-            with concurrent.futures.ThreadPoolExecutor(max_workers=len(selected)) as pool:
-                pending = [pool.submit(self._start_one, cfg, client, row) for row in selected]
-                for future in pending:
-                    future.result()
+        while True:
+            if time.monotonic() < self._backoff_until:
+                return
+            now_mono = time.monotonic()
+            if now_mono - self._last_probe_mono >= 30.0:
+                probe = client.probe_capacity(cfg.workspace)
+                self._last_probe_mono = now_mono
+                self._workspace_online = bool(probe.get("online", True))
+                self._signed_in_agents = set(probe.get("signed_in") or [])
+                self._preferred_agent = str(probe.get("preferred_agent") or "")
+            if not self._workspace_online:
+                self._pressure_reason = "workspace_offline"
+                return
+            self._pressure_reason = ""
+            queued = [
+                row for row in self.store.list_dispatches()
+                if row["state"] == "queued"
+            ]
+            if not queued:
+                return
+            queued.sort(key=lambda row: _LANE_ORDER.get(str(row["source_kind"]), 9))
+            batch = queued[: self._wave_size]
+            pressure = False
+            with concurrent.futures.ThreadPoolExecutor(max_workers=min(24, len(batch))) as pool:
+                futures = [pool.submit(self._start_one, cfg, client, row) for row in batch]
+                for future in futures:
+                    if future.result():
+                        pressure = True
+            remaining = [row for row in self.store.list_dispatches() if row["state"] == "queued"]
+            if pressure:
+                self._backoff_s = min(60.0, self._backoff_s * 2 if self._backoff_s else 10.0)
+                self._backoff_until = time.monotonic() + self._backoff_s
+                self._wave_size = max(2, min(len(batch), self._wave_size) // 2)
+                self._pressure_reason = "rate_limited"
+                return
+            if self._backoff_s:
+                self._backoff_s = 0.0
+                self._backoff_until = 0.0
+            self._wave_size = min(64, max(16, self._wave_size * 2))
+            if not remaining:
+                return
 
     def dispatch_cycle(self) -> None:
         cfg = self.settings()
@@ -1122,10 +1300,22 @@ class MothowlOrchestrator:
         running = [row for row in rows if row["state"] == "running"]
         queued = sum(row["state"] == "queued" for row in rows)
         items_running = sum(row["source_kind"] == "item" for row in running)
+        backpressure = time.monotonic() < self._backoff_until or not self._workspace_online
         return {
             "needs_human_count": len(waiting), "attention_items": waiting,
             "running_count": len(running), "queued_count": queued,
-            "active_count": len(running) + queued + len(waiting),
+            "active_count": len(running),
+            "concurrency_mode": "adaptive",
+            "items_max_concurrent": 0,
+            "ops_max_concurrent": 0,
+            "adaptive": {
+                "mode": "adaptive",
+                "wave_size": self._wave_size,
+                "backpressure": backpressure,
+                "reason": self._pressure_reason,
+                "preferred_agent": self._preferred_agent,
+                "workspace_online": self._workspace_online,
+            },
             "items_running": items_running,
             "ops_running": len(running) - items_running,
         }
@@ -1139,8 +1329,6 @@ class MothowlOrchestrator:
         return {
             **self._attention(rows),
             "configured": cfg.configured(),
-            "items_max_concurrent": cfg.items_max_concurrent,
-            "ops_max_concurrent": cfg.ops_max_concurrent,
             "dispatches": [self._public(row, _DISPATCH_FIELDS) for row in rows],
         }
 

@@ -169,6 +169,9 @@ export type RunnerConfig = {
   model: string;
   effort: string;
   project_root: string;
+  item_agent?: string;
+  item_model?: string;
+  concurrency_mode?: string;
   items_max_concurrent: number;
   ops_max_concurrent: number;
   acahti_url?: string;
@@ -186,6 +189,8 @@ export type RunnerSaveInput = {
   model?: string;
   effort?: string;
   project_root?: string;
+  item_agent?: string;
+  item_model?: string;
   items_max_concurrent?: number;
   ops_max_concurrent?: number;
   token?: string;
@@ -235,10 +240,19 @@ export type AgentsListPayload = {
   running_count: number;
   queued_count?: number;
   active_count?: number;
+  concurrency_mode?: string;
   items_running: number;
   ops_running: number;
   items_max_concurrent: number;
   ops_max_concurrent: number;
+  adaptive?: {
+    mode: string;
+    wave_size: number;
+    backpressure: boolean;
+    reason: string;
+    preferred_agent: string;
+    workspace_online: boolean;
+  };
 };
 
 export type OverviewPayload = {

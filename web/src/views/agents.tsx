@@ -70,8 +70,16 @@ export function AgentsView() {
           <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
             <FleetMetric label={t("fleetRunning")} value={String(agents.running_count)} />
             <FleetMetric label={t("fleetAttention")} value={String(agents.needs_human_count)} />
-            <FleetMetric label={t("fleetItemLane")} value={`${agents.items_running} / ${agents.items_max_concurrent}`} />
-            <FleetMetric label={t("fleetOpsLane")} value={`${agents.ops_running} / ${agents.ops_max_concurrent}`} />
+            <FleetMetric
+              label={t("fleetItemLane")}
+              value={`${agents.items_running}${agents.queued_count ? ` · ${t("fleetQueued", { count: agents.queued_count })}` : ""}`}
+              hint={t("fleetAdaptiveLabel")}
+            />
+            <FleetMetric
+              label={t("fleetOpsLane")}
+              value={`${agents.ops_running}`}
+              hint={t("fleetAdaptiveLabel")}
+            />
           </div>
           {agents.configured && agents.needs_human_count === 0 && (
             <p className="rounded-md border border-emerald-500/35 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-900 dark:text-emerald-200">
@@ -129,11 +137,12 @@ export function AgentsView() {
   );
 }
 
-function FleetMetric({ label, value }: { label: string; value: string }) {
+function FleetMetric({ label, value, hint }: { label: string; value: string; hint?: string }) {
   return (
     <div className="min-w-0 rounded-lg border border-border bg-card px-3 py-2.5">
       <div className="text-xs text-muted-foreground">{label}</div>
       <div className="mt-1 font-mono text-xl font-semibold">{value}</div>
+      {hint ? <div className="mt-0.5 text-[10px] text-muted-foreground">{hint}</div> : null}
     </div>
   );
 }

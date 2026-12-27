@@ -3,11 +3,15 @@ import { Link } from "react-router-dom";
 
 import { useMothowlData } from "../context.tsx";
 import { useT } from "../i18n/index.tsx";
+import { buildTaskIndex, OwlFollowupCell } from "../owl-followup.tsx";
 import { IconButton, StatusBadge } from "./badges.tsx";
 
 export function ProbesView() {
   const t = useT();
-  const { overview, refresh } = useMothowlData();
+  const { overview, agents, refresh } = useMothowlData();
+  const runnerBase = (overview?.runner?.benchyard_url ?? "").replace(/\/+$/, "");
+  const runnerWs = overview?.runner?.workspace ?? "";
+  const taskIndex = buildTaskIndex(overview?.tasks, agents?.dispatches);
   const instances = overview?.instances ?? [];
   const cases = overview?.latest_inspection?.report?.cases ?? [];
 
@@ -83,6 +87,7 @@ export function ProbesView() {
                   <th className="px-3 py-2 font-medium">{t("colLatency")}</th>
                   <th className="px-3 py-2 font-medium">{t("colTls")}</th>
                   <th className="px-3 py-2 font-medium">{t("colIssue")}</th>
+                  <th className="px-3 py-2 font-medium">{t("colAgent")}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">
@@ -99,6 +104,14 @@ export function ProbesView() {
                         {tls != null ? t("metricDays", { days: tls }) : t("metricDash")}
                       </td>
                       <td className="max-w-md truncate px-3 py-2 text-muted-foreground">{c.error || c.summary}</td>
+                      <td className="px-3 py-2">
+                        <OwlFollowupCell
+                          dedupKey={`inspect:${c.id}`}
+                          index={taskIndex}
+                          runnerBase={runnerBase}
+                          runnerWs={runnerWs}
+                        />
+                      </td>
                     </tr>
                   );
                 })}

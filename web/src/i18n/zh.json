@@ -167,5 +167,22 @@
   "fleetNoAction": "自动并行值守已启用 · 当前无需人工干预",
   "fleetNeedsActionBanner": "有 {count} 个派发等待你在 Benchyard-CN 回复确认",
   "fleetOpenQueue": "查看舰队",
-  "fleetAgentModel": "Agent {agent} · 模型 {model}"
+  "fleetAgentModel": "Agent {agent} · 模型 {model}",
+  "governorAdaptiveTitle": "自适应并行编排与防冲突门禁",
+  "governorAdaptiveMode": "自适应并行（无并发/日配额硬顶）",
+  "governorBackpressure": "反压：{reason}",
+  "governorDailyUsed": "今日已派发 {used}",
+  "domainAll": "全部",
+  "domainProbeArgos": "探针与 Argos",
+  "domainLogs": "日志指纹与日志量",
+  "domainRepos": "仓群规范",
+  "domainPipeline": "流水线与发布",
+  "followupDebounce": "防抖确认 (1/2)",
+  "followupObserveOnly": "仅观测",
+  "labelConcurrencyMode": "并发模式",
+  "concurrencyAdaptive": "Agent 自适应并行（无硬上限）",
+  "labelItemAgent": "事项编排 Agent",
+  "labelItemModel": "事项编排模型",
+  "fleetAdaptiveLabel": "自适应并行",
+  "fleetQueued": "排队 {count}"
 }

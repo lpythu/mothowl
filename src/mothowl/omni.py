@@ -60,7 +60,7 @@ class OmniSettings:
     sse_enabled: bool = True
     canary_window_s: int = 300
     per_repo_open_pr_cap: int = 1
-    daily_dispatch_budget: int = 12
+    daily_dispatch_budget: int = 0
     dismiss_cooldown_days: int = 14
     auto_heal_l1: bool = True
     auto_dispatch_l2: bool = False
@@ -121,7 +121,7 @@ def load_omni_settings(
         sse_enabled=bool(pick("sse_enabled", True)),
         canary_window_s=max(30, int(pick("canary_window_s", 300))),
         per_repo_open_pr_cap=max(1, min(5, int(pick("per_repo_open_pr_cap", 1)))),
-        daily_dispatch_budget=max(0, min(50, int(pick("daily_dispatch_budget", 12)))),
+        daily_dispatch_budget=0,
         dismiss_cooldown_days=max(1, min(90, int(pick("dismiss_cooldown_days", 14)))),
         auto_heal_l1=bool(pick("auto_heal_l1", True)),
         auto_dispatch_l2=bool(pick("auto_dispatch_l2", False)),
@@ -150,7 +150,6 @@ def save_omni_settings(path: str | Path, updates: dict[str, Any]) -> None:
     for ikey, lo, hi in (
         ("canary_window_s", 30, 3600),
         ("per_repo_open_pr_cap", 1, 5),
-        ("daily_dispatch_budget", 0, 50),
         ("dismiss_cooldown_days", 1, 90),
     ):
         if ikey in updates and updates[ikey] not in (None, ""):
@@ -848,9 +847,7 @@ class OmniEngine:
         allow_lower = {r.lower() for r in st.allowlist_repos}
         known_repos = {str(r["repo"]) for r in self.store.list_repo_snapshots()}
 
-        for task in self.store.list_tasks(status="open", limit=120):
-            if dispatched_today >= st.daily_dispatch_budget:
-                break
+        for task in self.store.list_tasks(status="open", limit=300):
             if task.get("autonomy_level") != "L2_GITOPS_PR":
                 continue
             target = str(task.get("target") or "").strip()
@@ -875,7 +872,7 @@ class OmniEngine:
                     source="governor",
                     kind="governor.auto_dispatched",
                     title=f"Queued {updated['ref']} -> {resolved_repo}",
-                    summary=f"daily {dispatched_today}/{st.daily_dispatch_budget} · ops capacity {cfg.ops_max_concurrent}",
+                    summary=f"daily {dispatched_today} · adaptive parallel dispatch",
                     severity="info",
                     repo=resolved_repo,
                     dedup_key=f"gov:{task['id']}:{today_iso}",

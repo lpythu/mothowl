@@ -167,5 +167,22 @@
   "fleetNoAction": "Autonomous parallel fleet active · No action needed",
   "fleetNeedsActionBanner": "{count} dispatches are waiting for your response in Benchyard-CN",
   "fleetOpenQueue": "Open Fleet",
-  "fleetAgentModel": "Agent {agent} · Model {model}"
+  "fleetAgentModel": "Agent {agent} · Model {model}",
+  "governorAdaptiveTitle": "Adaptive parallel dispatch & conflict guards",
+  "governorAdaptiveMode": "Adaptive parallel (no hard concurrency or daily cap)",
+  "governorBackpressure": "Backpressure: {reason}",
+  "governorDailyUsed": "Dispatched today {used}",
+  "domainAll": "All",
+  "domainProbeArgos": "Probes & Argos",
+  "domainLogs": "Log fingerprints & volume",
+  "domainRepos": "Fleet policy",
+  "domainPipeline": "Pipelines & releases",
+  "followupDebounce": "Debounce (1/2)",
+  "followupObserveOnly": "Observe only",
+  "labelConcurrencyMode": "Concurrency mode",
+  "concurrencyAdaptive": "Agent adaptive parallel (no hard cap)",
+  "labelItemAgent": "Item orchestrator agent",
+  "labelItemModel": "Item orchestrator model",
+  "fleetAdaptiveLabel": "Adaptive parallel",
+  "fleetQueued": "Queued {count}"
 }
