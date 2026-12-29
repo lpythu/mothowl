@@ -1,3 +1,4 @@
+import { itemRef, useItemPreview } from "@acahti/host/items";
 import { useSession } from "@acahti/host/session";
 import {
   ActivityIcon,
@@ -9,6 +10,7 @@ import {
 import { useState } from "react";
 import { Link } from "react-router-dom";
 
+import { acahtiItemIdFromRef } from "../acahti-item.ts";
 import { useMothowlData } from "../context.tsx";
 import { useT } from "../i18n/index.tsx";
 import { TaskFollowupPill } from "../owl-followup.tsx";
@@ -22,6 +24,7 @@ import { AgentLink, AgentStateBadge, IconButton, TierBadge } from "./badges.tsx"
 
 export function OverviewView() {
   const t = useT();
+  const openItem = useItemPreview();
   const { me } = useSession();
   const {
     overview,
@@ -234,6 +237,7 @@ export function OverviewView() {
                       : undefined;
                   const agentUrl = dispatch?.session_url || fallbackUrl;
                   const agentState = dispatch?.state || (task.session_id ? task.runner_status : "");
+                  const linkedItemId = acahtiItemIdFromRef(task.ref);
                   const domainKey = taskOverviewDomain(task);
                   const domainLabel =
                     domainKey === "probe_argos"
@@ -263,10 +267,22 @@ export function OverviewView() {
                       <td className="px-3 py-2 font-mono">{task.hit_count}</td>
                       <td className="px-3 py-2">
                         <div className="flex flex-wrap items-center gap-1.5">
+                          {linkedItemId != null ? (
+                            <button
+                              type="button"
+                              onClick={() => openItem(linkedItemId)}
+                              aria-label={t("openAcahtiItemBtn", { ref: itemRef(linkedItemId) })}
+                              className="inline-flex items-center rounded-md border border-primary/35 bg-primary/10 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-primary hover:bg-primary/20"
+                            >
+                              {itemRef(linkedItemId)}
+                            </button>
+                          ) : null}
                           {agentUrl ? (
                             <AgentLink url={agentUrl} refLabel={task.ref} />
                           ) : agentState ? (
-                            <span className="font-mono text-[11px]">{task.ref}</span>
+                            linkedItemId == null ? (
+                              <span className="font-mono text-[11px]">{task.ref}</span>
+                            ) : null
                           ) : (
                             <TaskFollowupPill task={task} perRepoOpenPrCap={perRepoCap} />
                           )}

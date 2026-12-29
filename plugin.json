@@ -55,6 +55,10 @@
       "authentication": "principal"
     },
     {
+      "prefix": "/api/plugins/mothowl/playbooks",
+      "authentication": "principal"
+    },
+    {
       "prefix": "/api/plugins/mothowl/attention",
       "authentication": "principal"
     },
@@ -76,6 +80,7 @@
         "zh": "Owl"
       },
       "icon": "owl",
+      "group": "engineering",
       "admin": false
     }
   ],

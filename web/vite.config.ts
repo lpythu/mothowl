@@ -16,6 +16,12 @@ const shared: Record<string, string> = {
   "@acahti/host/cache": "cache",
   "@acahti/host/tokens": "tokens",
   "@acahti/host/people": "people",
+  "@acahti/host/track": "track",
+  "@acahti/host/items": "items",
+  "@acahti/host/approvals": "approvals",
+  "@acahti/host/shell": "shell",
+  "@acahti/host/events": "events",
+  "@acahti/host/aidy": "aidy",
 };
 
 export default defineConfig({
