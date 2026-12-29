@@ -75,7 +75,7 @@ export function OverviewView() {
   const runnerBase = (overview?.runner?.benchyard_url ?? "").replace(/\/+$/, "");
   const runnerWs = overview?.runner?.workspace ?? "";
   const dailyUsed = quota.dispatched_today ?? quota.daily_dispatched ?? 0;
-  const perRepoCap = quota.per_repo_open_pr_cap ?? omni?.settings.per_repo_open_pr_cap ?? 1;
+  const perRepoCap = quota.per_repo_open_pr_cap ?? omni?.settings.per_repo_open_pr_cap ?? 0;
   const cooldownDays = quota.dismiss_cooldown_days ?? omni?.settings.dismiss_cooldown_days ?? 14;
   const adaptive = agents?.adaptive;
   const domainCounts = countByOverviewDomain(activeTasks);
@@ -169,7 +169,9 @@ export function OverviewView() {
               </span>
             )}
             <span>{t("governorDailyUsed", { used: dailyUsed })}</span>
-            <span>{t("governorPerRepo", { cap: perRepoCap })}</span>
+            <span>
+              {perRepoCap === 0 ? t("governorPerRepoUnlimited") : t("governorPerRepo", { cap: perRepoCap })}
+            </span>
             <span>{t("governorCooldown", { days: cooldownDays })}</span>
           </div>
         </div>
@@ -266,7 +268,7 @@ export function OverviewView() {
                           ) : agentState ? (
                             <span className="font-mono text-[11px]">{task.ref}</span>
                           ) : (
-                            <TaskFollowupPill task={task} />
+                            <TaskFollowupPill task={task} perRepoOpenPrCap={perRepoCap} />
                           )}
                           {agentState ? <AgentStateBadge state={agentState} /> : null}
                         </div>

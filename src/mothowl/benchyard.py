@@ -17,6 +17,7 @@ from typing import Any
 from mothowl import __version__
 from mothowl.fingerprint import redact_secrets
 from mothowl.guard import AutonomyLevel, classify_action
+from mothowl.playbooks import domain_playbook_for_task
 from mothowl.store import LifecycleStore
 
 _TOKEN_SCRUB_RE = re.compile(
@@ -111,27 +112,23 @@ def build_task_prompt(task: dict[str, Any], project_root: str = "") -> str:
     prompt = [
         f"Owl dispatch {ref} ({kind} lane): {task['title']}",
         "Load the owl skill (skills/owl/SKILL.md or https://mothowl.com/skills/owl/SKILL.md).",
+        "Playbook index: skills/owl/PLAYBOOK.md (packaged playbooks/ in Mothowl).",
         f"Target: {task['target']} | Autonomy: {level}",
         f"Use an isolated git worktree at $HOME/wt/{ref}. Never edit a shared checkout.",
         "If requirements or the target repo are unclear, or before an L3 action, call "
         "Benchyard ask_person and pause for the answer.",
-        "Verify the result and stop temporary processes before finishing.",
+        "",
+        "--- Domain playbook ---",
+        domain_playbook_for_task(task),
+        "--- End domain playbook ---",
+        "",
     ]
     if project_root:
         prompt.append(f"Repository lookup root: {project_root}")
     if kind == "item":
-        prompt.extend([
-            "Act as the orchestrator for this item: plan and decompose the work, then adaptively "
-            "delegate implementation and verification sub-tasks to other signed-in agents/models/sub-sessions "
-            "(via Benchyard sessions_start and the delegate-agents skill) when beneficial; review and land "
-            "the final result yourself.",
-            "Evaluate the item pragmatically: if the request is reasonable and actionable, "
-            "implement and submit a PR; if it is unreasonable, obsolete, or needs no code change, "
-            "reply directly on the Acahti item explaining why without blocking.",
-            f"Work on Acahti {ref} only. Reference it in your PR and update it as appropriate. "
-            "Never create a duplicate item.",
-            f"Acahti: {task['acahti_url']}/items/{task['item_id']}" if task.get("acahti_url") else "",
-        ])
+        prompt.append(f"Assigned item: {ref}")
+        if task.get("acahti_url") and task.get("item_id") is not None:
+            prompt.append(f"Acahti: {task['acahti_url']}/items/{task['item_id']}")
         for key in ("project", "type", "reporter", "assignee", "repos", "description", "acceptance"):
             if task.get(key):
                 value = task[key]
@@ -148,13 +145,13 @@ def build_task_prompt(task: dict[str, Any], project_root: str = "") -> str:
         if task.get("probe_target") and task.get("probe_target") != task.get("target"):
             prompt.append(f"Original target: {task['probe_target']}")
     if kind == "playbook":
-        prompt.append("Follow the target playbook's MCP/Rungent skill docs and verify with smoke tests.")
         if task.get("playbook_url"):
-            prompt.append(f"Playbook: {task['playbook_url']}")
+            prompt.append(f"External playbook URL: {task['playbook_url']}")
         if task.get("playbook_token_env"):
             prompt.append(f"Playbook credential environment variable: {task['playbook_token_env']}. Do not print it.")
     if task.get("prompt"):
         prompt.append(f"Brief: {task['prompt']}")
+    prompt.append("Verify the result and stop temporary processes before finishing.")
     return "\n".join(line for line in prompt if line)
 
 

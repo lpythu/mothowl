@@ -1,3 +1,14 @@
+export type PlaybookEntry = {
+  id: string;
+  title: string;
+  filename: string;
+  content: string;
+};
+
+export type PlaybooksPayload = {
+  playbooks: PlaybookEntry[];
+};
+
 export type Heartbeat = {
   alive: boolean;
   version: string;

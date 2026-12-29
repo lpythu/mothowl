@@ -30,6 +30,7 @@ from mothowl.config import load_config
 from mothowl.guard import classify_action
 from mothowl.noise import evaluate_clusters, load_noise_rules
 from mothowl.omni import OmniEngine, save_omni_settings
+from mothowl.playbooks import playbooks_payload
 from mothowl.probes import run_probes, targets_from_manifest
 from mothowl.prom import run_prometheus_checks
 from mothowl.report import build_argos_report, stream_to_acahti, write_evidence_bundle
@@ -239,6 +240,7 @@ def build_openapi_spec() -> dict[str, Any]:
             "/.well-known/acahti-plugin": {"get": op("Acahti Contract v3 plugin descriptor", "GET", "plugin")},
             "/api/heartbeat": {"get": op("Get live daemon heartbeat, countdown, active scan phase, and recent events", "GET", "overview")},
             "/api/overview": {"get": op("Get lifecycle pipeline overview, probes, logs, tasks, schedules, and Argos runs", "GET", "overview")},
+            "/api/v1/playbooks": {"get": op("List Owl agent playbooks (markdown) packaged with Mothowl", "GET", "overview")},
             "/api/omni": {"get": op("Get 7-domain Omni-Watch events, repo policy matrix, release canaries, and quota usage", "GET", "omni")},
             "/api/omni/ingest-repos": {"post": op("Ingest repo snapshots and policy bundles from a workspace scan", "POST", "omni")},
             "/api/omni/settings": {"put": op("Update Omni-Watch governance & PR quota settings (mode 0600)", "PUT", "omni")},
@@ -248,6 +250,7 @@ def build_openapi_spec() -> dict[str, Any]:
             "/api/inspect/run": {"post": op("Run dual-track HTTP/TLS + SLS SQL inspection cycle", "POST", "inspect")},
             "/api/optimize/run": {"post": op("Run fleet TLS, log-volume, and multi-repo drift optimization scan", "POST", "optimize")},
             "/api/logs/drilldown": {"post": op("Fetch redacted +-2m SLS log context for an app and timestamp", "POST", "logs")},
+            "/api/plugins/mothowl/playbooks": {"get": op("List Owl agent playbooks for the console", "GET", "plugin")},
             "/api/plugins/mothowl/search": {"get": op("Plugin search across anomalies, fingerprints, probes, and repos", "GET", "plugin")},
             "/api/plugins/mothowl/overview": {"get": op("Plugin overview payload signed via Acahti-Plugin-Assertion", "GET", "plugin")},
             "/api/plugins/mothowl/omni": {"get": op("Plugin Omni-Watch snapshot", "GET", "plugin")},
@@ -986,7 +989,12 @@ class DashboardApp:
         paged = hits[offset : offset + limit]
         return {"items": paged, "hits": paged, "total": len(hits)}
 
+    def list_playbooks(self) -> dict[str, Any]:
+        return playbooks_payload()
+
     def dispatch_read(self, path: str, query: str) -> dict[str, Any] | None:
+        if path == "/playbooks":
+            return self.list_playbooks()
         if path == "/attention":
             return self.orchestrator.attention()
         if path == "/items/runs":
@@ -1259,6 +1267,9 @@ def _make_handler(app: DashboardApp) -> type[http.server.BaseHTTPRequestHandler]
                     if path == "/api/plugins/mothowl/overview":
                         self._send_json(200, app.overview(), ph)
                         return
+                    if path == "/api/plugins/mothowl/playbooks":
+                        self._send_json(200, app.list_playbooks(), ph)
+                        return
                     if path == "/api/plugins/mothowl/omni":
                         dom = (qs.get("domain") or [""])[0]
                         rep = (qs.get("repo") or [""])[0]
@@ -1294,6 +1305,9 @@ def _make_handler(app: DashboardApp) -> type[http.server.BaseHTTPRequestHandler]
                     return
                 if path == "/api/overview":
                     self._send_json(200, app.overview())
+                    return
+                if path == "/api/v1/playbooks":
+                    self._send_json(200, app.list_playbooks())
                     return
                 if path == "/api/omni":
                     qs = urllib.parse.parse_qs(parsed_url.query)

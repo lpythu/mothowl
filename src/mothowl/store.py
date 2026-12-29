@@ -751,7 +751,9 @@ class LifecycleStore:
         norm = target.strip().lower()
         if not norm:
             return False
-        limit = max(1, int(cap))
+        if int(cap) <= 0:
+            return False
+        limit = int(cap)
         with self._lock:
             disp_cnt = int(
                 self._conn.execute(
@@ -784,6 +786,75 @@ class LifecycleStore:
                 ).fetchone()[0]
             )
         return (disp_cnt + legacy_cnt) >= limit
+
+    def task_has_active_dispatch(self, task_id: int) -> bool:
+        """True when the task still has a queued or running Benchyard dispatch."""
+        with self._lock:
+            row = self._conn.execute(
+                """SELECT COUNT(*) FROM dispatches
+                   WHERE task_id = ? AND state IN ('queued', 'running', 'awaiting_approval')""",
+                (task_id,),
+            ).fetchone()
+        return int(row[0]) > 0 if row is not None else False
+
+    def requeue_stale_idle_verifications(
+        self,
+        *,
+        cooldown_minutes: int = 15,
+        max_attempts: int = 32,
+    ) -> list[int]:
+        """Re-open idle anomalies so the governor can dispatch again after verify cooldown."""
+        now = _utc_now()
+        now_ts = _parse_iso_ts(now)
+        cooldown_s = max(60, int(cooldown_minutes) * 60)
+        requeued: list[int] = []
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT * FROM ops_tasks WHERE runner_status = 'idle' ORDER BY updated_at ASC"
+            ).fetchall()
+            for row in rows:
+                tid = int(row["id"])
+                active_cnt = int(
+                    self._conn.execute(
+                        """SELECT COUNT(*) FROM dispatches
+                           WHERE task_id = ? AND state IN ('queued', 'running', 'awaiting_approval')""",
+                        (tid,),
+                    ).fetchone()[0]
+                )
+                if active_cnt:
+                    continue
+                res = json.loads(row["resolution_json"] or "{}")
+                if not isinstance(res, dict):
+                    res = {}
+                attempts = int(res.get("verify_redispatch_count") or 0)
+                if attempts >= max_attempts:
+                    continue
+                since_iso = str(res.get("verify_redispatch_at") or row["updated_at"] or "")
+                if since_iso and now_ts - _parse_iso_ts(since_iso) < cooldown_s:
+                    continue
+                last_seen = str(row["last_seen_at"] or "")
+                updated = str(row["updated_at"] or "")
+                awaiting = bool(res.get("awaiting_verify"))
+                still_firing = bool(last_seen and updated and _parse_iso_ts(last_seen) > _parse_iso_ts(updated))
+                idle_age_s = now_ts - _parse_iso_ts(updated or now)
+                if not (still_firing or awaiting or idle_age_s >= cooldown_s):
+                    continue
+                res = {
+                    k: v
+                    for k, v in res.items()
+                    if k not in ("awaiting_verify",)
+                }
+                res["verify_redispatch_at"] = now
+                res["verify_redispatch_count"] = attempts + 1
+                self._conn.execute(
+                    "UPDATE ops_tasks SET runner_status='open', session_id='', workspace_id='', "
+                    "runner_backend='', last_error='', resolution_json=?, updated_at=? WHERE id=?",
+                    (json.dumps(res, ensure_ascii=False), now, tid),
+                )
+                requeued.append(tid)
+            if requeued:
+                self._conn.commit()
+        return requeued
 
     def count_dispatched_since(self, since_iso: str) -> int:
         """Count patrol dispatches actually started or actively queued since the daily reset."""

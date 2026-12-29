@@ -318,3 +318,83 @@ class OmniEngineE2ETests(unittest.TestCase):
                     app.store.close()
         mock_srv.shutdown()
         mock_srv.server_close()
+
+
+class OmniGovernorCapTests(unittest.TestCase):
+    def test_cap_zero_ignores_active_repo_patrol_for_second_open_task(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tdir = Path(tmp)
+            db_path = tdir / "state.db"
+            manifest = {
+                "env": "e2e",
+                "probes": [],
+                "omni": {
+                    "enabled": True,
+                    "auto_dispatch_l2": True,
+                    "per_repo_open_pr_cap": 0,
+                    "allowlist_repos": ["*"],
+                },
+            }
+            store = LifecycleStore(db_path)
+            orch = MothowlOrchestrator(store, manifest, tdir / "runner.json")
+            engine = OmniEngine(store, orch, manifest, runner_config_path=tdir / "runner.json")
+            store.upsert_repo_snapshot({"repo": "shared", "path": "", "head_sha": "abc"})
+
+            blocker_id = store.upsert_governed_task(
+                dedup_key="probe:cap-zero:blocker",
+                stage="inspect",
+                category="branch-hygiene",
+                priority="P2",
+                autonomy_level="L2_GITOPS_PR",
+                target="shared",
+                title="Blocker",
+                detail="active patrol",
+            )
+            store.update_task(blocker_id, runner_status="running", runner_backend="benchyard_mcp")
+            blk_row = store.enqueue_dispatch(
+                f"MO-{blocker_id}",
+                "patrol",
+                {
+                    "ref": f"MO-{blocker_id}",
+                    "title": "Blocker",
+                    "resolved_repo": "shared",
+                    "target": "shared",
+                },
+                task_id=blocker_id,
+            )
+            store.update_dispatch(blk_row["id"], state="running", session_id="sess-blocker")
+
+            waiting_id = store.upsert_governed_task(
+                dedup_key="probe:cap-zero:waiting",
+                stage="inspect",
+                category="branch-hygiene",
+                priority="P2",
+                autonomy_level="L2_GITOPS_PR",
+                target="shared",
+                title="Waiting",
+                detail="should dispatch",
+            )
+            store.update_task(waiting_id, runner_status="open")
+            self.assertTrue(store.repo_has_active_pr_task("shared", cap=1))
+
+            queued_refs: list[str] = []
+
+            def fake_queue_patrol(task: dict, repo: str) -> dict:
+                queued_refs.append(task["ref"])
+                row = store.enqueue_dispatch(
+                    task["ref"],
+                    "patrol",
+                    {"ref": task["ref"], "title": task["title"], "resolved_repo": repo, "target": repo},
+                    task_id=task["id"],
+                )
+                store.update_task(task["id"], runner_status="queued")
+                return row
+
+            with (
+                mock.patch.object(orch, "active_backend", return_value="benchyard_mcp"),
+                mock.patch.object(orch, "queue_patrol", side_effect=fake_queue_patrol),
+            ):
+                dispatched = engine.evaluate_dispatch_governor()
+            self.assertEqual(len(dispatched), 1)
+            self.assertEqual(queued_refs, [f"MO-{waiting_id}"])
+            store.close()

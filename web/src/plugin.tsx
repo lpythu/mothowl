@@ -12,6 +12,7 @@ import {
   ActivityIcon,
   FileSearchIcon,
   MessageCircleIcon,
+  BookOpenIcon,
   GitCompareArrowsIcon,
   RadarIcon,
   ShieldCheckIcon,
@@ -28,6 +29,7 @@ import { LogsView } from "./views/logs.tsx";
 import { OwlIcon } from "./views/owl-icon.tsx";
 import { OverviewView } from "./views/overview.tsx";
 import { ProbesView } from "./views/probes.tsx";
+import { PlaybooksView } from "./views/playbooks.tsx";
 import { ReposView } from "./views/repos.tsx";
 
 export function Page() {
@@ -38,6 +40,7 @@ export function Page() {
       <Route path="/mothowl/logs" element={<LogsView />} />
       <Route path="/mothowl/probes" element={<ProbesView />} />
       <Route path="/mothowl/repos" element={<ReposView />} />
+      <Route path="/mothowl/playbooks" element={<PlaybooksView />} />
       <Route path="/mothowl/governance" element={<GovernanceView />} />
     </Routes>
   );
@@ -68,6 +71,7 @@ export function Sidebar() {
     { to: "/mothowl/logs", label: t("navLogs"), icon: <FileSearchIcon />, badge: unexpectedLogs },
     { to: "/mothowl/probes", label: t("navProbes"), icon: <ActivityIcon />, badge: failedProbes },
     { to: "/mothowl/repos", label: t("navRepos"), icon: <GitCompareArrowsIcon />, badge: 0 },
+    { to: "/mothowl/playbooks", label: t("navPlaybooks"), icon: <BookOpenIcon />, badge: 0 },
     { to: "/mothowl/governance", label: t("navGovernance"), icon: <ShieldCheckIcon />, badge: 0 },
   ];
 

@@ -1,5 +1,6 @@
 """Tests for Mothowl SQLite lifecycle store."""
 
+import datetime
 import tempfile
 import unittest
 from pathlib import Path
@@ -124,5 +125,82 @@ class LifecycleStoreTests(unittest.TestCase):
                 meta = st.latest_inspection_meta()
                 assert meta is not None
                 self.assertEqual(meta["argos_sid"], "arg99")
+            finally:
+                st.close()
+
+    def test_per_repo_cap_zero_never_blocks_active_repo(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            st = LifecycleStore(Path(tmp) / "state.db")
+            try:
+                task_id = st.upsert_governed_task(
+                    dedup_key="probe:shared",
+                    stage="inspect",
+                    category="probe",
+                    priority="P2",
+                    autonomy_level="L2_GITOPS_PR",
+                    target="cluster",
+                    title="Shared repo",
+                    detail="detail",
+                )
+                st.update_task(
+                    task_id,
+                    runner_status="running",
+                    runner_backend="benchyard_mcp",
+                    session_id="sess-1",
+                )
+                st.enqueue_dispatch(
+                    "MO-1",
+                    "patrol",
+                    {
+                        "ref": "MO-1",
+                        "title": "Shared repo",
+                        "resolved_repo": "cluster",
+                        "target": "cluster",
+                    },
+                    task_id=task_id,
+                )
+                self.assertFalse(st.repo_has_active_pr_task("cluster", cap=0))
+                self.assertTrue(st.repo_has_active_pr_task("cluster", cap=1))
+            finally:
+                st.close()
+
+    def test_requeue_stale_idle_verification_after_cooldown(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            st = LifecycleStore(Path(tmp) / "state.db")
+            try:
+                task_id = st.upsert_governed_task(
+                    dedup_key="fp:stale-verify",
+                    stage="inspect",
+                    category="log-fingerprint",
+                    priority="P2",
+                    autonomy_level="L2_GITOPS_PR",
+                    target="billing",
+                    title="Stale verify",
+                    detail="still firing",
+                )
+                old = (
+                    datetime.datetime.now(tz=datetime.timezone.utc) - datetime.timedelta(minutes=20)
+                ).isoformat(timespec="seconds")
+                st.update_task(
+                    task_id,
+                    runner_status="idle",
+                    session_id="sess-done",
+                    resolution={"awaiting_verify": True, "summary": "healed"},
+                )
+                with st._lock:
+                    st._conn.execute(
+                        "UPDATE ops_tasks SET updated_at=?, last_seen_at=? WHERE id=?",
+                        (old, old, task_id),
+                    )
+                    st._conn.commit()
+                self.assertEqual(st.requeue_stale_idle_verifications(cooldown_minutes=15), [task_id])
+                task = st.get_task(task_id)
+                assert task is not None
+                self.assertEqual(task["runner_status"], "open")
+                self.assertEqual(task["session_id"], "")
+                res = task["resolution"]
+                self.assertNotIn("awaiting_verify", res)
+                self.assertEqual(res.get("verify_redispatch_count"), 1)
+                self.assertEqual(st.requeue_stale_idle_verifications(cooldown_minutes=15), [])
             finally:
                 st.close()

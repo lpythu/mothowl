@@ -5,6 +5,7 @@ import type {
   OmniSettings,
   OmniSnapshot,
   OverviewPayload,
+  PlaybooksPayload,
   RunnerConfig,
   RunnerSaveInput,
 } from "./types.ts";
@@ -35,6 +36,10 @@ async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
 
 export function fetchOverview(): Promise<OverviewPayload> {
   return requestJson<OverviewPayload>(`${PLUGIN_API}/overview`);
+}
+
+export function fetchPlaybooks(): Promise<PlaybooksPayload> {
+  return requestJson<PlaybooksPayload>(`${PLUGIN_API}/playbooks`);
 }
 
 export function fetchOmni(): Promise<OmniSnapshot> {

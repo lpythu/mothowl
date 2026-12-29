@@ -36,7 +36,7 @@ export function GovernanceView() {
   const [runningScheduleId, setRunningScheduleId] = useState("");
 
   // 4-valve governor state
-  const [perRepoCap, setPerRepoCap] = useState(omni?.settings.per_repo_open_pr_cap ?? 1);
+  const [perRepoCap, setPerRepoCap] = useState(omni?.settings.per_repo_open_pr_cap ?? 0);
   const [cooldownDays, setCooldownDays] = useState(omni?.settings.dismiss_cooldown_days ?? 14);
   const [autoHealL1, setAutoHealL1] = useState(omni?.settings.auto_heal_l1 ?? true);
   const [autoDispatchL2, setAutoDispatchL2] = useState(omni?.settings.auto_dispatch_l2 ?? false);
@@ -461,8 +461,8 @@ export function GovernanceView() {
               <span className="text-muted-foreground">{t("labelPerRepoCap")}</span>
               <input
                 type="number"
-                min={1}
-                max={10}
+                min={0}
+                max={50}
                 value={perRepoCap}
                 onChange={(e) => setPerRepoCap(Number(e.target.value))}
                 className="rounded-md border border-input bg-background px-2.5 py-1.5 font-mono text-xs"
