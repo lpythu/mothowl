@@ -6,6 +6,7 @@ import {
   useEffect,
   useState,
 } from "react";
+import { HUB_RESET, useEvents } from "@acahti/host/events";
 import { toast } from "sonner";
 
 import {
@@ -87,17 +88,28 @@ export function MothowlDataProvider({ children }: { children: ReactNode }) {
     void refresh();
   }, [refresh]);
 
+  useEvents((ev) => {
+    if (ev.type === "work.updated") {
+      void refreshAgents();
+    } else if (ev.type === HUB_RESET) {
+      void refreshAgents();
+      void refresh();
+    }
+  });
+
   useEffect(() => {
     if (!overview?.busy_op) return;
     const timer = window.setInterval(() => {
-      void refresh();
+      if (document.visibilityState === "visible") void refresh();
     }, 3000);
     return () => window.clearInterval(timer);
   }, [overview?.busy_op, refresh]);
 
   useEffect(() => {
     void refreshAgents();
-    const timer = window.setInterval(() => void refreshAgents(), 5000);
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === "visible") void refreshAgents();
+    }, 5000);
     return () => window.clearInterval(timer);
   }, [refreshAgents]);
 

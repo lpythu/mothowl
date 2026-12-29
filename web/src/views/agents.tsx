@@ -1,20 +1,57 @@
-import { ArrowUpRightIcon, MessageCircleIcon } from "lucide-react";
+import { workApprovals } from "@acahti/host/approvals";
+import { itemRef, useItemPreview } from "@acahti/host/items";
+import { TrackSummary } from "@acahti/host/track";
+import { ArrowUpRightIcon, MessageCircleIcon, ShieldCheckIcon } from "lucide-react";
+import { useCallback, useState } from "react";
 import { Link } from "react-router-dom";
+import { toast } from "sonner";
 
+import { acahtiItemIdFromDispatch } from "../acahti-item.ts";
 import { useMothowlData } from "../context.tsx";
 import { useT } from "../i18n/index.tsx";
+import type { DispatchRow, DispatchSummary } from "../types.ts";
 import { AgentStateBadge, safeSessionUrl } from "./badges.tsx";
 import { OwlIcon } from "./owl-icon.tsx";
 
 const sourceLabels = { item: "dispatchItem", patrol: "dispatchPatrol", playbook: "dispatchPlaybook" } as const;
 const waitingLabels = {
-  question: "waitingQuestion", permission: "waitingPermission", plan: "waitingPlan",
-  approval: "waitingApproval", "": "waitingApproval",
+  question: "waitingQuestion",
+  permission: "waitingPermission",
+  plan: "waitingPlan",
+  approval: "waitingApproval",
+  "": "waitingApproval",
 } as const;
 
 export function AgentsView() {
   const t = useT();
+  const openItem = useItemPreview();
   const { agents, agentsError, refreshAgents } = useMothowlData();
+  const [approvalBusyRef, setApprovalBusyRef] = useState<string | null>(null);
+
+  const requestAcahtiApproval = useCallback(
+    async (dispatch: DispatchSummary) => {
+      const itemId = acahtiItemIdFromDispatch(dispatch);
+      setApprovalBusyRef(dispatch.ref);
+      try {
+        const res = await workApprovals.request({
+          flow_key: "owl_l3_mutation",
+          item_id: itemId ?? undefined,
+          title: `[Owl] ${dispatch.ref} · ${dispatch.title}`,
+          summary: dispatch.waiting_prompt || dispatch.title,
+          subject_type: "owl_dispatch",
+          subject_key: dispatch.ref,
+          subject_url: "/mothowl/agents",
+        });
+        openItem(res.item.id);
+        toast.success(t("toastApprovalRequested"));
+      } catch (err) {
+        toast.error(t("toastError", { msg: (err as Error).message }));
+      } finally {
+        setApprovalBusyRef(null);
+      }
+    },
+    [openItem, t],
+  );
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4 lg:p-6">
@@ -36,21 +73,51 @@ export function AgentsView() {
           <ul className="m-0 list-none divide-y divide-amber-500/25 p-0">
             {agents.attention_items.map((dispatch) => {
               const href = safeSessionUrl(dispatch.session_url);
+              const itemId = acahtiItemIdFromDispatch(dispatch);
+              const needsAcahtiApproval =
+                dispatch.waiting_kind === "approval" || dispatch.waiting_kind === "permission";
               return (
                 <li key={dispatch.ref} className="flex flex-col items-start gap-3 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
-                  <div className="min-w-0">
-                    <div className="text-xs font-medium text-amber-900 dark:text-amber-200">
-                      {dispatch.ref} · {t(waitingLabels[dispatch.waiting_kind])}
+                  <div className="min-w-0 w-full">
+                    <div className="flex flex-wrap items-center gap-2 text-xs font-medium text-amber-900 dark:text-amber-200">
+                      {itemId != null ? (
+                        <AcahtiItemPill
+                          itemId={itemId}
+                          openItem={openItem}
+                          label={t("openAcahtiItemBtn", { ref: itemRef(itemId) })}
+                        />
+                      ) : (
+                        <span>{dispatch.ref}</span>
+                      )}
+                      <span>· {t(waitingLabels[dispatch.waiting_kind])}</span>
                     </div>
                     <p className="mt-1 break-words text-sm font-medium">{dispatch.title}</p>
                     <p className="mt-1 whitespace-pre-wrap break-words text-sm text-muted-foreground">{dispatch.waiting_prompt}</p>
+                    {itemId != null ? <TrackSummary id={String(itemId)} className="mt-1.5" /> : null}
                   </div>
-                  {href && (
-                    <a href={href} target="_blank" rel="noopener noreferrer"
-                      className="inline-flex shrink-0 items-center gap-1.5 rounded-md bg-amber-300 px-3 py-2 text-xs font-semibold text-amber-950 hover:bg-amber-200">
-                      {t("fleetOpenAttention")} <ArrowUpRightIcon className="size-3.5" aria-hidden="true" />
-                    </a>
-                  )}
+                  <div className="flex shrink-0 flex-wrap items-center gap-2">
+                    {needsAcahtiApproval ? (
+                      <button
+                        type="button"
+                        disabled={approvalBusyRef === dispatch.ref}
+                        onClick={() => void requestAcahtiApproval(dispatch)}
+                        className="inline-flex items-center gap-1.5 rounded-md border border-amber-600/40 bg-background px-3 py-2 text-xs font-semibold text-amber-950 hover:bg-amber-100 disabled:opacity-50 dark:text-amber-100 dark:hover:bg-amber-900/40"
+                      >
+                        <ShieldCheckIcon className="size-3.5" aria-hidden="true" />
+                        {t("actionRequestAcahtiApproval")}
+                      </button>
+                    ) : null}
+                    {href ? (
+                      <a
+                        href={href}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex shrink-0 items-center gap-1.5 rounded-md bg-amber-300 px-3 py-2 text-xs font-semibold text-amber-950 hover:bg-amber-200"
+                      >
+                        {t("fleetOpenAttention")} <ArrowUpRightIcon className="size-3.5" aria-hidden="true" />
+                      </a>
+                    ) : null}
+                  </div>
                 </li>
               );
             })}
@@ -97,43 +164,95 @@ export function AgentsView() {
               <p className="px-4 py-6 text-sm text-muted-foreground">{t("fleetEmpty")}</p>
             ) : (
               <ul className="m-0 list-none divide-y divide-border p-0">
-                {agents.dispatches.map((dispatch) => {
-                  const href = safeSessionUrl(dispatch.session_url);
-                  const classes = "flex items-start justify-between gap-2 px-4 py-3 sm:items-center";
-                  const content = (
-                    <>
-                      <div className="min-w-0">
-                        <div className="break-words text-sm font-medium">{dispatch.title}</div>
-                        <div className="mt-1 break-words text-xs text-muted-foreground">
-                          {dispatch.ref} · {t(sourceLabels[dispatch.source_kind])} · {dispatch.target}
-                          {(dispatch.agent || dispatch.model) ? (
-                            <span> · {t("fleetAgentModel", { agent: dispatch.agent || "—", model: dispatch.model || "—" })}</span>
-                          ) : null}
-                        </div>
-                        {dispatch.last_error && <p className="mt-1 break-words text-xs text-destructive">{dispatch.last_error}</p>}
-                      </div>
-                      <div className="flex shrink-0 items-center gap-2">
-                        <AgentStateBadge state={dispatch.state} />
-                        {href && <ArrowUpRightIcon className="size-4 text-muted-foreground" aria-hidden="true" />}
-                      </div>
-                    </>
-                  );
-                  return (
-                    <li key={dispatch.id}>
-                      {href ? (
-                        <a href={href} target="_blank" rel="noopener noreferrer" className={`${classes} text-inherit hover:bg-accent focus-visible:bg-accent`}>
-                          {content}
-                        </a>
-                      ) : <div className={classes}>{content}</div>}
-                    </li>
-                  );
-                })}
+                {agents.dispatches.map((dispatch) => (
+                  <DispatchRowView key={dispatch.id} dispatch={dispatch} openItem={openItem} t={t} />
+                ))}
               </ul>
             )}
           </section>
         </>
       )}
     </div>
+  );
+}
+
+function DispatchRowView({
+  dispatch,
+  openItem,
+  t,
+}: {
+  dispatch: DispatchRow;
+  openItem: (itemId: number) => void;
+  t: ReturnType<typeof useT>;
+}) {
+  const href = safeSessionUrl(dispatch.session_url);
+  const itemId = acahtiItemIdFromDispatch(dispatch);
+  const classes = "flex items-start justify-between gap-2 px-4 py-3 sm:items-center";
+
+  return (
+    <li>
+      <div className={`${classes} hover:bg-accent/50`}>
+        <div className="min-w-0">
+          <div className="break-words text-sm font-medium">{dispatch.title}</div>
+          <div className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-1 break-words text-xs text-muted-foreground">
+            {itemId != null ? (
+              <AcahtiItemPill
+                itemId={itemId}
+                openItem={openItem}
+                label={t("openAcahtiItemBtn", { ref: itemRef(itemId) })}
+              />
+            ) : (
+              <span>{dispatch.ref}</span>
+            )}
+            <span>· {t(sourceLabels[dispatch.source_kind])} · {dispatch.target}</span>
+            {(dispatch.agent || dispatch.model) ? (
+              <span> · {t("fleetAgentModel", { agent: dispatch.agent || "—", model: dispatch.model || "—" })}</span>
+            ) : null}
+          </div>
+          {itemId != null ? <TrackSummary id={String(itemId)} className="mt-1.5" /> : null}
+          {dispatch.last_error ? <p className="mt-1 break-words text-xs text-destructive">{dispatch.last_error}</p> : null}
+        </div>
+        <div className="flex shrink-0 items-center gap-2">
+          <AgentStateBadge state={dispatch.state} />
+          {href ? (
+            <a
+              href={href}
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label={t("fleetOpenAttention")}
+              className="inline-flex size-8 items-center justify-center rounded-md border border-input hover:bg-accent"
+            >
+              <ArrowUpRightIcon className="size-4 text-muted-foreground" aria-hidden="true" />
+            </a>
+          ) : null}
+        </div>
+      </div>
+    </li>
+  );
+}
+
+function AcahtiItemPill({
+  itemId,
+  openItem,
+  label,
+}: {
+  itemId: number;
+  openItem: (itemId: number) => void;
+  label: string;
+}) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      onClick={(e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        openItem(itemId);
+      }}
+      className="inline-flex items-center rounded-md border border-primary/35 bg-primary/10 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-primary hover:bg-primary/20"
+    >
+      {itemRef(itemId)}
+    </button>
   );
 }
 
