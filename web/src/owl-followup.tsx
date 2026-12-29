@@ -24,7 +24,13 @@ export function buildTaskIndex(
   return byDedup;
 }
 
-export function TaskFollowupPill({ task }: { task: MothowlTask }) {
+export function TaskFollowupPill({
+  task,
+  perRepoOpenPrCap = 0,
+}: {
+  task: MothowlTask;
+  perRepoOpenPrCap?: number;
+}) {
   const t = useT();
   const state = task.auto_followup_state || "";
   if (state === "confirming_hit_1") {
@@ -43,9 +49,11 @@ export function TaskFollowupPill({ task }: { task: MothowlTask }) {
   }
   if (state === "queued_for_governor") {
     const isL1 = (task.autonomy_level || "").toUpperCase() === "L1_SAFE_HEAL";
+    const labelKey =
+      isL1 ? "followupL1Heal" : perRepoOpenPrCap === 0 ? "followupQueuedDispatch" : "followupRepoBusy";
     return (
       <span className="inline-flex items-center rounded-full bg-sky-500/12 px-2 py-0.5 text-[11px] font-medium text-sky-700 dark:text-sky-300">
-        {t(isL1 ? "followupL1Heal" : "followupRepoBusy")}
+        {t(labelKey)}
       </span>
     );
   }
@@ -68,11 +76,13 @@ export function OwlFollowupCell({
   index,
   runnerBase,
   runnerWs,
+  perRepoOpenPrCap = 0,
 }: {
   dedupKey: string;
   index: Map<string, { task: MothowlTask; dispatch?: DispatchRow }>;
   runnerBase: string;
   runnerWs: string;
+  perRepoOpenPrCap?: number;
 }) {
   const t = useT();
   const linked = index.get(dedupKey);
@@ -91,7 +101,7 @@ export function OwlFollowupCell({
   const agentUrl = dispatch?.session_url || fallbackUrl;
   const agentState = dispatch?.state || (task.session_id ? task.runner_status : "");
   if (!agentState && !agentUrl) {
-    return <TaskFollowupPill task={task} />;
+    return <TaskFollowupPill task={task} perRepoOpenPrCap={perRepoOpenPrCap} />;
   }
   return (
     <div className="flex flex-wrap items-center gap-1.5">

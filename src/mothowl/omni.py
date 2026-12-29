@@ -59,7 +59,7 @@ class OmniSettings:
     enabled: bool = True
     sse_enabled: bool = True
     canary_window_s: int = 300
-    per_repo_open_pr_cap: int = 1
+    per_repo_open_pr_cap: int = 0
     daily_dispatch_budget: int = 0
     dismiss_cooldown_days: int = 14
     auto_heal_l1: bool = True
@@ -120,7 +120,7 @@ def load_omni_settings(
         enabled=bool(pick("enabled", True)),
         sse_enabled=bool(pick("sse_enabled", True)),
         canary_window_s=max(30, int(pick("canary_window_s", 300))),
-        per_repo_open_pr_cap=max(1, min(5, int(pick("per_repo_open_pr_cap", 1)))),
+        per_repo_open_pr_cap=max(0, min(50, int(pick("per_repo_open_pr_cap", 0)))),
         daily_dispatch_budget=0,
         dismiss_cooldown_days=max(1, min(90, int(pick("dismiss_cooldown_days", 14)))),
         auto_heal_l1=bool(pick("auto_heal_l1", True)),
@@ -149,7 +149,7 @@ def save_omni_settings(path: str | Path, updates: dict[str, Any]) -> None:
             omni_obj[bkey] = bool(updates[bkey])
     for ikey, lo, hi in (
         ("canary_window_s", 30, 3600),
-        ("per_repo_open_pr_cap", 1, 5),
+        ("per_repo_open_pr_cap", 0, 50),
         ("dismiss_cooldown_days", 1, 90),
     ):
         if ikey in updates and updates[ikey] not in (None, ""):
@@ -862,7 +862,10 @@ class OmniEngine:
                 continue
             if self.store.is_muted(task["dedup_key"]):
                 continue
-            if self.store.repo_has_active_pr_task(resolved_repo, cap=st.per_repo_open_pr_cap) or self.store.repo_has_active_pr_task(target, cap=st.per_repo_open_pr_cap):
+            if st.per_repo_open_pr_cap > 0 and (
+                self.store.repo_has_active_pr_task(resolved_repo, cap=st.per_repo_open_pr_cap)
+                or self.store.repo_has_active_pr_task(target, cap=st.per_repo_open_pr_cap)
+            ):
                 continue
             try:
                 updated = self.orchestrator.queue_patrol(task, resolved_repo)
@@ -1091,6 +1094,7 @@ class OmniEngine:
             acahti = self.sync_acahti_domains()
             self.orchestrator.dispatch_cycle()
             self.store.drain_resolved_linked_items()
+            self.store.requeue_stale_idle_verifications()
             dispatched = self.evaluate_dispatch_governor()
             self.orchestrator.start_queued()
             now_iso = _utc_now().isoformat()

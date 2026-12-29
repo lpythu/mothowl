@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 
 _ROOT = Path(__file__).resolve().parent.parent
-_SKIP_DIRS = {".git", ".venv", "node_modules", "dist", ".wrangler", "__pycache__", "out"}
+_SKIP_DIRS = {".git", ".venv", "node_modules", "dist", ".wrangler", "__pycache__", "out", ".pytest_cache"}
 _FORBIDDEN = (
     re.compile(r"s-aidc\.com", re.IGNORECASE),
     re.compile(r"saidc\.cn", re.IGNORECASE),

@@ -181,8 +181,22 @@ D = {
 };
 D.node;
 var O = w(D), 
-// node_modules/lucide-react/dist/esm/icons/calendar-clock.mjs
+// node_modules/lucide-react/dist/esm/icons/book-open.mjs
 k = {
+	name: "book-open",
+	size: 24,
+	node: [["path", {
+		d: "M12 5v16",
+		key: "1f6ucr"
+	}], ["path", {
+		d: "M20.001 19A2 2 0 0 0 22 17V5a2 2 0 0 0-1.999-2L16 3.002A5 5 0 0 0 12 5a5 5 0 0 0-4-2H4a2 2 0 0 0-2 2v12a2 2 0 0 0 1.999 2H8a5 5 0 0 1 4 2 5 5 0 0 1 4-2z",
+		key: "1hjely"
+	}]]
+};
+k.node;
+var A = w(k), 
+// node_modules/lucide-react/dist/esm/icons/calendar-clock.mjs
+j = {
 	name: "calendar-clock",
 	size: 24,
 	node: [
@@ -214,10 +228,10 @@ k = {
 		}]
 	]
 };
-k.node;
-var ee = w(k), 
+j.node;
+var ee = w(j), 
 // node_modules/lucide-react/dist/esm/icons/chart-column.mjs
-A = {
+te = {
 	name: "chart-column",
 	size: 24,
 	node: [
@@ -240,8 +254,8 @@ A = {
 	],
 	aliases: ["bar-chart-3"]
 };
-A.node;
-var j = w(A), 
+te.node;
+var ne = w(te), 
 // node_modules/lucide-react/dist/esm/icons/circle-check.mjs
 M = {
 	name: "circle-check",
@@ -288,9 +302,9 @@ P = {
 	aliases: ["pause-circle"]
 };
 P.node;
-var te = w(P), 
+var F = w(P), 
 // node_modules/lucide-react/dist/esm/icons/circle-stop.mjs
-F = {
+I = {
 	name: "circle-stop",
 	size: 24,
 	node: [["circle", {
@@ -308,8 +322,8 @@ F = {
 	}]],
 	aliases: ["stop-circle"]
 };
-F.node;
-var I = w(F), 
+I.node;
+var re = w(I), 
 // node_modules/lucide-react/dist/esm/icons/file-search.mjs
 L = {
 	name: "file-search",
@@ -336,9 +350,9 @@ L = {
 	]
 };
 L.node;
-var ne = w(L), 
+var ie = w(L), 
 // node_modules/lucide-react/dist/esm/icons/flask-conical.mjs
-re = {
+R = {
 	name: "flask-conical",
 	size: 24,
 	node: [
@@ -356,10 +370,10 @@ re = {
 		}]
 	]
 };
-re.node;
-var ie = w(re), 
+R.node;
+var z = w(R), 
 // node_modules/lucide-react/dist/esm/icons/git-compare-arrows.mjs
-ae = {
+B = {
 	name: "git-compare-arrows",
 	size: 24,
 	node: [
@@ -393,10 +407,10 @@ ae = {
 		}]
 	]
 };
-ae.node;
-var oe = w(ae), 
+B.node;
+var ae = w(B), 
 // node_modules/lucide-react/dist/esm/icons/loader-circle.mjs
-R = {
+V = {
 	name: "loader-circle",
 	size: 24,
 	node: [["path", {
@@ -405,10 +419,10 @@ R = {
 	}]],
 	aliases: ["loader-2"]
 };
-R.node;
-var se = w(R), 
+V.node;
+var oe = w(V), 
 // node_modules/lucide-react/dist/esm/icons/message-circle.mjs
-z = {
+H = {
 	name: "message-circle",
 	size: 24,
 	node: [["path", {
@@ -416,10 +430,10 @@ z = {
 		key: "1sd12s"
 	}]]
 };
-z.node;
-var B = w(z), 
+H.node;
+var se = w(H), 
 // node_modules/lucide-react/dist/esm/icons/play.mjs
-V = {
+ce = {
 	name: "play",
 	size: 24,
 	node: [["path", {
@@ -427,10 +441,10 @@ V = {
 		key: "10ikf1"
 	}]]
 };
-V.node;
-var ce = w(V), 
+ce.node;
+var le = w(ce), 
 // node_modules/lucide-react/dist/esm/icons/radar.mjs
-le = {
+ue = {
 	name: "radar",
 	size: 24,
 	node: [
@@ -470,10 +484,10 @@ le = {
 		}]
 	]
 };
-le.node;
-var ue = w(le), 
+ue.node;
+var de = w(ue), 
 // node_modules/lucide-react/dist/esm/icons/refresh-cw.mjs
-de = {
+et = {
 	name: "refresh-cw",
 	size: 24,
 	node: [
@@ -495,10 +509,10 @@ de = {
 		}]
 	]
 };
-de.node;
-var H = w(de), 
+et.node;
+var U = w(et), 
 // node_modules/lucide-react/dist/esm/icons/search-code.mjs
-et = {
+tt = {
 	name: "search-code",
 	size: 24,
 	node: [
@@ -522,10 +536,10 @@ et = {
 		}]
 	]
 };
-et.node;
-var tt = w(et), 
+tt.node;
+var nt = w(tt), 
 // node_modules/lucide-react/dist/esm/icons/shield-check.mjs
-nt = {
+rt = {
 	name: "shield-check",
 	size: 24,
 	node: [["path", {
@@ -536,10 +550,10 @@ nt = {
 		key: "dzmm74"
 	}]]
 };
-nt.node;
-var rt = w(nt), 
+rt.node;
+var it = w(rt), 
 // node_modules/lucide-react/dist/esm/icons/shield-exclamation-point.mjs
-it = {
+at = {
 	name: "shield-exclamation-point",
 	size: 24,
 	node: [
@@ -558,10 +572,10 @@ it = {
 	],
 	aliases: ["shield-alert"]
 };
-it.node;
-var at = w(it), 
+at.node;
+var ot = w(at), 
 // node_modules/lucide-react/dist/esm/icons/shield-off.mjs
-ot = {
+st = {
 	name: "shield-off",
 	size: 24,
 	node: [
@@ -579,10 +593,10 @@ ot = {
 		}]
 	]
 };
-ot.node;
-var st = w(ot), 
+st.node;
+var ct = w(st), 
 // node_modules/lucide-react/dist/esm/icons/triangle-exclamation-point.mjs
-ct = {
+lt = {
 	name: "triangle-exclamation-point",
 	size: 24,
 	node: [
@@ -601,10 +615,10 @@ ct = {
 	],
 	aliases: ["alert-triangle", "triangle-alert"]
 };
-ct.node;
-var lt = w(ct), 
+lt.node;
+var ut = w(lt), 
 // node_modules/lucide-react/dist/esm/icons/volume-x.mjs
-ut = {
+dt = {
 	name: "volume-x",
 	size: 24,
 	node: [
@@ -622,10 +636,10 @@ ut = {
 		}]
 	]
 };
-ut.node;
-var dt = w(ut), 
+dt.node;
+var en = w(dt), 
 // node_modules/lucide-react/dist/esm/icons/zap.mjs
-en = {
+tn = {
 	name: "zap",
 	size: 24,
 	node: [["path", {
@@ -633,19 +647,19 @@ en = {
 		key: "1ozidm"
 	}]]
 };
-en.node;
-var tn = w(en), 
+tn.node;
+var nn = w(tn), 
 // \0acahti-host/router
-U = /* @__PURE__ */ t({}, 2);
-import * as nn from "/_plugin-sdk/router.js";
-n(U, nn);
-// \0acahti-host/sonner
-var W = /* @__PURE__ */ t({}, 2);
-import * as rn from "/_plugin-sdk/sonner.js";
+W = /* @__PURE__ */ t({}, 2);
+import * as rn from "/_plugin-sdk/router.js";
 n(W, rn);
+// \0acahti-host/sonner
+var G = /* @__PURE__ */ t({}, 2);
+import * as an from "/_plugin-sdk/sonner.js";
+n(G, an);
 // src/api.ts
-var G = "/api/plugins/mothowl";
-async function K(e, t) {
+var K = "/api/plugins/mothowl";
+async function q(e, t) {
 	let n = new Headers(t?.headers);
 	n.has("Accept") || n.set("Accept", "application/json"), t?.body && !n.has("Content-Type") && n.set("Content-Type", "application/json");
 	let r = await fetch(e, {
@@ -663,102 +677,115 @@ async function K(e, t) {
 	}
 	return i ? JSON.parse(i) : {};
 }
-function an() {
-	return K(`${G}/overview`);
-}
 function on() {
-	return K(`${G}/omni`);
+	return q(`${K}/overview`);
 }
 function sn() {
-	return K(`${G}/runner`);
+	return q(`${K}/playbooks`);
 }
-function cn(e) {
-	return K(`${G}/runner`, {
+function cn() {
+	return q(`${K}/omni`);
+}
+function ln() {
+	return q(`${K}/runner`);
+}
+function un(e) {
+	return q(`${K}/runner`, {
 		method: "PUT",
 		body: JSON.stringify(e)
 	});
 }
-function ln() {
-	return K(`${G}/runner/test`, {
-		method: "POST",
-		body: JSON.stringify({})
-	});
-}
-function un(e) {
-	return K(`${G}/schedules/${encodeURIComponent(e)}/run`, {
-		method: "POST",
-		body: JSON.stringify({})
-	});
-}
 function dn() {
-	return K(`${G}/agents`);
+	return q(`${K}/runner/test`, {
+		method: "POST",
+		body: JSON.stringify({})
+	});
 }
-function er() {
-	return K(`${G}/inspect/run`, {
+function er(e) {
+	return q(`${K}/schedules/${encodeURIComponent(e)}/run`, {
 		method: "POST",
 		body: JSON.stringify({})
 	});
 }
 function tr() {
-	return K(`${G}/optimize/run`, {
-		method: "POST",
-		body: JSON.stringify({})
-	});
+	return q(`${K}/agents`);
 }
 function nr() {
-	return K(`${G}/omni/sync`, {
+	return q(`${K}/inspect/run`, {
 		method: "POST",
 		body: JSON.stringify({})
 	});
 }
-function rr(e) {
-	return K(`${G}/logs/drilldown`, {
+function rr() {
+	return q(`${K}/optimize/run`, {
 		method: "POST",
-		body: JSON.stringify(e)
+		body: JSON.stringify({})
 	});
 }
-function ir(e) {
-	return K(`${G}/anomalies/mute`, {
+function ir() {
+	return q(`${K}/omni/sync`, {
 		method: "POST",
-		body: JSON.stringify(e)
+		body: JSON.stringify({})
 	});
 }
 function ar(e) {
-	return K(`${G}/rpc/mothowl_guard_check`, {
+	return q(`${K}/logs/drilldown`, {
+		method: "POST",
+		body: JSON.stringify(e)
+	});
+}
+function or(e) {
+	return q(`${K}/anomalies/mute`, {
+		method: "POST",
+		body: JSON.stringify(e)
+	});
+}
+function sr(e) {
+	return q(`${K}/rpc/mothowl_guard_check`, {
 		method: "POST",
 		body: JSON.stringify({ action: e })
 	});
 }
-function or(e) {
-	return K(`${G}/omni/settings`, {
+function cr(e) {
+	return q(`${K}/omni/settings`, {
 		method: "PUT",
 		body: JSON.stringify(e)
 	});
 }
 // \0acahti-host/i18n
-var sr = /* @__PURE__ */ t({}, 2);
-import * as cr from "/_plugin-sdk/i18n.js";
-n(sr, cr);
-var lr = {
+var lr = /* @__PURE__ */ t({}, 2);
+import * as ur from "/_plugin-sdk/i18n.js";
+n(lr, ur);
+var dr = {
 	navGroup: "Owl",
 	navOverview: "Overview",
 	navAgents: "Fleet",
 	navLogs: "Log intelligence",
 	navProbes: "Probes & Argos",
 	navRepos: "Repo matrix",
+	navPlaybooks: "Playbooks",
 	navGovernance: "Governance",
 	titleOverview: "Fleet watch",
 	titleAgents: "Autonomous Fleet",
 	titleLogs: "Log intelligence",
 	titleProbes: "Probes & Argos",
 	titleRepos: "Repository drift",
+	titlePlaybooks: "Owl playbooks",
 	titleGovernance: "Runner & guardrails",
 	subtitleOverview: "Fleet health, patrol findings, and parallel Benchyard dispatch.",
 	subtitleAgents: "Parallel dispatch for Acahti items, patrols, and playbooks.",
 	subtitleLogs: "Push-down SQL volumes, SHA-256 fingerprints, and redacted +-2m drill-down.",
 	subtitleProbes: "Live HTTP, TCP, TLS horizon, and cluster checks linked to Argos.",
 	subtitleRepos: "CI/CD compliance, branch hygiene, upstream drift, and post-release canaries.",
+	subtitlePlaybooks: "Packaged Owl operating design: triage, fix, verify, and domain runbooks.",
 	subtitleGovernance: "Direct Benchyard MCP execution runner, patrol schedules, L0-L3 guard, and 4-valve quota governor.",
+	playbooksLoading: "Loading playbooks…",
+	playbooksEmpty: "No content for this playbook.",
+	playbookTab_overview: "Master",
+	playbookTab_probes: "Probes & on-prem VPN",
+	playbookTab_logs: "Logs",
+	playbookTab_pipelines: "Pipelines",
+	playbookTab_items: "Items",
 	actionInspect: "Inspect now",
 	actionSyncOmni: "Sync Omni",
 	actionRefresh: "Refresh",
@@ -801,6 +828,7 @@ var lr = {
 	governorTitle: "4-valve PR quota governor",
 	governorDaily: "Daily dispatch {used}/{budget}",
 	governorPerRepo: "Open PR cap {cap}/repo",
+	governorPerRepoUnlimited: "No per-repo PR cap",
 	governorCooldown: "Dismiss cooldown {days}d",
 	anomaliesTitle: "Active anomalies",
 	anomaliesEmpty: "All patrols clean. No active anomalies.",
@@ -921,6 +949,7 @@ var lr = {
 	followupDebounce: "Debounce (1/2)",
 	followupObserveOnly: "Observe only",
 	followupRepoBusy: "Waiting on repo PR",
+	followupQueuedDispatch: "Queued for dispatch",
 	followupL1Heal: "L1 auto-heal",
 	followupAwaitingVerify: "PR open · awaiting verify",
 	followupManual: "Manual review",
@@ -930,26 +959,36 @@ var lr = {
 	labelItemModel: "Item orchestrator model",
 	fleetAdaptiveLabel: "Adaptive parallel",
 	fleetQueued: "Queued {count}"
-}, ur = {
+}, ei = {
 	navGroup: "Owl",
 	navOverview: "全景值守",
 	navAgents: "舰队",
 	navLogs: "日志指纹",
 	navProbes: "探针与 Argos",
 	navRepos: "仓群漂移",
+	navPlaybooks: "Playbook",
 	navGovernance: "Runner 与门禁",
 	titleOverview: "全景值守",
 	titleAgents: "自治舰队",
 	titleLogs: "日志指纹",
 	titleProbes: "探针与 Argos",
 	titleRepos: "仓群漂移",
+	titlePlaybooks: "Owl Playbook",
 	titleGovernance: "Runner 与门禁",
 	subtitleOverview: "查看舰队运行状态、巡检结果与 Benchyard 并行派发。",
 	subtitleAgents: "并行派发 Acahti 事项、巡检任务和 Playbook。",
 	subtitleLogs: "SQL 下推日志量、SHA-256 错误指纹与 ±2 分钟脱敏上下文下钻。",
 	subtitleProbes: "HTTP / TCP / TLS 证书水位与集群检查，直通内置 Argos。",
 	subtitleRepos: "多仓 CI/CD 合规、分支卫生、上游漂移与发布后 5 分钟金丝雀。",
+	subtitlePlaybooks: "Owl 内置运维手册：分诊、修复、验证与各域 Playbook。",
 	subtitleGovernance: "直连 Benchyard MCP 执行面配置、定时巡检触发、L0-L3 自治门禁与四道防风暴配额。",
+	playbooksLoading: "加载 Playbook…",
+	playbooksEmpty: "该 Playbook 暂无内容。",
+	playbookTab_overview: "总览",
+	playbookTab_probes: "探针与专线 VPN",
+	playbookTab_logs: "日志指纹",
+	playbookTab_pipelines: "流水线",
+	playbookTab_items: "事项",
 	actionInspect: "立即巡检",
 	actionSyncOmni: "同步全域",
 	actionRefresh: "刷新",
@@ -992,6 +1031,7 @@ var lr = {
 	governorTitle: "四道防风暴 PR 配额阀门",
 	governorDaily: "日拉起 {used}/{budget}",
 	governorPerRepo: "单仓上限 {cap} 个 PR",
+	governorPerRepoUnlimited: "无单仓 PR 上限",
 	governorCooldown: "静默冷却 {days} 天",
 	anomaliesTitle: "当前活跃异常",
 	anomaliesEmpty: "全部巡检正常，暂无活跃异常。",
@@ -1112,6 +1152,7 @@ var lr = {
 	followupDebounce: "防抖确认 (1/2)",
 	followupObserveOnly: "仅观测",
 	followupRepoBusy: "等待同仓 PR 合并",
+	followupQueuedDispatch: "排队待派发",
 	followupL1Heal: "L1 自动修复",
 	followupAwaitingVerify: "已提 PR · 待验证",
 	followupManual: "待人工确认",
@@ -1123,43 +1164,43 @@ var lr = {
 	fleetQueued: "排队 {count}"
 }, 
 // \0acahti-host/jsx-runtime
-q = /* @__PURE__ */ t({}, 2);
-import * as dr from "/_plugin-sdk/jsx-runtime.js";
-n(q, dr);
+J = /* @__PURE__ */ t({}, 2);
+import * as ti from "/_plugin-sdk/jsx-runtime.js";
+n(J, ti);
 // src/i18n/index.tsx
-var ei = {
-	en: lr,
-	zh: ur
-}, ti = (0, d.createContext)((e) => lr[e] ?? e);
-function ni({ children: e }) {
-	let t = (0, sr.useLocale)() === "zh" ? ei.zh : ei.en, n = (0, d.useCallback)((e, n) => {
-		let r = t[e] ?? lr[e] ?? e;
+var ni = {
+	en: dr,
+	zh: ei
+}, ri = (0, d.createContext)((e) => dr[e] ?? e);
+function ii({ children: e }) {
+	let t = (0, lr.useLocale)() === "zh" ? ni.zh : ni.en, n = (0, d.useCallback)((e, n) => {
+		let r = t[e] ?? dr[e] ?? e;
 		if (n) for (let [e, t] of Object.entries(n)) r = r.replaceAll(`{${e}}`, String(t));
 		return r;
 	}, [t]);
-	return /* @__PURE__ */ (0, q.jsx)(ti.Provider, {
+	return /* @__PURE__ */ (0, J.jsx)(ri.Provider, {
 		value: n,
 		children: e
 	});
 }
-function J() {
-	return (0, d.useContext)(ti);
+function Y() {
+	return (0, d.useContext)(ri);
 }
 // src/context.tsx
-var ri = (0, d.createContext)(null);
-function ii({ children: e }) {
-	let t = J(), [n, r] = (0, d.useState)(null), [i, a] = (0, d.useState)(null), [o, s] = (0, d.useState)(null), [c, l] = (0, d.useState)(null), [u, f] = (0, d.useState)(!0), [p, m] = (0, d.useState)(""), [h, g] = (0, d.useState)(""), _ = (0, d.useCallback)(async () => {
+var ai = (0, d.createContext)(null);
+function oi({ children: e }) {
+	let t = Y(), [n, r] = (0, d.useState)(null), [i, a] = (0, d.useState)(null), [o, s] = (0, d.useState)(null), [c, l] = (0, d.useState)(null), [u, f] = (0, d.useState)(!0), [p, m] = (0, d.useState)(""), [h, g] = (0, d.useState)(""), _ = (0, d.useCallback)(async () => {
 		try {
-			l(await dn()), g("");
+			l(await tr()), g("");
 		} catch (e) {
 			g(e.message);
 		}
 	}, []), v = (0, d.useCallback)(async () => {
 		try {
 			let [e, t, n] = await Promise.all([
-				an(),
-				on().catch(() => null),
-				sn().catch(() => null)
+				on(),
+				cn().catch(() => null),
+				ln().catch(() => null)
 			]);
 			r(e), t && a(t), n ? s(n) : e.runner && s(e.runner), m("");
 		} catch (e) {
@@ -1183,39 +1224,39 @@ function ii({ children: e }) {
 	}, [_]);
 	let y = (0, d.useCallback)(async () => {
 		try {
-			await er(), W.toast.success(t("toastInspectStarted")), await v();
+			await nr(), G.toast.success(t("toastInspectStarted")), await v();
 		} catch (e) {
-			W.toast.error(t("toastError", { msg: e.message }));
+			G.toast.error(t("toastError", { msg: e.message }));
 		}
 	}, [v, t]), b = (0, d.useCallback)(async () => {
 		try {
-			await tr(), W.toast.success(t("toastOptimizeStarted")), await v();
+			await rr(), G.toast.success(t("toastOptimizeStarted")), await v();
 		} catch (e) {
-			W.toast.error(t("toastError", { msg: e.message }));
+			G.toast.error(t("toastError", { msg: e.message }));
 		}
 	}, [v, t]), x = (0, d.useCallback)(async () => {
 		try {
-			await nr(), W.toast.success(t("toastOmniStarted")), await v();
+			await ir(), G.toast.success(t("toastOmniStarted")), await v();
 		} catch (e) {
-			W.toast.error(t("toastError", { msg: e.message }));
+			G.toast.error(t("toastError", { msg: e.message }));
 		}
 	}, [v, t]), S = (0, d.useCallback)(async (e) => {
 		try {
 			let n = i?.settings.dismiss_cooldown_days ?? 14;
-			await ir({
+			await or({
 				task_id: e.id,
 				dedup_key: e.dedup_key,
 				days: n
-			}), W.toast.success(t("toastMuted", { days: n })), await v();
+			}), G.toast.success(t("toastMuted", { days: n })), await v();
 		} catch (e) {
-			W.toast.error(t("toastError", { msg: e.message }));
+			G.toast.error(t("toastError", { msg: e.message }));
 		}
 	}, [
 		i?.settings.dismiss_cooldown_days,
 		v,
 		t
 	]);
-	return /* @__PURE__ */ (0, q.jsx)(ri.Provider, {
+	return /* @__PURE__ */ (0, J.jsx)(ai.Provider, {
 		value: {
 			overview: n,
 			omni: i,
@@ -1234,21 +1275,21 @@ function ii({ children: e }) {
 		children: e
 	});
 }
-function Y() {
-	let e = (0, d.useContext)(ri);
+function X() {
+	let e = (0, d.useContext)(ai);
 	if (!e) throw Error("useMothowlData must be used inside MothowlDataProvider");
 	return e;
 }
 // src/views/owl-icon.tsx
-function X(e) {
-	return /* @__PURE__ */ (0, q.jsx)("svg", {
+function Z(e) {
+	return /* @__PURE__ */ (0, J.jsx)("svg", {
 		xmlns: "http://www.w3.org/2000/svg",
 		width: 24,
 		height: 24,
 		viewBox: "0 0 24 24",
 		"aria-hidden": "true",
 		...e,
-		children: /* @__PURE__ */ (0, q.jsx)("text", {
+		children: /* @__PURE__ */ (0, J.jsx)("text", {
 			x: "12",
 			y: "18.5",
 			textAnchor: "middle",
@@ -1258,64 +1299,64 @@ function X(e) {
 	});
 }
 // src/views/badges.tsx
-function ai({ status: e }) {
-	let t = J(), n = e.toLowerCase();
-	return n === "pass" || n === "approved" || n === "ok" ? /* @__PURE__ */ (0, q.jsxs)("span", {
+function Q({ status: e }) {
+	let t = Y(), n = e.toLowerCase();
+	return n === "pass" || n === "approved" || n === "ok" ? /* @__PURE__ */ (0, J.jsxs)("span", {
 		className: "inline-flex items-center gap-1 rounded-full bg-emerald-500/12 px-2 py-0.5 text-[11px] font-medium text-emerald-700 dark:text-emerald-300",
-		children: [/* @__PURE__ */ (0, q.jsx)(N, { className: "size-3" }), t(n === "approved" ? "statusApproved" : "statusPass")]
-	}) : n === "fail" || n === "rejected" || n === "error" ? /* @__PURE__ */ (0, q.jsxs)("span", {
+		children: [/* @__PURE__ */ (0, J.jsx)(N, { className: "size-3" }), t(n === "approved" ? "statusApproved" : "statusPass")]
+	}) : n === "fail" || n === "rejected" || n === "error" ? /* @__PURE__ */ (0, J.jsxs)("span", {
 		className: "inline-flex items-center gap-1 rounded-full bg-destructive/12 px-2 py-0.5 text-[11px] font-medium text-destructive",
-		children: [/* @__PURE__ */ (0, q.jsx)(lt, { className: "size-3" }), t(n === "rejected" ? "statusRejected" : "statusFail")]
-	}) : n === "pending" ? /* @__PURE__ */ (0, q.jsx)("span", {
+		children: [/* @__PURE__ */ (0, J.jsx)(ut, { className: "size-3" }), t(n === "rejected" ? "statusRejected" : "statusFail")]
+	}) : n === "pending" ? /* @__PURE__ */ (0, J.jsx)("span", {
 		className: "inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-2 py-0.5 text-[11px] font-medium text-amber-700 dark:text-amber-300",
 		children: t("statusPending")
-	}) : n === "cancelled" ? /* @__PURE__ */ (0, q.jsx)("span", {
+	}) : n === "cancelled" ? /* @__PURE__ */ (0, J.jsx)("span", {
 		className: "inline-flex items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground",
 		children: t("statusCancelled")
-	}) : /* @__PURE__ */ (0, q.jsx)("span", {
+	}) : /* @__PURE__ */ (0, J.jsx)("span", {
 		className: "inline-flex items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground",
 		children: t("statusSkip")
 	});
 }
-function oi({ state: e }) {
-	let t = J(), n = (e || "idle").toLowerCase();
-	return n === "running" || n === "working" ? /* @__PURE__ */ (0, q.jsxs)("span", {
+function si({ state: e }) {
+	let t = Y(), n = (e || "idle").toLowerCase();
+	return n === "running" || n === "working" ? /* @__PURE__ */ (0, J.jsxs)("span", {
 		className: "inline-flex items-center gap-1 rounded-full bg-emerald-500/12 px-2 py-0.5 text-[11px] font-medium text-emerald-700 dark:text-emerald-300",
-		children: [/* @__PURE__ */ (0, q.jsx)(se, { className: "size-3 animate-spin" }), t("agentStateRunning")]
-	}) : n === "awaiting_approval" || n === "waiting" || n === "blocked" || n === "needs_input" ? /* @__PURE__ */ (0, q.jsxs)("span", {
+		children: [/* @__PURE__ */ (0, J.jsx)(oe, { className: "size-3 animate-spin" }), t("agentStateRunning")]
+	}) : n === "awaiting_approval" || n === "waiting" || n === "blocked" || n === "needs_input" ? /* @__PURE__ */ (0, J.jsxs)("span", {
 		className: "inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-2 py-0.5 text-[11px] font-medium text-amber-700 dark:text-amber-300",
-		children: [/* @__PURE__ */ (0, q.jsx)(te, { className: "size-3" }), t("agentStateWaiting")]
-	}) : n === "stopped" || n === "interrupted" || n === "failed" ? /* @__PURE__ */ (0, q.jsxs)("span", {
+		children: [/* @__PURE__ */ (0, J.jsx)(F, { className: "size-3" }), t("agentStateWaiting")]
+	}) : n === "stopped" || n === "interrupted" || n === "failed" ? /* @__PURE__ */ (0, J.jsxs)("span", {
 		className: "inline-flex items-center gap-1 rounded-full bg-destructive/12 px-2 py-0.5 text-[11px] font-medium text-destructive",
-		children: [/* @__PURE__ */ (0, q.jsx)(I, { className: "size-3" }), t(n === "failed" ? "agentStateFailed" : "agentStateStopped")]
-	}) : n === "archived" ? /* @__PURE__ */ (0, q.jsx)("span", {
+		children: [/* @__PURE__ */ (0, J.jsx)(re, { className: "size-3" }), t(n === "failed" ? "agentStateFailed" : "agentStateStopped")]
+	}) : n === "archived" ? /* @__PURE__ */ (0, J.jsx)("span", {
 		className: "inline-flex items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground",
 		children: t("agentStateArchived")
-	}) : n === "done" || n === "completed" ? /* @__PURE__ */ (0, q.jsxs)("span", {
+	}) : n === "done" || n === "completed" ? /* @__PURE__ */ (0, J.jsxs)("span", {
 		className: "inline-flex items-center gap-1 rounded-full bg-primary/10 px-2 py-0.5 text-[11px] font-medium text-primary",
-		children: [/* @__PURE__ */ (0, q.jsx)(N, { className: "size-3" }), t("agentStateDone")]
-	}) : /* @__PURE__ */ (0, q.jsx)("span", {
+		children: [/* @__PURE__ */ (0, J.jsx)(N, { className: "size-3" }), t("agentStateDone")]
+	}) : /* @__PURE__ */ (0, J.jsx)("span", {
 		className: "inline-flex items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground",
 		children: t(n === "queued" ? "agentStateQueued" : "agentStateIdle")
 	});
 }
-function si({ level: e }) {
+function ci({ level: e }) {
 	let t = e.toUpperCase();
-	return t === "BLOCKED" ? /* @__PURE__ */ (0, q.jsxs)("span", {
+	return t === "BLOCKED" ? /* @__PURE__ */ (0, J.jsxs)("span", {
 		className: "inline-flex items-center gap-1 rounded-md border border-destructive/30 bg-destructive/10 px-1.5 py-0.5 font-mono text-[11px] font-medium text-destructive",
-		children: [/* @__PURE__ */ (0, q.jsx)(st, { className: "size-3" }), "BLOCKED"]
-	}) : t === "L3_HUMAN_APPROVAL" ? /* @__PURE__ */ (0, q.jsxs)("span", {
+		children: [/* @__PURE__ */ (0, J.jsx)(ct, { className: "size-3" }), "BLOCKED"]
+	}) : t === "L3_HUMAN_APPROVAL" ? /* @__PURE__ */ (0, J.jsxs)("span", {
 		className: "inline-flex items-center gap-1 rounded-md border border-amber-500/35 bg-amber-500/10 px-1.5 py-0.5 font-mono text-[11px] font-medium text-amber-700 dark:text-amber-300",
-		children: [/* @__PURE__ */ (0, q.jsx)(at, { className: "size-3" }), "L3"]
-	}) : t === "L2_GITOPS_PR" ? /* @__PURE__ */ (0, q.jsx)("span", {
+		children: [/* @__PURE__ */ (0, J.jsx)(ot, { className: "size-3" }), "L3"]
+	}) : t === "L2_GITOPS_PR" ? /* @__PURE__ */ (0, J.jsx)("span", {
 		className: "inline-flex items-center gap-1 rounded-md border border-primary/30 bg-primary/10 px-1.5 py-0.5 font-mono text-[11px] font-medium text-primary",
 		children: "L2"
-	}) : /* @__PURE__ */ (0, q.jsxs)("span", {
+	}) : /* @__PURE__ */ (0, J.jsxs)("span", {
 		className: "inline-flex items-center gap-1 rounded-md border border-emerald-500/30 bg-emerald-500/10 px-1.5 py-0.5 font-mono text-[11px] font-medium text-emerald-700 dark:text-emerald-300",
-		children: [/* @__PURE__ */ (0, q.jsx)(rt, { className: "size-3" }), t === "L1_SAFE_HEAL" ? "L1" : "L0"]
+		children: [/* @__PURE__ */ (0, J.jsx)(it, { className: "size-3" }), t === "L1_SAFE_HEAL" ? "L1" : "L0"]
 	});
 }
-function ci(e) {
+function li(e) {
 	if (e) try {
 		let t = new URL(e);
 		if (t.username || t.password) return;
@@ -1326,22 +1367,22 @@ function ci(e) {
 		].includes(t.hostname)) return t.href;
 	} catch {}
 }
-function li({ url: e, refLabel: t }) {
-	let n = J(), r = ci(e);
-	return r ? /* @__PURE__ */ (0, q.jsxs)("a", {
+function ui({ url: e, refLabel: t }) {
+	let n = Y(), r = li(e);
+	return r ? /* @__PURE__ */ (0, J.jsxs)("a", {
 		href: r,
 		target: "_blank",
 		rel: "noopener noreferrer",
 		"aria-label": n("agentLinkLabel", { id: t }),
 		className: "inline-flex items-center gap-1 rounded-md border border-border bg-muted/50 px-1.5 py-0.5 font-mono text-[11px] font-medium text-foreground hover:border-ring hover:bg-accent",
-		children: [/* @__PURE__ */ (0, q.jsx)(X, { className: "size-3" }), /* @__PURE__ */ (0, q.jsx)("span", { children: t })]
-	}) : /* @__PURE__ */ (0, q.jsx)("span", {
+		children: [/* @__PURE__ */ (0, J.jsx)(Z, { className: "size-3" }), /* @__PURE__ */ (0, J.jsx)("span", { children: t })]
+	}) : /* @__PURE__ */ (0, J.jsx)("span", {
 		className: "text-xs text-muted-foreground",
 		children: n("metricDash")
 	});
 }
-function Z({ label: e, onClick: t, disabled: n, children: r }) {
-	return /* @__PURE__ */ (0, q.jsx)("button", {
+function $({ label: e, onClick: t, disabled: n, children: r }) {
+	return /* @__PURE__ */ (0, J.jsx)("button", {
 		type: "button",
 		title: e,
 		"aria-label": e,
@@ -1352,73 +1393,73 @@ function Z({ label: e, onClick: t, disabled: n, children: r }) {
 	});
 }
 // src/views/agents.tsx
-var ui = {
+var di = {
 	item: "dispatchItem",
 	patrol: "dispatchPatrol",
 	playbook: "dispatchPlaybook"
-}, di = {
+}, ea = {
 	question: "waitingQuestion",
 	permission: "waitingPermission",
 	plan: "waitingPlan",
 	approval: "waitingApproval",
 	"": "waitingApproval"
 };
-function ea() {
-	let e = J(), { agents: t, agentsError: n, refreshAgents: r } = Y();
-	return /* @__PURE__ */ (0, q.jsxs)("div", {
+function ta() {
+	let e = Y(), { agents: t, agentsError: n, refreshAgents: r } = X();
+	return /* @__PURE__ */ (0, J.jsxs)("div", {
 		className: "flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4 lg:p-6",
 		children: [
-			/* @__PURE__ */ (0, q.jsxs)("header", {
+			/* @__PURE__ */ (0, J.jsxs)("header", {
 				className: "flex items-center gap-3 border-b border-border pb-3",
-				children: [/* @__PURE__ */ (0, q.jsx)(X, { className: "size-7 shrink-0 text-primary" }), /* @__PURE__ */ (0, q.jsxs)("div", { children: [/* @__PURE__ */ (0, q.jsx)("h1", {
+				children: [/* @__PURE__ */ (0, J.jsx)(Z, { className: "size-7 shrink-0 text-primary" }), /* @__PURE__ */ (0, J.jsxs)("div", { children: [/* @__PURE__ */ (0, J.jsx)("h1", {
 					className: "text-base font-semibold tracking-tight",
 					children: e("titleAgents")
-				}), /* @__PURE__ */ (0, q.jsx)("p", {
+				}), /* @__PURE__ */ (0, J.jsx)("p", {
 					className: "text-xs text-muted-foreground",
 					children: e("subtitleAgents")
 				})] })]
 			}),
-			t && t.needs_human_count > 0 && /* @__PURE__ */ (0, q.jsxs)("section", {
+			t && t.needs_human_count > 0 && /* @__PURE__ */ (0, J.jsxs)("section", {
 				"aria-labelledby": "fleet-attention",
 				className: "rounded-lg border border-amber-500/50 bg-amber-500/10",
-				children: [/* @__PURE__ */ (0, q.jsxs)("h2", {
+				children: [/* @__PURE__ */ (0, J.jsxs)("h2", {
 					id: "fleet-attention",
 					className: "flex items-center gap-2 border-b border-amber-500/25 px-4 py-3 text-sm font-semibold text-amber-900 dark:text-amber-200",
 					children: [
-						/* @__PURE__ */ (0, q.jsx)(B, { className: "size-4" }),
+						/* @__PURE__ */ (0, J.jsx)(se, { className: "size-4" }),
 						e("fleetAttention"),
-						/* @__PURE__ */ (0, q.jsx)("span", {
+						/* @__PURE__ */ (0, J.jsx)("span", {
 							className: "rounded-full bg-amber-400/35 px-2 py-0.5 text-xs",
 							children: t.needs_human_count
 						})
 					]
-				}), /* @__PURE__ */ (0, q.jsx)("ul", {
+				}), /* @__PURE__ */ (0, J.jsx)("ul", {
 					className: "m-0 list-none divide-y divide-amber-500/25 p-0",
 					children: t.attention_items.map((t) => {
-						let n = ci(t.session_url);
-						return /* @__PURE__ */ (0, q.jsxs)("li", {
+						let n = li(t.session_url);
+						return /* @__PURE__ */ (0, J.jsxs)("li", {
 							className: "flex flex-col items-start gap-3 px-4 py-3 sm:flex-row sm:items-center sm:justify-between",
-							children: [/* @__PURE__ */ (0, q.jsxs)("div", {
+							children: [/* @__PURE__ */ (0, J.jsxs)("div", {
 								className: "min-w-0",
 								children: [
-									/* @__PURE__ */ (0, q.jsxs)("div", {
+									/* @__PURE__ */ (0, J.jsxs)("div", {
 										className: "text-xs font-medium text-amber-900 dark:text-amber-200",
 										children: [
 											t.ref,
 											" · ",
-											e(di[t.waiting_kind])
+											e(ea[t.waiting_kind])
 										]
 									}),
-									/* @__PURE__ */ (0, q.jsx)("p", {
+									/* @__PURE__ */ (0, J.jsx)("p", {
 										className: "mt-1 break-words text-sm font-medium",
 										children: t.title
 									}),
-									/* @__PURE__ */ (0, q.jsx)("p", {
+									/* @__PURE__ */ (0, J.jsx)("p", {
 										className: "mt-1 whitespace-pre-wrap break-words text-sm text-muted-foreground",
 										children: t.waiting_prompt
 									})
 								]
-							}), n && /* @__PURE__ */ (0, q.jsxs)("a", {
+							}), n && /* @__PURE__ */ (0, J.jsxs)("a", {
 								href: n,
 								target: "_blank",
 								rel: "noopener noreferrer",
@@ -1426,7 +1467,7 @@ function ea() {
 								children: [
 									e("fleetOpenAttention"),
 									" ",
-									/* @__PURE__ */ (0, q.jsx)(O, {
+									/* @__PURE__ */ (0, J.jsx)(O, {
 										className: "size-3.5",
 										"aria-hidden": "true"
 									})
@@ -1436,113 +1477,113 @@ function ea() {
 					})
 				})]
 			}),
-			n && /* @__PURE__ */ (0, q.jsxs)("div", {
+			n && /* @__PURE__ */ (0, J.jsxs)("div", {
 				role: "status",
 				className: "flex flex-wrap items-center justify-between gap-2 rounded-md border border-destructive/30 p-3 text-xs text-destructive",
-				children: [/* @__PURE__ */ (0, q.jsx)("span", { children: e("errorLoad", { msg: n }) }), /* @__PURE__ */ (0, q.jsx)("button", {
+				children: [/* @__PURE__ */ (0, J.jsx)("span", { children: e("errorLoad", { msg: n }) }), /* @__PURE__ */ (0, J.jsx)("button", {
 					type: "button",
 					onClick: () => void r(),
 					className: "font-medium underline",
 					children: e("retry")
 				})]
 			}),
-			!t && !n && /* @__PURE__ */ (0, q.jsx)("p", {
+			!t && !n && /* @__PURE__ */ (0, J.jsx)("p", {
 				className: "text-sm text-muted-foreground",
 				children: e("loading")
 			}),
-			t && /* @__PURE__ */ (0, q.jsxs)(q.Fragment, { children: [
-				/* @__PURE__ */ (0, q.jsxs)("div", {
+			t && /* @__PURE__ */ (0, J.jsxs)(J.Fragment, { children: [
+				/* @__PURE__ */ (0, J.jsxs)("div", {
 					className: "grid grid-cols-2 gap-2 lg:grid-cols-4",
 					children: [
-						/* @__PURE__ */ (0, q.jsx)(Q, {
+						/* @__PURE__ */ (0, J.jsx)(na, {
 							label: e("fleetRunning"),
 							value: String(t.running_count)
 						}),
-						/* @__PURE__ */ (0, q.jsx)(Q, {
+						/* @__PURE__ */ (0, J.jsx)(na, {
 							label: e("fleetAttention"),
 							value: String(t.needs_human_count)
 						}),
-						/* @__PURE__ */ (0, q.jsx)(Q, {
+						/* @__PURE__ */ (0, J.jsx)(na, {
 							label: e("fleetItemLane"),
 							value: `${t.items_running}${t.queued_count ? ` · ${e("fleetQueued", { count: t.queued_count })}` : ""}`,
 							hint: e("fleetAdaptiveLabel")
 						}),
-						/* @__PURE__ */ (0, q.jsx)(Q, {
+						/* @__PURE__ */ (0, J.jsx)(na, {
 							label: e("fleetOpsLane"),
 							value: `${t.ops_running}`,
 							hint: e("fleetAdaptiveLabel")
 						})
 					]
 				}),
-				t.configured && t.needs_human_count === 0 && /* @__PURE__ */ (0, q.jsx)("p", {
+				t.configured && t.needs_human_count === 0 && /* @__PURE__ */ (0, J.jsx)("p", {
 					className: "rounded-md border border-emerald-500/35 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-900 dark:text-emerald-200",
 					children: e("fleetNoAction")
 				}),
-				!t.configured && /* @__PURE__ */ (0, q.jsxs)("p", {
+				!t.configured && /* @__PURE__ */ (0, J.jsxs)("p", {
 					className: "rounded-md border border-border px-3 py-2 text-sm text-muted-foreground",
 					children: [
 						e("fleetUnconfigured"),
 						" ",
-						/* @__PURE__ */ (0, q.jsx)(U.Link, {
+						/* @__PURE__ */ (0, J.jsx)(W.Link, {
 							to: "/mothowl/governance",
 							className: "font-medium text-primary underline",
 							children: e("navGovernance")
 						})
 					]
 				}),
-				/* @__PURE__ */ (0, q.jsxs)("section", {
+				/* @__PURE__ */ (0, J.jsxs)("section", {
 					className: "rounded-lg border border-border bg-card",
 					"aria-labelledby": "fleet-dispatches",
-					children: [/* @__PURE__ */ (0, q.jsx)("h2", {
+					children: [/* @__PURE__ */ (0, J.jsx)("h2", {
 						id: "fleet-dispatches",
 						className: "border-b border-border px-4 py-3 text-sm font-medium",
 						children: e("fleetDispatches")
-					}), t.dispatches.length === 0 ? /* @__PURE__ */ (0, q.jsx)("p", {
+					}), t.dispatches.length === 0 ? /* @__PURE__ */ (0, J.jsx)("p", {
 						className: "px-4 py-6 text-sm text-muted-foreground",
 						children: e("fleetEmpty")
-					}) : /* @__PURE__ */ (0, q.jsx)("ul", {
+					}) : /* @__PURE__ */ (0, J.jsx)("ul", {
 						className: "m-0 list-none divide-y divide-border p-0",
 						children: t.dispatches.map((t) => {
-							let n = ci(t.session_url), r = "flex items-start justify-between gap-2 px-4 py-3 sm:items-center", i = /* @__PURE__ */ (0, q.jsxs)(q.Fragment, { children: [/* @__PURE__ */ (0, q.jsxs)("div", {
+							let n = li(t.session_url), r = "flex items-start justify-between gap-2 px-4 py-3 sm:items-center", i = /* @__PURE__ */ (0, J.jsxs)(J.Fragment, { children: [/* @__PURE__ */ (0, J.jsxs)("div", {
 								className: "min-w-0",
 								children: [
-									/* @__PURE__ */ (0, q.jsx)("div", {
+									/* @__PURE__ */ (0, J.jsx)("div", {
 										className: "break-words text-sm font-medium",
 										children: t.title
 									}),
-									/* @__PURE__ */ (0, q.jsxs)("div", {
+									/* @__PURE__ */ (0, J.jsxs)("div", {
 										className: "mt-1 break-words text-xs text-muted-foreground",
 										children: [
 											t.ref,
 											" · ",
-											e(ui[t.source_kind]),
+											e(di[t.source_kind]),
 											" · ",
 											t.target,
-											t.agent || t.model ? /* @__PURE__ */ (0, q.jsxs)("span", { children: [" · ", e("fleetAgentModel", {
+											t.agent || t.model ? /* @__PURE__ */ (0, J.jsxs)("span", { children: [" · ", e("fleetAgentModel", {
 												agent: t.agent || "—",
 												model: t.model || "—"
 											})] }) : null
 										]
 									}),
-									t.last_error && /* @__PURE__ */ (0, q.jsx)("p", {
+									t.last_error && /* @__PURE__ */ (0, J.jsx)("p", {
 										className: "mt-1 break-words text-xs text-destructive",
 										children: t.last_error
 									})
 								]
-							}), /* @__PURE__ */ (0, q.jsxs)("div", {
+							}), /* @__PURE__ */ (0, J.jsxs)("div", {
 								className: "flex shrink-0 items-center gap-2",
-								children: [/* @__PURE__ */ (0, q.jsx)(oi, { state: t.state }), n && /* @__PURE__ */ (0, q.jsx)(O, {
+								children: [/* @__PURE__ */ (0, J.jsx)(si, { state: t.state }), n && /* @__PURE__ */ (0, J.jsx)(O, {
 									className: "size-4 text-muted-foreground",
 									"aria-hidden": "true"
 								})]
 							})] });
-							return /* @__PURE__ */ (0, q.jsx)("li", { children: n ? /* @__PURE__ */ (0, q.jsx)("a", {
+							return /* @__PURE__ */ (0, J.jsx)("li", { children: n ? /* @__PURE__ */ (0, J.jsx)("a", {
 								href: n,
 								target: "_blank",
 								rel: "noopener noreferrer",
 								className: `${r} text-inherit hover:bg-accent focus-visible:bg-accent`,
 								children: i
-							}) : /* @__PURE__ */ (0, q.jsx)("div", {
+							}) : /* @__PURE__ */ (0, J.jsx)("div", {
 								className: r,
 								children: i
 							}) }, t.id);
@@ -1553,19 +1594,19 @@ function ea() {
 		]
 	});
 }
-function Q({ label: e, value: t, hint: n }) {
-	return /* @__PURE__ */ (0, q.jsxs)("div", {
+function na({ label: e, value: t, hint: n }) {
+	return /* @__PURE__ */ (0, J.jsxs)("div", {
 		className: "min-w-0 rounded-lg border border-border bg-card px-3 py-2.5",
 		children: [
-			/* @__PURE__ */ (0, q.jsx)("div", {
+			/* @__PURE__ */ (0, J.jsx)("div", {
 				className: "text-xs text-muted-foreground",
 				children: e
 			}),
-			/* @__PURE__ */ (0, q.jsx)("div", {
+			/* @__PURE__ */ (0, J.jsx)("div", {
 				className: "mt-1 font-mono text-xl font-semibold",
 				children: t
 			}),
-			n ? /* @__PURE__ */ (0, q.jsx)("div", {
+			n ? /* @__PURE__ */ (0, J.jsx)("div", {
 				className: "mt-0.5 text-[10px] text-muted-foreground",
 				children: n
 			}) : null
@@ -1573,30 +1614,30 @@ function Q({ label: e, value: t, hint: n }) {
 	});
 }
 // \0acahti-host/session
-var ta = /* @__PURE__ */ t({}, 2);
-import * as na from "/_plugin-sdk/session.js";
-n(ta, na);
+var ra = /* @__PURE__ */ t({}, 2);
+import * as ia from "/_plugin-sdk/session.js";
+n(ra, ia);
 // src/views/governance.tsx
-function ra() {
-	let e = J(), { me: t } = (0, ta.useSession)(), { overview: n, omni: r, runner: i, refresh: a } = Y(), [o, s] = (0, d.useState)("prod_deploy"), [c, l] = (0, d.useState)(null), [u, f] = (0, d.useState)(i?.enabled ?? !0), [p, m] = (0, d.useState)(i?.benchyard_url ?? ""), [h, g] = (0, d.useState)(i?.workspace ?? ""), [_, v] = (0, d.useState)(i?.folder ?? "mothowl"), [y, b] = (0, d.useState)(i?.agent ?? ""), [x, S] = (0, d.useState)(i?.model ?? ""), [C, w] = (0, d.useState)(i?.effort ?? ""), [T, E] = (0, d.useState)(i?.project_root ?? "/workspace/project"), [D, O] = (0, d.useState)(i?.item_agent ?? ""), [k, A] = (0, d.useState)(i?.item_model ?? ""), [j, M] = (0, d.useState)(""), [N, P] = (0, d.useState)(!1), [te, F] = (0, d.useState)(!1), [I, L] = (0, d.useState)(null), [ne, re] = (0, d.useState)(""), [ie, ae] = (0, d.useState)(r?.settings.per_repo_open_pr_cap ?? 1), [oe, R] = (0, d.useState)(r?.settings.dismiss_cooldown_days ?? 14), [se, z] = (0, d.useState)(r?.settings.auto_heal_l1 ?? !0), [B, V] = (0, d.useState)(r?.settings.auto_dispatch_l2 ?? !1);
+function aa() {
+	let e = Y(), { me: t } = (0, ra.useSession)(), { overview: n, omni: r, runner: i, refresh: a } = X(), [o, s] = (0, d.useState)("prod_deploy"), [c, l] = (0, d.useState)(null), [u, f] = (0, d.useState)(i?.enabled ?? !0), [p, m] = (0, d.useState)(i?.benchyard_url ?? ""), [h, g] = (0, d.useState)(i?.workspace ?? ""), [_, v] = (0, d.useState)(i?.folder ?? "mothowl"), [y, b] = (0, d.useState)(i?.agent ?? ""), [x, S] = (0, d.useState)(i?.model ?? ""), [C, w] = (0, d.useState)(i?.effort ?? ""), [T, E] = (0, d.useState)(i?.project_root ?? "/workspace/project"), [D, O] = (0, d.useState)(i?.item_agent ?? ""), [k, A] = (0, d.useState)(i?.item_model ?? ""), [j, te] = (0, d.useState)(""), [ne, M] = (0, d.useState)(!1), [N, P] = (0, d.useState)(!1), [F, I] = (0, d.useState)(null), [re, L] = (0, d.useState)(""), [ie, R] = (0, d.useState)(r?.settings.per_repo_open_pr_cap ?? 0), [z, B] = (0, d.useState)(r?.settings.dismiss_cooldown_days ?? 14), [ae, V] = (0, d.useState)(r?.settings.auto_heal_l1 ?? !0), [oe, H] = (0, d.useState)(r?.settings.auto_dispatch_l2 ?? !1);
 	(0, d.useEffect)(() => {
 		i && (f(i.enabled), m(i.benchyard_url), g(i.workspace), v(i.folder || "mothowl"), b(i.agent || ""), S(i.model || ""), w(i.effort || ""), E(i.project_root || "/workspace/project"), O(i.item_agent || ""), A(i.item_model || ""));
 	}, [i]), (0, d.useEffect)(() => {
-		r?.settings && (ae(r.settings.per_repo_open_pr_cap), R(r.settings.dismiss_cooldown_days), z(r.settings.auto_heal_l1), V(r.settings.auto_dispatch_l2));
+		r?.settings && (R(r.settings.per_repo_open_pr_cap), B(r.settings.dismiss_cooldown_days), V(r.settings.auto_heal_l1), H(r.settings.auto_dispatch_l2));
 	}, [r?.settings]);
-	async function le(t) {
+	async function se(t) {
 		t.preventDefault();
 		try {
-			let e = await ar(o.trim());
+			let e = await sr(o.trim());
 			l(e);
 		} catch (t) {
-			W.toast.error(e("toastError", { msg: t.message }));
+			G.toast.error(e("toastError", { msg: t.message }));
 		}
 	}
-	async function ue(t) {
+	async function ce(t) {
 		t.preventDefault();
 		try {
-			await cn({
+			await un({
 				enabled: u,
 				benchyard_url: p.trim(),
 				workspace: h.trim(),
@@ -1608,104 +1649,104 @@ function ra() {
 				item_agent: D.trim(),
 				item_model: k.trim(),
 				...j.trim() ? { token: j.trim() } : {},
-				...N ? { clear_token: !0 } : {}
-			}), M(""), P(!1), L(null), W.toast.success(e("toastRunnerSaved")), await a();
+				...ne ? { clear_token: !0 } : {}
+			}), te(""), M(!1), I(null), G.toast.success(e("toastRunnerSaved")), await a();
 		} catch (t) {
-			W.toast.error(e("toastError", { msg: t.message }));
+			G.toast.error(e("toastError", { msg: t.message }));
 		}
 	}
-	async function de() {
-		F(!0), L(null);
+	async function ue() {
+		P(!0), I(null);
 		try {
-			let t = await ln();
-			t.status === "ok" ? L({
+			let t = await dn();
+			t.status === "ok" ? I({
 				ok: !0,
 				text: e("runnerTestOk", {
 					ws: t.workspace_name || t.workspace_id || h || "ok",
 					state: t.online ? e("runnerOnline") : t.phase || "ok"
 				})
-			}) : L({
+			}) : I({
 				ok: !1,
 				text: t.error || t.status
 			});
 		} catch (e) {
-			L({
+			I({
 				ok: !1,
 				text: e.message
 			});
 		} finally {
-			F(!1);
+			P(!1);
 		}
 	}
-	async function H(t) {
-		re(t);
+	async function de(t) {
+		L(t);
 		try {
-			await un(t), W.toast.success(e("toastScheduleTriggered", { id: t })), await a();
+			await er(t), G.toast.success(e("toastScheduleTriggered", { id: t })), await a();
 		} catch (t) {
-			W.toast.error(e("toastError", { msg: t.message }));
+			G.toast.error(e("toastError", { msg: t.message }));
 		} finally {
-			re("");
+			L("");
 		}
 	}
 	async function et(t) {
 		t.preventDefault();
 		try {
-			await or({
+			await cr({
 				per_repo_open_pr_cap: Number(ie),
-				dismiss_cooldown_days: Number(oe),
-				auto_heal_l1: se,
-				auto_dispatch_l2: B
-			}), W.toast.success(e("toastSettingsSaved")), await a();
+				dismiss_cooldown_days: Number(z),
+				auto_heal_l1: ae,
+				auto_dispatch_l2: oe
+			}), G.toast.success(e("toastSettingsSaved")), await a();
 		} catch (t) {
-			W.toast.error(e("toastError", { msg: t.message }));
+			G.toast.error(e("toastError", { msg: t.message }));
 		}
 	}
-	let tt = n?.schedules ?? [];
-	return /* @__PURE__ */ (0, q.jsxs)("div", {
+	let U = n?.schedules ?? [];
+	return /* @__PURE__ */ (0, J.jsxs)("div", {
 		className: "flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4 lg:p-6",
 		children: [
-			/* @__PURE__ */ (0, q.jsx)("header", {
+			/* @__PURE__ */ (0, J.jsx)("header", {
 				className: "flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3",
-				children: /* @__PURE__ */ (0, q.jsxs)("div", { children: [/* @__PURE__ */ (0, q.jsx)("h1", {
+				children: /* @__PURE__ */ (0, J.jsxs)("div", { children: [/* @__PURE__ */ (0, J.jsx)("h1", {
 					className: "text-base font-semibold tracking-tight",
 					children: e("titleGovernance")
-				}), /* @__PURE__ */ (0, q.jsx)("p", {
+				}), /* @__PURE__ */ (0, J.jsx)("p", {
 					className: "text-xs text-muted-foreground",
 					children: e("subtitleGovernance")
 				})] })
 			}),
-			/* @__PURE__ */ (0, q.jsxs)("section", {
+			/* @__PURE__ */ (0, J.jsxs)("section", {
 				className: "rounded-lg border border-border bg-card p-4",
 				children: [
-					/* @__PURE__ */ (0, q.jsxs)("div", {
+					/* @__PURE__ */ (0, J.jsxs)("div", {
 						className: "flex flex-wrap items-center justify-between gap-2",
-						children: [/* @__PURE__ */ (0, q.jsxs)("h2", {
+						children: [/* @__PURE__ */ (0, J.jsxs)("h2", {
 							className: "flex items-center gap-1.5 text-sm font-medium",
-							children: [/* @__PURE__ */ (0, q.jsx)(X, { className: "size-4" }), e("runnerTitle")]
-						}), /* @__PURE__ */ (0, q.jsx)(ai, { status: i?.active_backend === "benchyard_mcp" ? "ok" : "pending" })]
+							children: [/* @__PURE__ */ (0, J.jsx)(Z, { className: "size-4" }), e("runnerTitle")]
+						}), /* @__PURE__ */ (0, J.jsx)(Q, { status: i?.active_backend === "benchyard_mcp" ? "ok" : "pending" })]
 					}),
-					/* @__PURE__ */ (0, q.jsx)("p", {
+					/* @__PURE__ */ (0, J.jsx)("p", {
 						className: "mt-1 text-xs text-muted-foreground",
 						children: e("runnerHint")
 					}),
-					t?.admin ? /* @__PURE__ */ (0, q.jsxs)("form", {
-						onSubmit: (e) => void ue(e),
+					t?.admin ? /* @__PURE__ */ (0, J.jsxs)("form", {
+						onSubmit: (e) => void ce(e),
 						className: "mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3",
 						children: [
-							/* @__PURE__ */ (0, q.jsxs)("label", {
+							/* @__PURE__ */ (0, J.jsxs)("label", {
 								className: "flex items-center gap-2 text-xs sm:col-span-2 lg:col-span-3",
-								children: [/* @__PURE__ */ (0, q.jsx)("input", {
+								children: [/* @__PURE__ */ (0, J.jsx)("input", {
 									type: "checkbox",
 									checked: u,
 									onChange: (e) => f(e.target.checked)
-								}), /* @__PURE__ */ (0, q.jsx)("span", { children: e("labelRunnerEnabled") })]
+								}), /* @__PURE__ */ (0, J.jsx)("span", { children: e("labelRunnerEnabled") })]
 							}),
-							/* @__PURE__ */ (0, q.jsxs)("label", {
+							/* @__PURE__ */ (0, J.jsxs)("label", {
 								className: "flex flex-col gap-1 text-xs sm:col-span-2",
-								children: [/* @__PURE__ */ (0, q.jsx)("span", {
+								children: [/* @__PURE__ */ (0, J.jsx)("span", {
 									className: "text-muted-foreground",
 									children: e("labelBenchyardUrl")
-								}), /* @__PURE__ */ (0, q.jsx)("input", {
+								}), /* @__PURE__ */ (0, J.jsx)("input", {
 									type: "url",
 									value: p,
 									onChange: (e) => m(e.target.value),
@@ -1713,12 +1754,12 @@ function ra() {
 									className: "rounded-md border border-input bg-background px-2.5 py-1.5 font-mono text-xs"
 								})]
 							}),
-							/* @__PURE__ */ (0, q.jsxs)("label", {
+							/* @__PURE__ */ (0, J.jsxs)("label", {
 								className: "flex flex-col gap-1 text-xs",
-								children: [/* @__PURE__ */ (0, q.jsx)("span", {
+								children: [/* @__PURE__ */ (0, J.jsx)("span", {
 									className: "text-muted-foreground",
 									children: e("labelRunnerWorkspace")
-								}), /* @__PURE__ */ (0, q.jsx)("input", {
+								}), /* @__PURE__ */ (0, J.jsx)("input", {
 									type: "text",
 									value: h,
 									onChange: (e) => g(e.target.value),
@@ -1726,9 +1767,9 @@ function ra() {
 									className: "rounded-md border border-input bg-background px-2.5 py-1.5 font-mono text-xs"
 								})]
 							}),
-							/* @__PURE__ */ (0, q.jsxs)("label", {
+							/* @__PURE__ */ (0, J.jsxs)("label", {
 								className: "flex flex-col gap-1 text-xs",
-								children: [/* @__PURE__ */ (0, q.jsxs)("span", {
+								children: [/* @__PURE__ */ (0, J.jsxs)("span", {
 									className: "text-muted-foreground",
 									children: [
 										e("labelRunnerToken"),
@@ -1736,21 +1777,21 @@ function ra() {
 										i?.has_token ? e("runnerTokenSet") : e("runnerTokenMissing"),
 										")"
 									]
-								}), /* @__PURE__ */ (0, q.jsx)("input", {
+								}), /* @__PURE__ */ (0, J.jsx)("input", {
 									type: "password",
 									autoComplete: "new-password",
 									value: j,
-									onChange: (e) => M(e.target.value),
+									onChange: (e) => te(e.target.value),
 									placeholder: i?.has_token ? e("placeholderTokenKeep") : e("placeholderTokenNew"),
 									className: "rounded-md border border-input bg-background px-2.5 py-1.5 font-mono text-xs"
 								})]
 							}),
-							/* @__PURE__ */ (0, q.jsxs)("label", {
+							/* @__PURE__ */ (0, J.jsxs)("label", {
 								className: "flex flex-col gap-1 text-xs",
-								children: [/* @__PURE__ */ (0, q.jsx)("span", {
+								children: [/* @__PURE__ */ (0, J.jsx)("span", {
 									className: "text-muted-foreground",
 									children: e("labelRunnerFolder")
-								}), /* @__PURE__ */ (0, q.jsx)("input", {
+								}), /* @__PURE__ */ (0, J.jsx)("input", {
 									type: "text",
 									value: _,
 									onChange: (e) => v(e.target.value),
@@ -1758,12 +1799,12 @@ function ra() {
 									className: "rounded-md border border-input bg-background px-2.5 py-1.5 font-mono text-xs"
 								})]
 							}),
-							/* @__PURE__ */ (0, q.jsxs)("label", {
+							/* @__PURE__ */ (0, J.jsxs)("label", {
 								className: "flex flex-col gap-1 text-xs",
-								children: [/* @__PURE__ */ (0, q.jsx)("span", {
+								children: [/* @__PURE__ */ (0, J.jsx)("span", {
 									className: "text-muted-foreground",
 									children: e("labelRunnerProjectRoot")
-								}), /* @__PURE__ */ (0, q.jsx)("input", {
+								}), /* @__PURE__ */ (0, J.jsx)("input", {
 									type: "text",
 									value: T,
 									onChange: (e) => E(e.target.value),
@@ -1771,12 +1812,12 @@ function ra() {
 									className: "rounded-md border border-input bg-background px-2.5 py-1.5 font-mono text-xs"
 								})]
 							}),
-							/* @__PURE__ */ (0, q.jsxs)("label", {
+							/* @__PURE__ */ (0, J.jsxs)("label", {
 								className: "flex flex-col gap-1 text-xs",
-								children: [/* @__PURE__ */ (0, q.jsx)("span", {
+								children: [/* @__PURE__ */ (0, J.jsx)("span", {
 									className: "text-muted-foreground",
 									children: e("labelRunnerAgent")
-								}), /* @__PURE__ */ (0, q.jsx)("input", {
+								}), /* @__PURE__ */ (0, J.jsx)("input", {
 									type: "text",
 									value: y,
 									onChange: (e) => b(e.target.value),
@@ -1784,12 +1825,12 @@ function ra() {
 									className: "rounded-md border border-input bg-background px-2.5 py-1.5 font-mono text-xs"
 								})]
 							}),
-							/* @__PURE__ */ (0, q.jsxs)("label", {
+							/* @__PURE__ */ (0, J.jsxs)("label", {
 								className: "flex flex-col gap-1 text-xs",
-								children: [/* @__PURE__ */ (0, q.jsx)("span", {
+								children: [/* @__PURE__ */ (0, J.jsx)("span", {
 									className: "text-muted-foreground",
 									children: e("labelRunnerModel")
-								}), /* @__PURE__ */ (0, q.jsx)("input", {
+								}), /* @__PURE__ */ (0, J.jsx)("input", {
 									type: "text",
 									value: x,
 									onChange: (e) => S(e.target.value),
@@ -1797,12 +1838,12 @@ function ra() {
 									className: "rounded-md border border-input bg-background px-2.5 py-1.5 font-mono text-xs"
 								})]
 							}),
-							/* @__PURE__ */ (0, q.jsxs)("label", {
+							/* @__PURE__ */ (0, J.jsxs)("label", {
 								className: "flex flex-col gap-1 text-xs",
-								children: [/* @__PURE__ */ (0, q.jsx)("span", {
+								children: [/* @__PURE__ */ (0, J.jsx)("span", {
 									className: "text-muted-foreground",
 									children: e("labelRunnerEffort")
-								}), /* @__PURE__ */ (0, q.jsx)("input", {
+								}), /* @__PURE__ */ (0, J.jsx)("input", {
 									type: "text",
 									value: C,
 									onChange: (e) => w(e.target.value),
@@ -1810,22 +1851,22 @@ function ra() {
 									className: "rounded-md border border-input bg-background px-2.5 py-1.5 font-mono text-xs"
 								})]
 							}),
-							/* @__PURE__ */ (0, q.jsxs)("label", {
+							/* @__PURE__ */ (0, J.jsxs)("label", {
 								className: "flex flex-col gap-1 text-xs sm:col-span-2 lg:col-span-3",
-								children: [/* @__PURE__ */ (0, q.jsx)("span", {
+								children: [/* @__PURE__ */ (0, J.jsx)("span", {
 									className: "text-muted-foreground",
 									children: e("labelConcurrencyMode")
-								}), /* @__PURE__ */ (0, q.jsx)("span", {
+								}), /* @__PURE__ */ (0, J.jsx)("span", {
 									className: "rounded-md border border-border bg-muted/30 px-2.5 py-1.5 text-xs",
 									children: e("concurrencyAdaptive")
 								})]
 							}),
-							/* @__PURE__ */ (0, q.jsxs)("label", {
+							/* @__PURE__ */ (0, J.jsxs)("label", {
 								className: "flex flex-col gap-1 text-xs",
-								children: [/* @__PURE__ */ (0, q.jsx)("span", {
+								children: [/* @__PURE__ */ (0, J.jsx)("span", {
 									className: "text-muted-foreground",
 									children: e("labelItemAgent")
-								}), /* @__PURE__ */ (0, q.jsx)("input", {
+								}), /* @__PURE__ */ (0, J.jsx)("input", {
 									type: "text",
 									value: D,
 									onChange: (e) => O(e.target.value),
@@ -1833,12 +1874,12 @@ function ra() {
 									className: "rounded-md border border-input bg-background px-2.5 py-1.5 font-mono text-xs"
 								})]
 							}),
-							/* @__PURE__ */ (0, q.jsxs)("label", {
+							/* @__PURE__ */ (0, J.jsxs)("label", {
 								className: "flex flex-col gap-1 text-xs",
-								children: [/* @__PURE__ */ (0, q.jsx)("span", {
+								children: [/* @__PURE__ */ (0, J.jsx)("span", {
 									className: "text-muted-foreground",
 									children: e("labelItemModel")
-								}), /* @__PURE__ */ (0, q.jsx)("input", {
+								}), /* @__PURE__ */ (0, J.jsx)("input", {
 									type: "text",
 									value: k,
 									onChange: (e) => A(e.target.value),
@@ -1846,89 +1887,89 @@ function ra() {
 									className: "rounded-md border border-input bg-background px-2.5 py-1.5 font-mono text-xs"
 								})]
 							}),
-							i?.has_token ? /* @__PURE__ */ (0, q.jsxs)("label", {
+							i?.has_token ? /* @__PURE__ */ (0, J.jsxs)("label", {
 								className: "flex items-center gap-2 self-end pb-1.5 text-xs",
-								children: [/* @__PURE__ */ (0, q.jsx)("input", {
+								children: [/* @__PURE__ */ (0, J.jsx)("input", {
 									type: "checkbox",
-									checked: N,
-									onChange: (e) => P(e.target.checked)
-								}), /* @__PURE__ */ (0, q.jsx)("span", { children: e("labelClearToken") })]
-							}) : /* @__PURE__ */ (0, q.jsx)("div", {}),
-							/* @__PURE__ */ (0, q.jsxs)("div", {
+									checked: ne,
+									onChange: (e) => M(e.target.checked)
+								}), /* @__PURE__ */ (0, J.jsx)("span", { children: e("labelClearToken") })]
+							}) : /* @__PURE__ */ (0, J.jsx)("div", {}),
+							/* @__PURE__ */ (0, J.jsxs)("div", {
 								className: "flex flex-wrap items-center justify-end gap-2 sm:col-span-2 lg:col-span-3",
-								children: [/* @__PURE__ */ (0, q.jsx)("button", {
+								children: [/* @__PURE__ */ (0, J.jsx)("button", {
 									type: "button",
-									disabled: te,
-									onClick: () => void de(),
+									disabled: N,
+									onClick: () => void ue(),
 									className: "rounded-md border border-input bg-background px-3 py-1.5 text-xs font-medium hover:bg-accent disabled:opacity-50",
-									children: e(te ? "actionTestingRunner" : "actionTestRunner")
-								}), /* @__PURE__ */ (0, q.jsx)("button", {
+									children: e(N ? "actionTestingRunner" : "actionTestRunner")
+								}), /* @__PURE__ */ (0, J.jsx)("button", {
 									type: "submit",
 									className: "rounded-md bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground hover:opacity-90",
 									children: e("actionSaveRunner")
 								})]
 							}),
-							I ? /* @__PURE__ */ (0, q.jsx)("div", {
-								className: `rounded-md px-3 py-2 text-xs sm:col-span-2 lg:col-span-3 ${I.ok ? "border border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300" : "border border-destructive/30 bg-destructive/10 text-destructive"}`,
-								children: I.text
+							F ? /* @__PURE__ */ (0, J.jsx)("div", {
+								className: `rounded-md px-3 py-2 text-xs sm:col-span-2 lg:col-span-3 ${F.ok ? "border border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300" : "border border-destructive/30 bg-destructive/10 text-destructive"}`,
+								children: F.text
 							}) : null
 						]
-					}) : /* @__PURE__ */ (0, q.jsxs)("div", {
+					}) : /* @__PURE__ */ (0, J.jsxs)("div", {
 						className: "mt-3 grid grid-cols-1 gap-2 rounded-md border border-border bg-muted/30 p-3 text-xs sm:grid-cols-3",
 						children: [
-							/* @__PURE__ */ (0, q.jsxs)("div", { children: [/* @__PURE__ */ (0, q.jsxs)("span", {
+							/* @__PURE__ */ (0, J.jsxs)("div", { children: [/* @__PURE__ */ (0, J.jsxs)("span", {
 								className: "text-muted-foreground",
 								children: [e("labelBenchyardUrl"), ": "]
-							}), /* @__PURE__ */ (0, q.jsx)("span", {
+							}), /* @__PURE__ */ (0, J.jsx)("span", {
 								className: "font-mono",
 								children: i?.benchyard_url || "—"
 							})] }),
-							/* @__PURE__ */ (0, q.jsxs)("div", { children: [/* @__PURE__ */ (0, q.jsxs)("span", {
+							/* @__PURE__ */ (0, J.jsxs)("div", { children: [/* @__PURE__ */ (0, J.jsxs)("span", {
 								className: "text-muted-foreground",
 								children: [e("labelRunnerWorkspace"), ": "]
-							}), /* @__PURE__ */ (0, q.jsx)("span", {
+							}), /* @__PURE__ */ (0, J.jsx)("span", {
 								className: "font-mono",
 								children: i?.workspace || "—"
 							})] }),
-							/* @__PURE__ */ (0, q.jsxs)("div", { children: [/* @__PURE__ */ (0, q.jsxs)("span", {
+							/* @__PURE__ */ (0, J.jsxs)("div", { children: [/* @__PURE__ */ (0, J.jsxs)("span", {
 								className: "text-muted-foreground",
 								children: [e("labelRunnerFolder"), ": "]
-							}), /* @__PURE__ */ (0, q.jsx)("span", {
+							}), /* @__PURE__ */ (0, J.jsx)("span", {
 								className: "font-mono",
 								children: i?.folder || "mothowl"
 							})] }),
-							/* @__PURE__ */ (0, q.jsxs)("div", { children: [/* @__PURE__ */ (0, q.jsxs)("span", {
+							/* @__PURE__ */ (0, J.jsxs)("div", { children: [/* @__PURE__ */ (0, J.jsxs)("span", {
 								className: "text-muted-foreground",
 								children: [e("labelRunnerToken"), ": "]
-							}), /* @__PURE__ */ (0, q.jsx)("span", {
+							}), /* @__PURE__ */ (0, J.jsx)("span", {
 								className: "font-mono",
 								children: i?.has_token ? e("runnerTokenSet") : e("runnerTokenMissing")
 							})] }),
-							/* @__PURE__ */ (0, q.jsxs)("div", { children: [/* @__PURE__ */ (0, q.jsxs)("span", {
+							/* @__PURE__ */ (0, J.jsxs)("div", { children: [/* @__PURE__ */ (0, J.jsxs)("span", {
 								className: "text-muted-foreground",
 								children: [e("labelRunnerProjectRoot"), ": "]
-							}), /* @__PURE__ */ (0, q.jsx)("span", {
+							}), /* @__PURE__ */ (0, J.jsx)("span", {
 								className: "font-mono",
 								children: i?.project_root || "/workspace/project"
 							})] }),
-							/* @__PURE__ */ (0, q.jsxs)("div", {
+							/* @__PURE__ */ (0, J.jsxs)("div", {
 								className: "sm:col-span-2",
-								children: [/* @__PURE__ */ (0, q.jsxs)("span", {
+								children: [/* @__PURE__ */ (0, J.jsxs)("span", {
 									className: "text-muted-foreground",
 									children: [e("labelConcurrencyMode"), ": "]
-								}), /* @__PURE__ */ (0, q.jsx)("span", { children: e("concurrencyAdaptive") })]
+								}), /* @__PURE__ */ (0, J.jsx)("span", { children: e("concurrencyAdaptive") })]
 							}),
-							/* @__PURE__ */ (0, q.jsxs)("div", { children: [/* @__PURE__ */ (0, q.jsxs)("span", {
+							/* @__PURE__ */ (0, J.jsxs)("div", { children: [/* @__PURE__ */ (0, J.jsxs)("span", {
 								className: "text-muted-foreground",
 								children: [e("labelItemAgent"), ": "]
-							}), /* @__PURE__ */ (0, q.jsx)("span", {
+							}), /* @__PURE__ */ (0, J.jsx)("span", {
 								className: "font-mono",
 								children: i?.item_agent || "antigravity"
 							})] }),
-							/* @__PURE__ */ (0, q.jsxs)("div", { children: [/* @__PURE__ */ (0, q.jsxs)("span", {
+							/* @__PURE__ */ (0, J.jsxs)("div", { children: [/* @__PURE__ */ (0, J.jsxs)("span", {
 								className: "text-muted-foreground",
 								children: [e("labelItemModel"), ": "]
-							}), /* @__PURE__ */ (0, q.jsx)("span", {
+							}), /* @__PURE__ */ (0, J.jsx)("span", {
 								className: "font-mono",
 								children: i?.item_model || "gemini-pro-orchestrator"
 							})] })
@@ -1936,83 +1977,83 @@ function ra() {
 					})
 				]
 			}),
-			/* @__PURE__ */ (0, q.jsxs)("div", {
+			/* @__PURE__ */ (0, J.jsxs)("div", {
 				className: "grid grid-cols-1 gap-4 lg:grid-cols-2",
-				children: [/* @__PURE__ */ (0, q.jsxs)("section", {
+				children: [/* @__PURE__ */ (0, J.jsxs)("section", {
 					className: "rounded-lg border border-border bg-card p-4",
 					children: [
-						/* @__PURE__ */ (0, q.jsxs)("h2", {
+						/* @__PURE__ */ (0, J.jsxs)("h2", {
 							className: "flex items-center gap-1.5 text-sm font-medium",
-							children: [/* @__PURE__ */ (0, q.jsx)(ee, { className: "size-4" }), e("schedulesTitle")]
+							children: [/* @__PURE__ */ (0, J.jsx)(ee, { className: "size-4" }), e("schedulesTitle")]
 						}),
-						n?.schedule_error ? /* @__PURE__ */ (0, q.jsx)("p", {
+						n?.schedule_error ? /* @__PURE__ */ (0, J.jsx)("p", {
 							className: "mt-2 text-xs text-destructive",
 							children: n.schedule_error
 						}) : null,
-						tt.length === 0 ? /* @__PURE__ */ (0, q.jsx)("p", {
+						U.length === 0 ? /* @__PURE__ */ (0, J.jsx)("p", {
 							className: "mt-3 text-xs text-muted-foreground",
 							children: e("schedulesEmpty")
-						}) : /* @__PURE__ */ (0, q.jsx)("div", {
+						}) : /* @__PURE__ */ (0, J.jsx)("div", {
 							className: "mt-3 divide-y divide-border rounded-md border border-border text-xs",
-							children: tt.map((n) => /* @__PURE__ */ (0, q.jsxs)("div", {
+							children: U.map((n) => /* @__PURE__ */ (0, J.jsxs)("div", {
 								className: "flex flex-wrap items-center justify-between gap-2 px-3 py-2",
-								children: [/* @__PURE__ */ (0, q.jsxs)("div", {
+								children: [/* @__PURE__ */ (0, J.jsxs)("div", {
 									className: "min-w-0",
-									children: [/* @__PURE__ */ (0, q.jsx)("div", {
+									children: [/* @__PURE__ */ (0, J.jsx)("div", {
 										className: "truncate font-medium",
 										children: n.name || n.title || n.id
-									}), /* @__PURE__ */ (0, q.jsx)("div", {
+									}), /* @__PURE__ */ (0, J.jsx)("div", {
 										className: "font-mono text-[11px] text-muted-foreground",
 										children: n.cron || n.schedule || n.id
 									})]
-								}), t?.admin ? /* @__PURE__ */ (0, q.jsxs)("button", {
+								}), t?.admin ? /* @__PURE__ */ (0, J.jsxs)("button", {
 									type: "button",
-									disabled: ne === n.id,
-									onClick: () => void H(n.id),
+									disabled: re === n.id,
+									onClick: () => void de(n.id),
 									className: "inline-flex items-center gap-1 rounded-md border border-input bg-background px-2.5 py-1 text-[11px] font-medium hover:bg-accent disabled:opacity-50",
-									children: [/* @__PURE__ */ (0, q.jsx)(ce, { className: "size-3" }), e("actionRunSchedule")]
+									children: [/* @__PURE__ */ (0, J.jsx)(le, { className: "size-3" }), e("actionRunSchedule")]
 								}) : null]
 							}, n.id))
 						})
 					]
-				}), /* @__PURE__ */ (0, q.jsxs)("section", {
+				}), /* @__PURE__ */ (0, J.jsxs)("section", {
 					className: "rounded-lg border border-border bg-card p-4",
 					children: [
-						/* @__PURE__ */ (0, q.jsxs)("h2", {
+						/* @__PURE__ */ (0, J.jsxs)("h2", {
 							className: "flex items-center gap-1.5 text-sm font-medium",
-							children: [/* @__PURE__ */ (0, q.jsx)(rt, { className: "size-4" }), e("guardTitle")]
+							children: [/* @__PURE__ */ (0, J.jsx)(it, { className: "size-4" }), e("guardTitle")]
 						}),
-						/* @__PURE__ */ (0, q.jsxs)("form", {
-							onSubmit: (e) => void le(e),
+						/* @__PURE__ */ (0, J.jsxs)("form", {
+							onSubmit: (e) => void se(e),
 							className: "mt-3 flex gap-2",
-							children: [/* @__PURE__ */ (0, q.jsx)("input", {
+							children: [/* @__PURE__ */ (0, J.jsx)("input", {
 								type: "text",
 								value: o,
 								onChange: (e) => s(e.target.value),
 								placeholder: e("guardPlaceholder"),
 								className: "min-w-0 flex-1 rounded-md border border-input bg-background px-2.5 py-1.5 font-mono text-xs"
-							}), /* @__PURE__ */ (0, q.jsx)("button", {
+							}), /* @__PURE__ */ (0, J.jsx)("button", {
 								type: "submit",
 								className: "rounded-md bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground hover:opacity-90",
 								children: e("actionCheckGuard")
 							})]
 						}),
-						c ? /* @__PURE__ */ (0, q.jsxs)("div", {
+						c ? /* @__PURE__ */ (0, J.jsxs)("div", {
 							className: "mt-3 space-y-1.5 rounded-md border border-border bg-muted/40 p-3 text-xs",
-							children: [/* @__PURE__ */ (0, q.jsxs)("div", {
+							children: [/* @__PURE__ */ (0, J.jsxs)("div", {
 								className: "flex flex-wrap items-center gap-2",
 								children: [
-									/* @__PURE__ */ (0, q.jsx)(si, { level: c.level }),
-									/* @__PURE__ */ (0, q.jsx)("span", {
+									/* @__PURE__ */ (0, J.jsx)(ci, { level: c.level }),
+									/* @__PURE__ */ (0, J.jsx)("span", {
 										className: "font-mono",
 										children: c.action
 									}),
-									/* @__PURE__ */ (0, q.jsx)("span", {
+									/* @__PURE__ */ (0, J.jsx)("span", {
 										className: "text-muted-foreground",
 										children: c.level === "BLOCKED" ? e("guardDenied") : c.requires_approval ? e("guardApprovalReq") : e("guardUnattended")
 									})
 								]
-							}), /* @__PURE__ */ (0, q.jsx)("p", {
+							}), /* @__PURE__ */ (0, J.jsx)("p", {
 								className: "text-muted-foreground",
 								children: c.reason
 							})]
@@ -2020,79 +2061,79 @@ function ra() {
 					]
 				})]
 			}),
-			/* @__PURE__ */ (0, q.jsxs)("section", {
+			/* @__PURE__ */ (0, J.jsxs)("section", {
 				className: "rounded-lg border border-border bg-card p-4",
-				children: [/* @__PURE__ */ (0, q.jsx)("h2", {
+				children: [/* @__PURE__ */ (0, J.jsx)("h2", {
 					className: "text-sm font-medium",
 					children: e("settingsTitle")
-				}), t?.admin ? /* @__PURE__ */ (0, q.jsxs)("form", {
+				}), t?.admin ? /* @__PURE__ */ (0, J.jsxs)("form", {
 					onSubmit: (e) => void et(e),
 					className: "mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3",
 					children: [
-						/* @__PURE__ */ (0, q.jsxs)("div", {
+						/* @__PURE__ */ (0, J.jsxs)("div", {
 							className: "flex flex-col gap-1 text-xs sm:col-span-3",
-							children: [/* @__PURE__ */ (0, q.jsx)("span", {
+							children: [/* @__PURE__ */ (0, J.jsx)("span", {
 								className: "text-muted-foreground",
 								children: e("labelConcurrencyMode")
-							}), /* @__PURE__ */ (0, q.jsx)("span", {
+							}), /* @__PURE__ */ (0, J.jsx)("span", {
 								className: "rounded-md border border-border bg-muted/30 px-2.5 py-1.5",
 								children: e("concurrencyAdaptive")
 							})]
 						}),
-						/* @__PURE__ */ (0, q.jsxs)("label", {
+						/* @__PURE__ */ (0, J.jsxs)("label", {
 							className: "flex flex-col gap-1 text-xs",
-							children: [/* @__PURE__ */ (0, q.jsx)("span", {
+							children: [/* @__PURE__ */ (0, J.jsx)("span", {
 								className: "text-muted-foreground",
 								children: e("labelPerRepoCap")
-							}), /* @__PURE__ */ (0, q.jsx)("input", {
+							}), /* @__PURE__ */ (0, J.jsx)("input", {
 								type: "number",
-								min: 1,
-								max: 10,
+								min: 0,
+								max: 50,
 								value: ie,
-								onChange: (e) => ae(Number(e.target.value)),
-								className: "rounded-md border border-input bg-background px-2.5 py-1.5 font-mono text-xs"
-							})]
-						}),
-						/* @__PURE__ */ (0, q.jsxs)("label", {
-							className: "flex flex-col gap-1 text-xs",
-							children: [/* @__PURE__ */ (0, q.jsx)("span", {
-								className: "text-muted-foreground",
-								children: e("labelCooldownDays")
-							}), /* @__PURE__ */ (0, q.jsx)("input", {
-								type: "number",
-								min: 1,
-								max: 90,
-								value: oe,
 								onChange: (e) => R(Number(e.target.value)),
 								className: "rounded-md border border-input bg-background px-2.5 py-1.5 font-mono text-xs"
 							})]
 						}),
-						/* @__PURE__ */ (0, q.jsxs)("label", {
-							className: "flex items-center gap-2 text-xs",
-							children: [/* @__PURE__ */ (0, q.jsx)("input", {
-								type: "checkbox",
-								checked: se,
-								onChange: (e) => z(e.target.checked)
-							}), /* @__PURE__ */ (0, q.jsx)("span", { children: e("labelAutoHealL1") })]
+						/* @__PURE__ */ (0, J.jsxs)("label", {
+							className: "flex flex-col gap-1 text-xs",
+							children: [/* @__PURE__ */ (0, J.jsx)("span", {
+								className: "text-muted-foreground",
+								children: e("labelCooldownDays")
+							}), /* @__PURE__ */ (0, J.jsx)("input", {
+								type: "number",
+								min: 1,
+								max: 90,
+								value: z,
+								onChange: (e) => B(Number(e.target.value)),
+								className: "rounded-md border border-input bg-background px-2.5 py-1.5 font-mono text-xs"
+							})]
 						}),
-						/* @__PURE__ */ (0, q.jsxs)("label", {
+						/* @__PURE__ */ (0, J.jsxs)("label", {
 							className: "flex items-center gap-2 text-xs",
-							children: [/* @__PURE__ */ (0, q.jsx)("input", {
+							children: [/* @__PURE__ */ (0, J.jsx)("input", {
 								type: "checkbox",
-								checked: B,
+								checked: ae,
 								onChange: (e) => V(e.target.checked)
-							}), /* @__PURE__ */ (0, q.jsx)("span", { children: e("labelAutoDispatchL2") })]
+							}), /* @__PURE__ */ (0, J.jsx)("span", { children: e("labelAutoHealL1") })]
 						}),
-						/* @__PURE__ */ (0, q.jsx)("div", {
+						/* @__PURE__ */ (0, J.jsxs)("label", {
+							className: "flex items-center gap-2 text-xs",
+							children: [/* @__PURE__ */ (0, J.jsx)("input", {
+								type: "checkbox",
+								checked: oe,
+								onChange: (e) => H(e.target.checked)
+							}), /* @__PURE__ */ (0, J.jsx)("span", { children: e("labelAutoDispatchL2") })]
+						}),
+						/* @__PURE__ */ (0, J.jsx)("div", {
 							className: "flex items-center justify-end",
-							children: /* @__PURE__ */ (0, q.jsx)("button", {
+							children: /* @__PURE__ */ (0, J.jsx)("button", {
 								type: "submit",
 								className: "rounded-md bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground hover:opacity-90",
 								children: e("actionSaveSettings")
 							})
 						})
 					]
-				}) : /* @__PURE__ */ (0, q.jsx)("p", {
+				}) : /* @__PURE__ */ (0, J.jsx)("p", {
 					className: "mt-2 text-xs text-muted-foreground",
 					children: e("settingsReadOnly")
 				})]
@@ -2101,7 +2142,7 @@ function ra() {
 	});
 }
 // src/owl-followup.tsx
-function ia(e, t) {
+function oa(e, t) {
 	let n = /* @__PURE__ */ new Map();
 	for (let t of e ?? []) t.dedup_key && n.set(t.dedup_key, { task: t });
 	for (let r of t ?? []) if (r.task_id != null) {
@@ -2113,52 +2154,55 @@ function ia(e, t) {
 	}
 	return n;
 }
-function aa({ task: e }) {
-	let t = J(), n = e.auto_followup_state || "";
-	if (n === "confirming_hit_1") return /* @__PURE__ */ (0, q.jsx)("span", {
+function sa({ task: e, perRepoOpenPrCap: t = 0 }) {
+	let n = Y(), r = e.auto_followup_state || "";
+	if (r === "confirming_hit_1") return /* @__PURE__ */ (0, J.jsx)("span", {
 		className: "inline-flex items-center rounded-full bg-amber-500/12 px-2 py-0.5 text-[11px] font-medium text-amber-700 dark:text-amber-300",
-		children: t("followupDebounce")
+		children: n("followupDebounce")
 	});
-	if (n === "awaiting_verify") return /* @__PURE__ */ (0, q.jsx)("span", {
+	if (r === "awaiting_verify") return /* @__PURE__ */ (0, J.jsx)("span", {
 		className: "inline-flex items-center rounded-full bg-emerald-500/12 px-2 py-0.5 text-[11px] font-medium text-emerald-700 dark:text-emerald-300",
-		children: t("followupAwaitingVerify")
+		children: n("followupAwaitingVerify")
 	});
-	if (n === "queued_for_governor") {
-		let n = (e.autonomy_level || "").toUpperCase() === "L1_SAFE_HEAL";
-		return /* @__PURE__ */ (0, q.jsx)("span", {
+	if (r === "queued_for_governor") {
+		let r = (e.autonomy_level || "").toUpperCase() === "L1_SAFE_HEAL" ? "followupL1Heal" : t === 0 ? "followupQueuedDispatch" : "followupRepoBusy";
+		return /* @__PURE__ */ (0, J.jsx)("span", {
 			className: "inline-flex items-center rounded-full bg-sky-500/12 px-2 py-0.5 text-[11px] font-medium text-sky-700 dark:text-sky-300",
-			children: t(n ? "followupL1Heal" : "followupRepoBusy")
+			children: n(r)
 		});
 	}
-	return n === "manual_only" ? /* @__PURE__ */ (0, q.jsx)("span", {
+	return r === "manual_only" ? /* @__PURE__ */ (0, J.jsx)("span", {
 		className: "inline-flex items-center rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground",
-		children: t("followupManual")
-	}) : /* @__PURE__ */ (0, q.jsx)("span", {
+		children: n("followupManual")
+	}) : /* @__PURE__ */ (0, J.jsx)("span", {
 		className: "inline-flex items-center rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground",
-		children: t("followupObserveOnly")
+		children: n("followupObserveOnly")
 	});
 }
-function oa({ dedupKey: e, index: t, runnerBase: n, runnerWs: r }) {
-	let i = J(), a = t.get(e);
-	if (!a) return /* @__PURE__ */ (0, q.jsx)("span", {
+function ca({ dedupKey: e, index: t, runnerBase: n, runnerWs: r, perRepoOpenPrCap: i = 0 }) {
+	let a = Y(), o = t.get(e);
+	if (!o) return /* @__PURE__ */ (0, J.jsx)("span", {
 		className: "inline-flex items-center rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground",
-		children: i("followupObserveOnly")
+		children: a("followupObserveOnly")
 	});
-	let { task: o, dispatch: s } = a, c = o.session_id && n && (o.workspace_id || r) ? `${n}/w/${encodeURIComponent(o.workspace_id || r)}/s/${encodeURIComponent(o.session_id)}` : void 0, l = s?.session_url || c, u = s?.state || (o.session_id ? o.runner_status : "");
-	return !u && !l ? /* @__PURE__ */ (0, q.jsx)(aa, { task: o }) : /* @__PURE__ */ (0, q.jsxs)("div", {
+	let { task: s, dispatch: c } = o, l = s.session_id && n && (s.workspace_id || r) ? `${n}/w/${encodeURIComponent(s.workspace_id || r)}/s/${encodeURIComponent(s.session_id)}` : void 0, u = c?.session_url || l, d = c?.state || (s.session_id ? s.runner_status : "");
+	return !d && !u ? /* @__PURE__ */ (0, J.jsx)(sa, {
+		task: s,
+		perRepoOpenPrCap: i
+	}) : /* @__PURE__ */ (0, J.jsxs)("div", {
 		className: "flex flex-wrap items-center gap-1.5",
-		children: [l ? /* @__PURE__ */ (0, q.jsx)(li, {
-			url: l,
-			refLabel: o.ref
-		}) : /* @__PURE__ */ (0, q.jsx)("span", {
+		children: [u ? /* @__PURE__ */ (0, J.jsx)(ui, {
+			url: u,
+			refLabel: s.ref
+		}) : /* @__PURE__ */ (0, J.jsx)("span", {
 			className: "font-mono text-[11px]",
-			children: o.ref
-		}), u ? /* @__PURE__ */ (0, q.jsx)(oi, { state: u }) : null]
+			children: s.ref
+		}), d ? /* @__PURE__ */ (0, J.jsx)(si, { state: d }) : null]
 	});
 }
 // src/views/logs.tsx
-function sa() {
-	let e = J(), { overview: t, agents: n, refresh: r } = Y(), i = (t?.runner?.benchyard_url ?? "").replace(/\/+$/, ""), a = t?.runner?.workspace ?? "", o = ia(t?.tasks, n?.dispatches), [s, c] = (0, d.useState)("all"), [l, u] = (0, d.useState)(null), [f, p] = (0, d.useState)(!1), [m, h] = (0, d.useState)(""), [g, _] = (0, d.useState)([]), v = t?.latest_inspection?.findings, y = v?.volumes ?? [], b = v?.noise_evaluation ?? {}, x = [
+function la() {
+	let e = Y(), { overview: t, agents: n, refresh: r } = X(), i = (t?.runner?.benchyard_url ?? "").replace(/\/+$/, ""), a = t?.runner?.workspace ?? "", o = oa(t?.tasks, n?.dispatches), [s, c] = (0, d.useState)("all"), [l, u] = (0, d.useState)(null), [f, p] = (0, d.useState)(!1), [m, h] = (0, d.useState)(""), [g, _] = (0, d.useState)([]), v = t?.latest_inspection?.findings, y = v?.volumes ?? [], b = v?.noise_evaluation ?? {}, x = [
 		...(b.unexpected ?? []).map((e) => ({
 			bucket: "unexpected",
 			cluster: e
@@ -2175,7 +2219,7 @@ function sa() {
 	async function S(e) {
 		u(e), p(!0), h(""), _([]);
 		try {
-			let t = await rr({
+			let t = await ar({
 				app: e.app,
 				around_ts: e.last_ts ? Math.floor(e.last_ts) : void 0,
 				window_s: 120
@@ -2187,189 +2231,189 @@ function sa() {
 			p(!1);
 		}
 	}
-	return /* @__PURE__ */ (0, q.jsxs)("div", {
+	return /* @__PURE__ */ (0, J.jsxs)("div", {
 		className: "flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4 lg:p-6",
 		children: [
-			/* @__PURE__ */ (0, q.jsxs)("header", {
+			/* @__PURE__ */ (0, J.jsxs)("header", {
 				className: "flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3",
-				children: [/* @__PURE__ */ (0, q.jsxs)("div", { children: [/* @__PURE__ */ (0, q.jsx)("h1", {
+				children: [/* @__PURE__ */ (0, J.jsxs)("div", { children: [/* @__PURE__ */ (0, J.jsx)("h1", {
 					className: "text-base font-semibold tracking-tight",
 					children: e("titleLogs")
-				}), /* @__PURE__ */ (0, q.jsx)("p", {
+				}), /* @__PURE__ */ (0, J.jsx)("p", {
 					className: "text-xs text-muted-foreground",
 					children: e("subtitleLogs")
-				})] }), /* @__PURE__ */ (0, q.jsx)(Z, {
+				})] }), /* @__PURE__ */ (0, J.jsx)($, {
 					label: e("actionRefresh"),
 					onClick: () => void r(),
-					children: /* @__PURE__ */ (0, q.jsx)(H, { className: "size-4" })
+					children: /* @__PURE__ */ (0, J.jsx)(U, { className: "size-4" })
 				})]
 			}),
-			/* @__PURE__ */ (0, q.jsxs)("div", {
+			/* @__PURE__ */ (0, J.jsxs)("div", {
 				className: "grid grid-cols-1 gap-4 lg:grid-cols-2",
-				children: [/* @__PURE__ */ (0, q.jsxs)("section", {
+				children: [/* @__PURE__ */ (0, J.jsxs)("section", {
 					className: "min-w-0 rounded-lg border border-border bg-card",
-					children: [/* @__PURE__ */ (0, q.jsx)("div", {
+					children: [/* @__PURE__ */ (0, J.jsx)("div", {
 						className: "border-b border-border px-3 py-2.5 text-sm font-medium",
 						children: e("volumesTitle")
-					}), y.length === 0 ? /* @__PURE__ */ (0, q.jsx)("p", {
+					}), y.length === 0 ? /* @__PURE__ */ (0, J.jsx)("p", {
 						className: "px-3 py-6 text-center text-xs text-muted-foreground",
 						children: e("volumesEmpty")
-					}) : /* @__PURE__ */ (0, q.jsx)("div", {
+					}) : /* @__PURE__ */ (0, J.jsx)("div", {
 						className: "divide-y divide-border text-xs",
-						children: y.slice(0, 12).map((e) => /* @__PURE__ */ (0, q.jsxs)("div", {
+						children: y.slice(0, 12).map((e) => /* @__PURE__ */ (0, J.jsxs)("div", {
 							className: "flex items-center justify-between gap-2 px-3 py-2",
-							children: [/* @__PURE__ */ (0, q.jsx)("span", {
+							children: [/* @__PURE__ */ (0, J.jsx)("span", {
 								className: "truncate font-mono",
 								children: e.app
-							}), /* @__PURE__ */ (0, q.jsx)("span", {
+							}), /* @__PURE__ */ (0, J.jsx)("span", {
 								className: "font-mono text-muted-foreground",
 								children: e.count.toLocaleString()
 							})]
 						}, e.app))
 					})]
-				}), /* @__PURE__ */ (0, q.jsxs)("section", {
+				}), /* @__PURE__ */ (0, J.jsxs)("section", {
 					className: "min-w-0 rounded-lg border border-border bg-card",
-					children: [/* @__PURE__ */ (0, q.jsxs)("div", {
+					children: [/* @__PURE__ */ (0, J.jsxs)("div", {
 						className: "flex items-center justify-between border-b border-border px-3 py-2.5",
-						children: [/* @__PURE__ */ (0, q.jsx)("span", {
+						children: [/* @__PURE__ */ (0, J.jsx)("span", {
 							className: "text-sm font-medium",
 							children: e("drilldownTitle")
-						}), l ? /* @__PURE__ */ (0, q.jsx)("span", {
+						}), l ? /* @__PURE__ */ (0, J.jsx)("span", {
 							className: "font-mono text-[11px] text-muted-foreground",
 							children: l.app
 						}) : null]
-					}), /* @__PURE__ */ (0, q.jsx)("div", {
+					}), /* @__PURE__ */ (0, J.jsx)("div", {
 						className: "p-3 text-xs",
-						children: l ? f ? /* @__PURE__ */ (0, q.jsx)("p", {
+						children: l ? f ? /* @__PURE__ */ (0, J.jsx)("p", {
 							className: "text-muted-foreground",
 							children: e("drilldownLoading")
-						}) : m ? /* @__PURE__ */ (0, q.jsx)("p", {
+						}) : m ? /* @__PURE__ */ (0, J.jsx)("p", {
 							className: "text-destructive",
 							children: m
-						}) : g.length === 0 ? /* @__PURE__ */ (0, q.jsx)("p", {
+						}) : g.length === 0 ? /* @__PURE__ */ (0, J.jsx)("p", {
 							className: "text-muted-foreground",
 							children: e("drilldownEmpty")
-						}) : /* @__PURE__ */ (0, q.jsx)("div", {
+						}) : /* @__PURE__ */ (0, J.jsx)("div", {
 							className: "max-h-60 space-y-1 overflow-y-auto rounded-md bg-muted/40 p-2 font-mono text-[11px]",
-							children: g.map((e, t) => /* @__PURE__ */ (0, q.jsxs)("div", {
+							children: g.map((e, t) => /* @__PURE__ */ (0, J.jsxs)("div", {
 								className: "break-all",
 								children: [
-									/* @__PURE__ */ (0, q.jsx)("span", {
+									/* @__PURE__ */ (0, J.jsx)("span", {
 										className: "text-muted-foreground",
 										children: e.timestamp
 									}),
 									" ",
-									/* @__PURE__ */ (0, q.jsx)("span", { children: e.line })
+									/* @__PURE__ */ (0, J.jsx)("span", { children: e.line })
 								]
 							}, `${e.timestamp}-${t}`))
-						}) : /* @__PURE__ */ (0, q.jsx)("p", {
+						}) : /* @__PURE__ */ (0, J.jsx)("p", {
 							className: "text-muted-foreground",
 							children: e("drilldownHint")
 						})
 					})]
 				})]
 			}),
-			/* @__PURE__ */ (0, q.jsxs)("section", {
+			/* @__PURE__ */ (0, J.jsxs)("section", {
 				className: "min-w-0 rounded-lg border border-border bg-card",
-				children: [/* @__PURE__ */ (0, q.jsxs)("div", {
+				children: [/* @__PURE__ */ (0, J.jsxs)("div", {
 					className: "flex flex-wrap items-center justify-between gap-2 border-b border-border px-3 py-2.5",
-					children: [/* @__PURE__ */ (0, q.jsx)("h2", {
+					children: [/* @__PURE__ */ (0, J.jsx)("h2", {
 						className: "text-sm font-medium",
 						children: e("fingerprintsTitle")
-					}), /* @__PURE__ */ (0, q.jsx)("div", {
+					}), /* @__PURE__ */ (0, J.jsx)("div", {
 						className: "flex flex-wrap items-center gap-1",
 						children: [
 							"all",
 							"unexpected",
 							"expired",
 							"suppressed"
-						].map((t) => /* @__PURE__ */ (0, q.jsx)("button", {
+						].map((t) => /* @__PURE__ */ (0, J.jsx)("button", {
 							type: "button",
 							onClick: () => c(t),
 							className: `rounded-md px-2 py-1 text-[11px] font-medium transition-colors ${s === t ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground hover:text-foreground"}`,
 							children: e(t === "all" ? "filterAll" : t === "unexpected" ? "filterUnexpected" : t === "expired" ? "filterExpired" : "filterSuppressed")
 						}, t))
 					})]
-				}), x.length === 0 ? /* @__PURE__ */ (0, q.jsx)("p", {
+				}), x.length === 0 ? /* @__PURE__ */ (0, J.jsx)("p", {
 					className: "px-3 py-8 text-center text-xs text-muted-foreground",
 					children: e("fingerprintsEmpty")
-				}) : /* @__PURE__ */ (0, q.jsx)("div", {
+				}) : /* @__PURE__ */ (0, J.jsx)("div", {
 					className: "overflow-x-auto",
-					children: /* @__PURE__ */ (0, q.jsxs)("table", {
+					children: /* @__PURE__ */ (0, J.jsxs)("table", {
 						className: "w-full min-w-[680px] text-left text-xs",
-						children: [/* @__PURE__ */ (0, q.jsx)("thead", {
+						children: [/* @__PURE__ */ (0, J.jsx)("thead", {
 							className: "border-b border-border bg-muted/40 text-muted-foreground",
-							children: /* @__PURE__ */ (0, q.jsxs)("tr", { children: [
-								/* @__PURE__ */ (0, q.jsx)("th", {
+							children: /* @__PURE__ */ (0, J.jsxs)("tr", { children: [
+								/* @__PURE__ */ (0, J.jsx)("th", {
 									className: "px-3 py-2 font-medium",
 									children: e("colApp")
 								}),
-								/* @__PURE__ */ (0, q.jsx)("th", {
+								/* @__PURE__ */ (0, J.jsx)("th", {
 									className: "px-3 py-2 font-medium",
 									children: e("colStatus")
 								}),
-								/* @__PURE__ */ (0, q.jsx)("th", {
+								/* @__PURE__ */ (0, J.jsx)("th", {
 									className: "px-3 py-2 font-medium",
 									children: e("colCount")
 								}),
-								/* @__PURE__ */ (0, q.jsx)("th", {
+								/* @__PURE__ */ (0, J.jsx)("th", {
 									className: "px-3 py-2 font-medium",
 									children: e("colFingerprint")
 								}),
-								/* @__PURE__ */ (0, q.jsx)("th", {
+								/* @__PURE__ */ (0, J.jsx)("th", {
 									className: "px-3 py-2 font-medium",
 									children: e("colTemplate")
 								}),
-								/* @__PURE__ */ (0, q.jsx)("th", {
+								/* @__PURE__ */ (0, J.jsx)("th", {
 									className: "px-3 py-2 font-medium",
 									children: e("colTicket")
 								}),
-								/* @__PURE__ */ (0, q.jsx)("th", {
+								/* @__PURE__ */ (0, J.jsx)("th", {
 									className: "px-3 py-2 font-medium",
 									children: e("colAgent")
 								})
 							] })
-						}), /* @__PURE__ */ (0, q.jsx)("tbody", {
+						}), /* @__PURE__ */ (0, J.jsx)("tbody", {
 							className: "divide-y divide-border",
 							children: x.map(({ bucket: t, cluster: n }) => {
 								let r = t === "expired", s = t === "expired" ? `expired-noise:${n.fingerprint}` : `fp:${n.fingerprint}`;
-								return /* @__PURE__ */ (0, q.jsxs)("tr", {
+								return /* @__PURE__ */ (0, J.jsxs)("tr", {
 									onClick: () => void S(n),
 									className: `cursor-pointer hover:bg-muted/40 ${r ? "bg-amber-500/8" : ""}`,
 									children: [
-										/* @__PURE__ */ (0, q.jsx)("td", {
+										/* @__PURE__ */ (0, J.jsx)("td", {
 											className: "px-3 py-2 font-mono text-[11px]",
 											children: n.app
 										}),
-										/* @__PURE__ */ (0, q.jsx)("td", {
+										/* @__PURE__ */ (0, J.jsx)("td", {
 											className: "px-3 py-2",
-											children: /* @__PURE__ */ (0, q.jsx)("span", {
+											children: /* @__PURE__ */ (0, J.jsx)("span", {
 												className: `rounded-full px-2 py-0.5 text-[11px] font-medium ${t === "unexpected" ? "bg-destructive/12 text-destructive" : r ? "bg-amber-500/20 text-amber-800 dark:text-amber-200" : "bg-muted text-muted-foreground"}`,
 												children: e(t === "unexpected" ? "filterUnexpected" : r ? "filterExpired" : "filterSuppressed")
 											})
 										}),
-										/* @__PURE__ */ (0, q.jsx)("td", {
+										/* @__PURE__ */ (0, J.jsx)("td", {
 											className: "px-3 py-2 font-mono",
 											children: n.count
 										}),
-										/* @__PURE__ */ (0, q.jsx)("td", {
+										/* @__PURE__ */ (0, J.jsx)("td", {
 											className: "px-3 py-2 font-mono text-[11px] text-muted-foreground",
 											children: n.fingerprint.slice(0, 12)
 										}),
-										/* @__PURE__ */ (0, q.jsx)("td", {
+										/* @__PURE__ */ (0, J.jsx)("td", {
 											className: "max-w-md truncate px-3 py-2 font-mono text-[11px]",
 											children: n.template || n.sample || "—"
 										}),
-										/* @__PURE__ */ (0, q.jsx)("td", {
+										/* @__PURE__ */ (0, J.jsx)("td", {
 											className: "px-3 py-2",
-											children: n.ticket ? /* @__PURE__ */ (0, q.jsx)("span", {
+											children: n.ticket ? /* @__PURE__ */ (0, J.jsx)("span", {
 												className: "font-mono text-[11px] text-muted-foreground",
 												children: n.ticket
 											}) : "—"
 										}),
-										/* @__PURE__ */ (0, q.jsx)("td", {
+										/* @__PURE__ */ (0, J.jsx)("td", {
 											className: "px-3 py-2",
-											children: /* @__PURE__ */ (0, q.jsx)(oa, {
+											children: /* @__PURE__ */ (0, J.jsx)(ca, {
 												dedupKey: s,
 												index: o,
 												runnerBase: i,
@@ -2387,18 +2431,18 @@ function sa() {
 	});
 }
 // src/task-domains.ts
-var ca = /* @__PURE__ */ new Set([
+var ua = /* @__PURE__ */ new Set([
 	"probe",
 	"compute",
 	"availability",
 	"metric-breach",
 	"argos-regression"
-]), la = /* @__PURE__ */ new Set([
+]), da = /* @__PURE__ */ new Set([
 	"log-fingerprint",
 	"expired-noise",
 	"log-volume",
 	"observability"
-]), ua = /* @__PURE__ */ new Set([
+]), eo = /* @__PURE__ */ new Set([
 	"policy-bundle",
 	"upstream-drift",
 	"dependency-skew",
@@ -2406,29 +2450,29 @@ var ca = /* @__PURE__ */ new Set([
 	"fastapi-alembic",
 	"frontend-i18n",
 	"ci-coverage"
-]), da = /* @__PURE__ */ new Set([
+]), to = /* @__PURE__ */ new Set([
 	"pipeline-failure",
 	"canary-regression",
 	"tls",
 	"capacity"
 ]);
-function eo(e) {
+function no(e) {
 	let t = (e.category || "").toLowerCase();
-	return ca.has(t) ? "probe_argos" : la.has(t) ? "logs" : ua.has(t) ? "repos" : da.has(t) ? "pipeline" : "probe_argos";
+	return ua.has(t) ? "probe_argos" : da.has(t) ? "logs" : eo.has(t) ? "repos" : to.has(t) ? "pipeline" : "probe_argos";
 }
 // src/views/overview.tsx
-function to() {
-	let e = J(), { me: t } = (0, ta.useSession)(), { overview: n, omni: r, agents: i, loading: a, error: o, refresh: s, startInspect: c, startOmniSync: l, muteTaskItem: u } = Y(), [f, p] = (0, d.useState)("all");
-	if (a && !n) return /* @__PURE__ */ (0, q.jsx)("div", {
+function ro() {
+	let e = Y(), { me: t } = (0, ra.useSession)(), { overview: n, omni: r, agents: i, loading: a, error: o, refresh: s, startInspect: c, startOmniSync: l, muteTaskItem: u } = X(), [f, p] = (0, d.useState)("all");
+	if (a && !n) return /* @__PURE__ */ (0, J.jsx)("div", {
 		className: "p-6 text-sm text-muted-foreground",
 		children: e("loading")
 	});
-	if (o && !n) return /* @__PURE__ */ (0, q.jsxs)("div", {
+	if (o && !n) return /* @__PURE__ */ (0, J.jsxs)("div", {
 		className: "flex flex-col items-start gap-3 p-6",
-		children: [/* @__PURE__ */ (0, q.jsx)("p", {
+		children: [/* @__PURE__ */ (0, J.jsx)("p", {
 			className: "text-sm text-destructive",
 			children: e("errorLoad", { msg: o })
-		}), /* @__PURE__ */ (0, q.jsx)("button", {
+		}), /* @__PURE__ */ (0, J.jsx)("button", {
 			type: "button",
 			onClick: () => void s(),
 			className: "rounded-md border border-input bg-background px-3 py-1.5 text-xs font-medium hover:bg-accent",
@@ -2437,7 +2481,7 @@ function to() {
 	});
 	let m = n?.pipeline, h = n?.heartbeat, g = r?.quota_usage ?? n?.omni_summary?.quota ?? {}, _ = (n?.tasks ?? []).filter((e) => e.runner_status !== "done" && e.runner_status !== "archived"), v = /* @__PURE__ */ new Map(), y = /* @__PURE__ */ new Map();
 	for (let e of i?.dispatches ?? []) e.task_id != null && !v.has(e.task_id) && v.set(e.task_id, e), e.session_id && !y.has(e.session_id) && y.set(e.session_id, e);
-	let b = n?.latest_inspection?.min_tls_days, x = !!h?.busy_op, S = (n?.runner?.benchyard_url ?? "").replace(/\/+$/, ""), C = n?.runner?.workspace ?? "", w = g.dispatched_today ?? g.daily_dispatched ?? 0, T = g.per_repo_open_pr_cap ?? r?.settings.per_repo_open_pr_cap ?? 1, D = g.dismiss_cooldown_days ?? r?.settings.dismiss_cooldown_days ?? 14, O = i?.adaptive, k = function(e) {
+	let b = n?.latest_inspection?.min_tls_days, x = !!h?.busy_op, S = (n?.runner?.benchyard_url ?? "").replace(/\/+$/, ""), C = n?.runner?.workspace ?? "", w = g.dispatched_today ?? g.daily_dispatched ?? 0, T = g.per_repo_open_pr_cap ?? r?.settings.per_repo_open_pr_cap ?? 0, D = g.dismiss_cooldown_days ?? r?.settings.dismiss_cooldown_days ?? 14, O = i?.adaptive, k = function(e) {
 		let t = {
 			all: e.length,
 			probe_argos: 0,
@@ -2445,139 +2489,139 @@ function to() {
 			repos: 0,
 			pipeline: 0
 		};
-		for (let n of e) t[eo(n)] += 1;
+		for (let n of e) t[no(n)] += 1;
 		return t;
-	}(_), ee = [
+	}(_), A = [
 		"all",
 		"probe_argos",
 		"logs",
 		"repos",
 		"pipeline"
-	], A = f === "all" ? _ : _.filter((e) => eo(e) === f);
-	return /* @__PURE__ */ (0, q.jsxs)("div", {
+	], j = f === "all" ? _ : _.filter((e) => no(e) === f);
+	return /* @__PURE__ */ (0, J.jsxs)("div", {
 		className: "flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4 lg:p-6",
 		children: [
-			/* @__PURE__ */ (0, q.jsxs)("header", {
+			/* @__PURE__ */ (0, J.jsxs)("header", {
 				className: "flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3",
-				children: [/* @__PURE__ */ (0, q.jsxs)("div", {
+				children: [/* @__PURE__ */ (0, J.jsxs)("div", {
 					className: "min-w-0",
-					children: [/* @__PURE__ */ (0, q.jsxs)("div", {
+					children: [/* @__PURE__ */ (0, J.jsxs)("div", {
 						className: "flex items-center gap-2",
-						children: [/* @__PURE__ */ (0, q.jsx)("h1", {
+						children: [/* @__PURE__ */ (0, J.jsx)("h1", {
 							className: "text-base font-semibold tracking-tight",
 							children: e("titleOverview")
-						}), /* @__PURE__ */ (0, q.jsxs)("span", {
+						}), /* @__PURE__ */ (0, J.jsxs)("span", {
 							className: "inline-flex items-center gap-1.5 rounded-full bg-emerald-500/12 px-2 py-0.5 text-[11px] font-medium text-emerald-700 dark:text-emerald-300",
-							children: [/* @__PURE__ */ (0, q.jsx)("span", { className: "size-1.5 rounded-full bg-emerald-500" }), x ? e("statusScanning", { op: h?.busy_op ?? "" }) : e("statusAlive")]
+							children: [/* @__PURE__ */ (0, J.jsx)("span", { className: "size-1.5 rounded-full bg-emerald-500" }), x ? e("statusScanning", { op: h?.busy_op ?? "" }) : e("statusAlive")]
 						})]
-					}), /* @__PURE__ */ (0, q.jsx)("p", {
+					}), /* @__PURE__ */ (0, J.jsx)("p", {
 						className: "text-xs text-muted-foreground",
 						children: e("subtitleOverview")
 					})]
-				}), /* @__PURE__ */ (0, q.jsxs)("div", {
+				}), /* @__PURE__ */ (0, J.jsxs)("div", {
 					className: "flex items-center gap-1.5",
 					children: [
-						t?.admin ? /* @__PURE__ */ (0, q.jsxs)(q.Fragment, { children: [/* @__PURE__ */ (0, q.jsx)(Z, {
+						t?.admin ? /* @__PURE__ */ (0, J.jsxs)(J.Fragment, { children: [/* @__PURE__ */ (0, J.jsx)($, {
 							label: e("actionInspect"),
 							disabled: x,
 							onClick: () => void c(),
-							children: /* @__PURE__ */ (0, q.jsx)(tn, { className: "size-4" })
-						}), /* @__PURE__ */ (0, q.jsx)(Z, {
+							children: /* @__PURE__ */ (0, J.jsx)(nn, { className: "size-4" })
+						}), /* @__PURE__ */ (0, J.jsx)($, {
 							label: e("actionSyncOmni"),
 							onClick: () => void l(),
-							children: /* @__PURE__ */ (0, q.jsx)(E, { className: "size-4" })
+							children: /* @__PURE__ */ (0, J.jsx)(E, { className: "size-4" })
 						})] }) : null,
-						/* @__PURE__ */ (0, q.jsx)(Z, {
+						/* @__PURE__ */ (0, J.jsx)($, {
 							label: e("actionRefresh"),
 							onClick: () => void s(),
-							children: /* @__PURE__ */ (0, q.jsx)(H, { className: "size-4" })
+							children: /* @__PURE__ */ (0, J.jsx)(U, { className: "size-4" })
 						}),
-						/* @__PURE__ */ (0, q.jsx)(U.Link, {
+						/* @__PURE__ */ (0, J.jsx)(W.Link, {
 							to: "/argos",
 							title: e("actionOpenArgos"),
 							"aria-label": e("actionOpenArgos"),
 							className: "inline-flex size-8 items-center justify-center rounded-md border border-input bg-background text-foreground hover:bg-accent",
-							children: /* @__PURE__ */ (0, q.jsx)(ie, { className: "size-4" })
+							children: /* @__PURE__ */ (0, J.jsx)(z, { className: "size-4" })
 						})
 					]
 				})]
 			}),
-			/* @__PURE__ */ (0, q.jsxs)("section", {
+			/* @__PURE__ */ (0, J.jsxs)("section", {
 				className: "grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4",
 				children: [
-					/* @__PURE__ */ (0, q.jsx)($, {
+					/* @__PURE__ */ (0, J.jsx)(io, {
 						label: e("metricOpenAnomalies"),
 						value: String(m?.open_tasks ?? 0)
 					}),
-					/* @__PURE__ */ (0, q.jsx)($, {
+					/* @__PURE__ */ (0, J.jsx)(io, {
 						label: e("metricActiveAgents"),
 						value: String(i?.running_count ?? 0),
 						to: "/mothowl/agents"
 					}),
-					/* @__PURE__ */ (0, q.jsx)($, {
+					/* @__PURE__ */ (0, J.jsx)(io, {
 						label: e("metricVerified"),
 						value: String(m?.auto_verified_count ?? 0)
 					}),
-					/* @__PURE__ */ (0, q.jsx)($, {
+					/* @__PURE__ */ (0, J.jsx)(io, {
 						label: e("metricMinTls"),
 						value: b == null ? e("metricDash") : e("metricDays", { days: b })
 					})
 				]
 			}),
-			i && i.needs_human_count > 0 ? /* @__PURE__ */ (0, q.jsxs)("section", {
+			i && i.needs_human_count > 0 ? /* @__PURE__ */ (0, J.jsxs)("section", {
 				className: "flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-500/45 bg-amber-500/10 px-3 py-2 text-xs text-amber-900 dark:text-amber-200",
-				children: [/* @__PURE__ */ (0, q.jsx)("span", {
+				children: [/* @__PURE__ */ (0, J.jsx)("span", {
 					className: "font-medium",
 					children: e("fleetNeedsActionBanner", { count: i.needs_human_count })
-				}), /* @__PURE__ */ (0, q.jsx)(U.Link, {
+				}), /* @__PURE__ */ (0, J.jsx)(W.Link, {
 					to: "/mothowl/agents",
 					className: "font-semibold underline",
 					children: e("fleetOpenQueue")
 				})]
-			}) : i?.configured ? /* @__PURE__ */ (0, q.jsxs)("section", {
+			}) : i?.configured ? /* @__PURE__ */ (0, J.jsxs)("section", {
 				className: "flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-500/35 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-900 dark:text-emerald-200",
-				children: [/* @__PURE__ */ (0, q.jsx)("span", { children: e("fleetNoAction") }), /* @__PURE__ */ (0, q.jsx)(U.Link, {
+				children: [/* @__PURE__ */ (0, J.jsx)("span", { children: e("fleetNoAction") }), /* @__PURE__ */ (0, J.jsx)(W.Link, {
 					to: "/mothowl/agents",
 					className: "font-medium underline",
 					children: e("fleetOpenQueue")
 				})]
 			}) : null,
-			/* @__PURE__ */ (0, q.jsx)("section", {
+			/* @__PURE__ */ (0, J.jsx)("section", {
 				className: "rounded-lg border border-border bg-card p-3",
-				children: /* @__PURE__ */ (0, q.jsxs)("div", {
+				children: /* @__PURE__ */ (0, J.jsxs)("div", {
 					className: "flex flex-wrap items-center justify-between gap-2 text-xs",
-					children: [/* @__PURE__ */ (0, q.jsx)("span", {
+					children: [/* @__PURE__ */ (0, J.jsx)("span", {
 						className: "font-medium text-foreground",
 						children: e("governorAdaptiveTitle")
-					}), /* @__PURE__ */ (0, q.jsxs)("div", {
+					}), /* @__PURE__ */ (0, J.jsxs)("div", {
 						className: "flex flex-wrap items-center gap-2 text-muted-foreground",
 						children: [
-							O?.backpressure ? /* @__PURE__ */ (0, q.jsx)("span", {
+							O?.backpressure ? /* @__PURE__ */ (0, J.jsx)("span", {
 								className: "rounded-full bg-amber-500/15 px-2 py-0.5 font-medium text-amber-800 dark:text-amber-200",
 								children: e("governorBackpressure", { reason: O.reason || "pressure" })
-							}) : /* @__PURE__ */ (0, q.jsx)("span", {
+							}) : /* @__PURE__ */ (0, J.jsx)("span", {
 								className: "rounded-full bg-emerald-500/12 px-2 py-0.5 font-medium text-emerald-800 dark:text-emerald-200",
 								children: e("governorAdaptiveMode")
 							}),
-							/* @__PURE__ */ (0, q.jsx)("span", { children: e("governorDailyUsed", { used: w }) }),
-							/* @__PURE__ */ (0, q.jsx)("span", { children: e("governorPerRepo", { cap: T }) }),
-							/* @__PURE__ */ (0, q.jsx)("span", { children: e("governorCooldown", { days: D }) })
+							/* @__PURE__ */ (0, J.jsx)("span", { children: e("governorDailyUsed", { used: w }) }),
+							/* @__PURE__ */ (0, J.jsx)("span", { children: T === 0 ? e("governorPerRepoUnlimited") : e("governorPerRepo", { cap: T }) }),
+							/* @__PURE__ */ (0, J.jsx)("span", { children: e("governorCooldown", { days: D }) })
 						]
 					})]
 				})
 			}),
-			/* @__PURE__ */ (0, q.jsxs)("section", {
+			/* @__PURE__ */ (0, J.jsxs)("section", {
 				className: "min-w-0 rounded-lg border border-border bg-card",
-				children: [/* @__PURE__ */ (0, q.jsxs)("div", {
+				children: [/* @__PURE__ */ (0, J.jsxs)("div", {
 					className: "flex flex-wrap items-center justify-between gap-2 border-b border-border px-3 py-2.5",
-					children: [/* @__PURE__ */ (0, q.jsx)("h2", {
+					children: [/* @__PURE__ */ (0, J.jsx)("h2", {
 						className: "text-sm font-medium",
 						children: e("anomaliesTitle")
-					}), /* @__PURE__ */ (0, q.jsx)("div", {
+					}), /* @__PURE__ */ (0, J.jsx)("div", {
 						className: "flex flex-wrap items-center gap-1",
-						children: ee.map((t) => {
+						children: A.map((t) => {
 							let n = e(t === "all" ? "domainAll" : t === "probe_argos" ? "domainProbeArgos" : t === "logs" ? "domainLogs" : t === "repos" ? "domainRepos" : "domainPipeline");
-							return /* @__PURE__ */ (0, q.jsxs)("button", {
+							return /* @__PURE__ */ (0, J.jsxs)("button", {
 								type: "button",
 								onClick: () => p(t),
 								className: `rounded-md px-2 py-1 text-[11px] font-medium ${f === t ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground"}`,
@@ -2590,97 +2634,100 @@ function to() {
 							}, t);
 						})
 					})]
-				}), A.length === 0 ? /* @__PURE__ */ (0, q.jsx)("p", {
+				}), j.length === 0 ? /* @__PURE__ */ (0, J.jsx)("p", {
 					className: "px-3 py-8 text-center text-xs text-muted-foreground",
 					children: e("anomaliesEmpty")
-				}) : /* @__PURE__ */ (0, q.jsx)("div", {
+				}) : /* @__PURE__ */ (0, J.jsx)("div", {
 					className: "overflow-x-auto",
-					children: /* @__PURE__ */ (0, q.jsxs)("table", {
+					children: /* @__PURE__ */ (0, J.jsxs)("table", {
 						className: "w-full min-w-[680px] text-left text-xs",
-						children: [/* @__PURE__ */ (0, q.jsx)("thead", {
+						children: [/* @__PURE__ */ (0, J.jsx)("thead", {
 							className: "border-b border-border bg-muted/40 text-muted-foreground",
-							children: /* @__PURE__ */ (0, q.jsxs)("tr", { children: [
-								/* @__PURE__ */ (0, q.jsx)("th", {
+							children: /* @__PURE__ */ (0, J.jsxs)("tr", { children: [
+								/* @__PURE__ */ (0, J.jsx)("th", {
 									className: "px-3 py-2 font-medium",
 									children: e("colTarget")
 								}),
-								/* @__PURE__ */ (0, q.jsx)("th", {
+								/* @__PURE__ */ (0, J.jsx)("th", {
 									className: "px-3 py-2 font-medium",
 									children: e("colIssue")
 								}),
-								/* @__PURE__ */ (0, q.jsx)("th", {
+								/* @__PURE__ */ (0, J.jsx)("th", {
 									className: "px-3 py-2 font-medium",
 									children: e("colLevel")
 								}),
-								/* @__PURE__ */ (0, q.jsx)("th", {
+								/* @__PURE__ */ (0, J.jsx)("th", {
 									className: "px-3 py-2 font-medium",
 									children: e("colHits")
 								}),
-								/* @__PURE__ */ (0, q.jsx)("th", {
+								/* @__PURE__ */ (0, J.jsx)("th", {
 									className: "px-3 py-2 font-medium",
 									children: e("colAgent")
 								}),
-								/* @__PURE__ */ (0, q.jsx)("th", {
+								/* @__PURE__ */ (0, J.jsx)("th", {
 									className: "px-3 py-2 text-right font-medium",
 									children: e("colActions")
 								})
 							] })
-						}), /* @__PURE__ */ (0, q.jsx)("tbody", {
+						}), /* @__PURE__ */ (0, J.jsx)("tbody", {
 							className: "divide-y divide-border",
-							children: A.map((t) => {
-								let n = v.get(t.id) ?? (t.session_id ? y.get(t.session_id) : void 0), r = t.session_id && S && (t.workspace_id || C) ? `${S}/w/${encodeURIComponent(t.workspace_id || C)}/s/${encodeURIComponent(t.session_id)}` : void 0, i = n?.session_url || r, a = n?.state || (t.session_id ? t.runner_status : ""), o = eo(t), s = e(o === "probe_argos" ? "domainProbeArgos" : o === "logs" ? "domainLogs" : o === "repos" ? "domainRepos" : "domainPipeline");
-								return /* @__PURE__ */ (0, q.jsxs)("tr", {
+							children: j.map((t) => {
+								let n = v.get(t.id) ?? (t.session_id ? y.get(t.session_id) : void 0), r = t.session_id && S && (t.workspace_id || C) ? `${S}/w/${encodeURIComponent(t.workspace_id || C)}/s/${encodeURIComponent(t.session_id)}` : void 0, i = n?.session_url || r, a = n?.state || (t.session_id ? t.runner_status : ""), o = no(t), s = e(o === "probe_argos" ? "domainProbeArgos" : o === "logs" ? "domainLogs" : o === "repos" ? "domainRepos" : "domainPipeline");
+								return /* @__PURE__ */ (0, J.jsxs)("tr", {
 									className: "hover:bg-muted/30",
 									children: [
-										/* @__PURE__ */ (0, q.jsx)("td", {
+										/* @__PURE__ */ (0, J.jsx)("td", {
 											className: "px-3 py-2 font-mono text-[11px]",
-											children: /* @__PURE__ */ (0, q.jsxs)("div", {
+											children: /* @__PURE__ */ (0, J.jsxs)("div", {
 												className: "flex flex-col gap-0.5",
-												children: [/* @__PURE__ */ (0, q.jsx)("span", { children: t.target }), /* @__PURE__ */ (0, q.jsx)("span", {
+												children: [/* @__PURE__ */ (0, J.jsx)("span", { children: t.target }), /* @__PURE__ */ (0, J.jsx)("span", {
 													className: "w-fit rounded bg-muted px-1.5 py-0.5 text-[10px] font-sans text-muted-foreground",
 													children: s
 												})]
 											})
 										}),
-										/* @__PURE__ */ (0, q.jsxs)("td", {
+										/* @__PURE__ */ (0, J.jsxs)("td", {
 											className: "max-w-md px-3 py-2",
-											children: [/* @__PURE__ */ (0, q.jsx)("div", {
+											children: [/* @__PURE__ */ (0, J.jsx)("div", {
 												className: "truncate font-medium text-foreground",
 												children: t.title
-											}), /* @__PURE__ */ (0, q.jsx)("div", {
+											}), /* @__PURE__ */ (0, J.jsx)("div", {
 												className: "truncate text-[11px] text-muted-foreground",
 												children: t.detail
 											})]
 										}),
-										/* @__PURE__ */ (0, q.jsx)("td", {
+										/* @__PURE__ */ (0, J.jsx)("td", {
 											className: "px-3 py-2",
-											children: /* @__PURE__ */ (0, q.jsx)(si, { level: t.autonomy_level })
+											children: /* @__PURE__ */ (0, J.jsx)(ci, { level: t.autonomy_level })
 										}),
-										/* @__PURE__ */ (0, q.jsx)("td", {
+										/* @__PURE__ */ (0, J.jsx)("td", {
 											className: "px-3 py-2 font-mono",
 											children: t.hit_count
 										}),
-										/* @__PURE__ */ (0, q.jsx)("td", {
+										/* @__PURE__ */ (0, J.jsx)("td", {
 											className: "px-3 py-2",
-											children: /* @__PURE__ */ (0, q.jsxs)("div", {
+											children: /* @__PURE__ */ (0, J.jsxs)("div", {
 												className: "flex flex-wrap items-center gap-1.5",
-												children: [i ? /* @__PURE__ */ (0, q.jsx)(li, {
+												children: [i ? /* @__PURE__ */ (0, J.jsx)(ui, {
 													url: i,
 													refLabel: t.ref
-												}) : a ? /* @__PURE__ */ (0, q.jsx)("span", {
+												}) : a ? /* @__PURE__ */ (0, J.jsx)("span", {
 													className: "font-mono text-[11px]",
 													children: t.ref
-												}) : /* @__PURE__ */ (0, q.jsx)(aa, { task: t }), a ? /* @__PURE__ */ (0, q.jsx)(oi, { state: a }) : null]
+												}) : /* @__PURE__ */ (0, J.jsx)(sa, {
+													task: t,
+													perRepoOpenPrCap: T
+												}), a ? /* @__PURE__ */ (0, J.jsx)(si, { state: a }) : null]
 											})
 										}),
-										/* @__PURE__ */ (0, q.jsx)("td", {
+										/* @__PURE__ */ (0, J.jsx)("td", {
 											className: "px-3 py-2",
-											children: /* @__PURE__ */ (0, q.jsx)("div", {
+											children: /* @__PURE__ */ (0, J.jsx)("div", {
 												className: "flex items-center justify-end gap-1",
-												children: /* @__PURE__ */ (0, q.jsx)(Z, {
+												children: /* @__PURE__ */ (0, J.jsx)($, {
 													label: e("actionMute14d"),
 													onClick: () => void u(t),
-													children: /* @__PURE__ */ (0, q.jsx)(dt, { className: "size-3.5" })
+													children: /* @__PURE__ */ (0, J.jsx)(en, { className: "size-3.5" })
 												})
 											})
 										})
@@ -2694,168 +2741,168 @@ function to() {
 		]
 	});
 }
-function $({ label: e, value: t, to: n }) {
-	let r = /* @__PURE__ */ (0, q.jsxs)(q.Fragment, { children: [/* @__PURE__ */ (0, q.jsx)("div", {
+function io({ label: e, value: t, to: n }) {
+	let r = /* @__PURE__ */ (0, J.jsxs)(J.Fragment, { children: [/* @__PURE__ */ (0, J.jsx)("div", {
 		className: "truncate text-[11px] text-muted-foreground",
 		children: e
-	}), /* @__PURE__ */ (0, q.jsx)("div", {
+	}), /* @__PURE__ */ (0, J.jsx)("div", {
 		className: "mt-1 truncate font-mono text-xl font-semibold text-foreground",
 		children: t
 	})] }), i = "min-w-0 rounded-lg border border-border bg-card px-3.5 py-3";
-	return n ? /* @__PURE__ */ (0, q.jsx)(U.Link, {
+	return n ? /* @__PURE__ */ (0, J.jsx)(W.Link, {
 		to: n,
 		className: `${i} hover:bg-accent`,
 		children: r
-	}) : /* @__PURE__ */ (0, q.jsx)("div", {
+	}) : /* @__PURE__ */ (0, J.jsx)("div", {
 		className: i,
 		children: r
 	});
 }
 // src/views/probes.tsx
-function no() {
-	let e = J(), { overview: t, agents: n, refresh: r } = Y(), i = (t?.runner?.benchyard_url ?? "").replace(/\/+$/, ""), a = t?.runner?.workspace ?? "", o = ia(t?.tasks, n?.dispatches), s = t?.instances ?? [], c = t?.latest_inspection?.report?.cases ?? [];
-	return /* @__PURE__ */ (0, q.jsxs)("div", {
+function ao() {
+	let e = Y(), { overview: t, agents: n, refresh: r } = X(), i = (t?.runner?.benchyard_url ?? "").replace(/\/+$/, ""), a = t?.runner?.workspace ?? "", o = oa(t?.tasks, n?.dispatches), s = t?.instances ?? [], c = t?.latest_inspection?.report?.cases ?? [];
+	return /* @__PURE__ */ (0, J.jsxs)("div", {
 		className: "flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4 lg:p-6",
 		children: [
-			/* @__PURE__ */ (0, q.jsxs)("header", {
+			/* @__PURE__ */ (0, J.jsxs)("header", {
 				className: "flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3",
-				children: [/* @__PURE__ */ (0, q.jsxs)("div", { children: [/* @__PURE__ */ (0, q.jsx)("h1", {
+				children: [/* @__PURE__ */ (0, J.jsxs)("div", { children: [/* @__PURE__ */ (0, J.jsx)("h1", {
 					className: "text-base font-semibold tracking-tight",
 					children: e("titleProbes")
-				}), /* @__PURE__ */ (0, q.jsx)("p", {
+				}), /* @__PURE__ */ (0, J.jsx)("p", {
 					className: "text-xs text-muted-foreground",
 					children: e("subtitleProbes")
-				})] }), /* @__PURE__ */ (0, q.jsxs)("div", {
+				})] }), /* @__PURE__ */ (0, J.jsxs)("div", {
 					className: "flex items-center gap-1.5",
 					children: [
-						/* @__PURE__ */ (0, q.jsx)(U.Link, {
+						/* @__PURE__ */ (0, J.jsx)(W.Link, {
 							to: "/argos",
 							title: e("actionOpenArgos"),
 							"aria-label": e("actionOpenArgos"),
 							className: "inline-flex size-8 items-center justify-center rounded-md border border-input bg-background text-foreground hover:bg-accent",
-							children: /* @__PURE__ */ (0, q.jsx)(ie, { className: "size-4" })
+							children: /* @__PURE__ */ (0, J.jsx)(z, { className: "size-4" })
 						}),
-						/* @__PURE__ */ (0, q.jsx)(U.Link, {
+						/* @__PURE__ */ (0, J.jsx)(W.Link, {
 							to: "/metrics",
 							title: e("actionOpenMetrics"),
 							"aria-label": e("actionOpenMetrics"),
 							className: "inline-flex size-8 items-center justify-center rounded-md border border-input bg-background text-foreground hover:bg-accent",
-							children: /* @__PURE__ */ (0, q.jsx)(j, { className: "size-4" })
+							children: /* @__PURE__ */ (0, J.jsx)(ne, { className: "size-4" })
 						}),
-						/* @__PURE__ */ (0, q.jsx)(Z, {
+						/* @__PURE__ */ (0, J.jsx)($, {
 							label: e("actionRefresh"),
 							onClick: () => void r(),
-							children: /* @__PURE__ */ (0, q.jsx)(H, { className: "size-4" })
+							children: /* @__PURE__ */ (0, J.jsx)(U, { className: "size-4" })
 						})
 					]
 				})]
 			}),
-			s.length > 0 ? /* @__PURE__ */ (0, q.jsx)("section", {
+			s.length > 0 ? /* @__PURE__ */ (0, J.jsx)("section", {
 				className: "grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3",
-				children: s.map((t) => /* @__PURE__ */ (0, q.jsxs)("div", {
+				children: s.map((t) => /* @__PURE__ */ (0, J.jsxs)("div", {
 					className: "min-w-0 rounded-lg border border-border bg-card p-3",
-					children: [/* @__PURE__ */ (0, q.jsxs)("div", {
+					children: [/* @__PURE__ */ (0, J.jsxs)("div", {
 						className: "flex items-center justify-between gap-2",
-						children: [/* @__PURE__ */ (0, q.jsxs)("div", {
+						children: [/* @__PURE__ */ (0, J.jsxs)("div", {
 							className: "min-w-0",
-							children: [/* @__PURE__ */ (0, q.jsx)("div", {
+							children: [/* @__PURE__ */ (0, J.jsx)("div", {
 								className: "truncate text-sm font-medium",
 								children: t.name
-							}), /* @__PURE__ */ (0, q.jsx)("div", {
+							}), /* @__PURE__ */ (0, J.jsx)("div", {
 								className: "truncate text-[11px] text-muted-foreground",
 								children: t.transport
 							})]
-						}), /* @__PURE__ */ (0, q.jsx)(ai, { status: t.status })]
-					}), /* @__PURE__ */ (0, q.jsxs)("div", {
+						}), /* @__PURE__ */ (0, J.jsx)(Q, { status: t.status })]
+					}), /* @__PURE__ */ (0, J.jsxs)("div", {
 						className: "mt-2 flex items-center gap-3 font-mono text-[11px] text-muted-foreground",
 						children: [
-							/* @__PURE__ */ (0, q.jsxs)("span", { children: [
+							/* @__PURE__ */ (0, J.jsxs)("span", { children: [
 								t.pass_count,
 								"/",
 								t.total_count
 							] }),
-							/* @__PURE__ */ (0, q.jsx)("span", { children: e("metricSeconds", { sec: t.max_latency_s.toFixed(2) }) }),
-							/* @__PURE__ */ (0, q.jsx)("span", { children: t.min_tls_days == null ? e("metricDash") : `TLS ${e("metricDays", { days: t.min_tls_days })}` })
+							/* @__PURE__ */ (0, J.jsx)("span", { children: e("metricSeconds", { sec: t.max_latency_s.toFixed(2) }) }),
+							/* @__PURE__ */ (0, J.jsx)("span", { children: t.min_tls_days == null ? e("metricDash") : `TLS ${e("metricDays", { days: t.min_tls_days })}` })
 						]
 					})]
 				}, t.id))
 			}) : null,
-			/* @__PURE__ */ (0, q.jsxs)("section", {
+			/* @__PURE__ */ (0, J.jsxs)("section", {
 				className: "min-w-0 rounded-lg border border-border bg-card",
-				children: [/* @__PURE__ */ (0, q.jsxs)("div", {
+				children: [/* @__PURE__ */ (0, J.jsxs)("div", {
 					className: "flex items-center justify-between border-b border-border px-3 py-2.5",
-					children: [/* @__PURE__ */ (0, q.jsx)("h2", {
+					children: [/* @__PURE__ */ (0, J.jsx)("h2", {
 						className: "text-sm font-medium",
 						children: e("probesTitle")
-					}), /* @__PURE__ */ (0, q.jsx)("span", {
+					}), /* @__PURE__ */ (0, J.jsx)("span", {
 						className: "font-mono text-xs text-muted-foreground",
 						children: c.length
 					})]
-				}), c.length === 0 ? /* @__PURE__ */ (0, q.jsx)("p", {
+				}), c.length === 0 ? /* @__PURE__ */ (0, J.jsx)("p", {
 					className: "px-3 py-8 text-center text-xs text-muted-foreground",
 					children: e("probesEmpty")
-				}) : /* @__PURE__ */ (0, q.jsx)("div", {
+				}) : /* @__PURE__ */ (0, J.jsx)("div", {
 					className: "overflow-x-auto",
-					children: /* @__PURE__ */ (0, q.jsxs)("table", {
+					children: /* @__PURE__ */ (0, J.jsxs)("table", {
 						className: "w-full min-w-[680px] text-left text-xs",
-						children: [/* @__PURE__ */ (0, q.jsx)("thead", {
+						children: [/* @__PURE__ */ (0, J.jsx)("thead", {
 							className: "border-b border-border bg-muted/40 text-muted-foreground",
-							children: /* @__PURE__ */ (0, q.jsxs)("tr", { children: [
-								/* @__PURE__ */ (0, q.jsx)("th", {
+							children: /* @__PURE__ */ (0, J.jsxs)("tr", { children: [
+								/* @__PURE__ */ (0, J.jsx)("th", {
 									className: "px-3 py-2 font-medium",
 									children: e("colTarget")
 								}),
-								/* @__PURE__ */ (0, q.jsx)("th", {
+								/* @__PURE__ */ (0, J.jsx)("th", {
 									className: "px-3 py-2 font-medium",
 									children: e("colStatus")
 								}),
-								/* @__PURE__ */ (0, q.jsx)("th", {
+								/* @__PURE__ */ (0, J.jsx)("th", {
 									className: "px-3 py-2 font-medium",
 									children: e("colLatency")
 								}),
-								/* @__PURE__ */ (0, q.jsx)("th", {
+								/* @__PURE__ */ (0, J.jsx)("th", {
 									className: "px-3 py-2 font-medium",
 									children: e("colTls")
 								}),
-								/* @__PURE__ */ (0, q.jsx)("th", {
+								/* @__PURE__ */ (0, J.jsx)("th", {
 									className: "px-3 py-2 font-medium",
 									children: e("colIssue")
 								}),
-								/* @__PURE__ */ (0, q.jsx)("th", {
+								/* @__PURE__ */ (0, J.jsx)("th", {
 									className: "px-3 py-2 font-medium",
 									children: e("colAgent")
 								})
 							] })
-						}), /* @__PURE__ */ (0, q.jsx)("tbody", {
+						}), /* @__PURE__ */ (0, J.jsx)("tbody", {
 							className: "divide-y divide-border",
 							children: c.map((t) => {
 								let n = t.metrics?.tls_days_remaining;
-								return /* @__PURE__ */ (0, q.jsxs)("tr", {
+								return /* @__PURE__ */ (0, J.jsxs)("tr", {
 									className: "hover:bg-muted/30",
 									children: [
-										/* @__PURE__ */ (0, q.jsx)("td", {
+										/* @__PURE__ */ (0, J.jsx)("td", {
 											className: "px-3 py-2 font-medium",
 											children: t.title
 										}),
-										/* @__PURE__ */ (0, q.jsx)("td", {
+										/* @__PURE__ */ (0, J.jsx)("td", {
 											className: "px-3 py-2",
-											children: /* @__PURE__ */ (0, q.jsx)(ai, { status: t.status })
+											children: /* @__PURE__ */ (0, J.jsx)(Q, { status: t.status })
 										}),
-										/* @__PURE__ */ (0, q.jsx)("td", {
+										/* @__PURE__ */ (0, J.jsx)("td", {
 											className: "px-3 py-2 font-mono",
 											children: e("metricSeconds", { sec: (t.elapsed_s ?? 0).toFixed(2) })
 										}),
-										/* @__PURE__ */ (0, q.jsx)("td", {
+										/* @__PURE__ */ (0, J.jsx)("td", {
 											className: "px-3 py-2 font-mono",
 											children: n == null ? e("metricDash") : e("metricDays", { days: n })
 										}),
-										/* @__PURE__ */ (0, q.jsx)("td", {
+										/* @__PURE__ */ (0, J.jsx)("td", {
 											className: "max-w-md truncate px-3 py-2 text-muted-foreground",
 											children: t.error || t.summary
 										}),
-										/* @__PURE__ */ (0, q.jsx)("td", {
+										/* @__PURE__ */ (0, J.jsx)("td", {
 											className: "px-3 py-2",
-											children: /* @__PURE__ */ (0, q.jsx)(oa, {
+											children: /* @__PURE__ */ (0, J.jsx)(ca, {
 												dedupKey: `inspect:${t.id}`,
 												index: o,
 												runnerBase: i,
@@ -2872,95 +2919,185 @@ function no() {
 		]
 	});
 }
+// src/views/playbooks.tsx
+var oo = [
+	"overview",
+	"probes",
+	"logs",
+	"pipelines",
+	"items"
+], so = {
+	overview: "playbookTab_overview",
+	probes: "playbookTab_probes",
+	logs: "playbookTab_logs",
+	pipelines: "playbookTab_pipelines",
+	items: "playbookTab_items"
+};
+function co({ content: e }) {
+	return /* @__PURE__ */ (0, J.jsx)("div", {
+		className: "min-h-0 flex-1 overflow-y-auto rounded-md border border-border bg-muted/20 p-4",
+		children: /* @__PURE__ */ (0, J.jsx)("pre", {
+			className: "whitespace-pre-wrap font-sans text-sm leading-relaxed text-foreground",
+			children: e
+		})
+	});
+}
+function lo() {
+	let e = Y(), [t, n] = (0, d.useState)([]), [r, i] = (0, d.useState)("overview"), [a, o] = (0, d.useState)(!0), [s, c] = (0, d.useState)(""), l = (0, d.useCallback)(async () => {
+		o(!0), c("");
+		try {
+			let e = await sn();
+			n(e.playbooks), e.playbooks.length && i((t) => e.playbooks.some((e) => e.id === t) ? t : e.playbooks[0]?.id ?? "overview");
+		} catch (e) {
+			c(e.message);
+		} finally {
+			o(!1);
+		}
+	}, []);
+	(0, d.useEffect)(() => {
+		l();
+	}, [l]);
+	let u = t.find((e) => e.id === r) ?? t[0];
+	return /* @__PURE__ */ (0, J.jsxs)("div", {
+		className: "flex min-h-0 flex-1 flex-col gap-4 overflow-hidden p-4 lg:p-6",
+		children: [/* @__PURE__ */ (0, J.jsxs)("header", {
+			className: "flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3",
+			children: [/* @__PURE__ */ (0, J.jsxs)("div", {
+				className: "flex min-w-0 items-start gap-2",
+				children: [/* @__PURE__ */ (0, J.jsx)(A, {
+					className: "mt-0.5 size-5 shrink-0 text-muted-foreground",
+					"aria-hidden": !0
+				}), /* @__PURE__ */ (0, J.jsxs)("div", {
+					className: "min-w-0",
+					children: [/* @__PURE__ */ (0, J.jsx)("h1", {
+						className: "text-base font-semibold tracking-tight",
+						children: e("titlePlaybooks")
+					}), /* @__PURE__ */ (0, J.jsx)("p", {
+						className: "text-xs text-muted-foreground",
+						children: e("subtitlePlaybooks")
+					})]
+				})]
+			}), /* @__PURE__ */ (0, J.jsx)($, {
+				label: e("actionRefresh"),
+				onClick: () => void l(),
+				children: /* @__PURE__ */ (0, J.jsx)(U, { className: "size-4" })
+			})]
+		}), /* @__PURE__ */ (0, J.jsxs)("div", {
+			className: "flex min-h-0 flex-1 flex-col gap-3",
+			children: [/* @__PURE__ */ (0, J.jsx)("div", {
+				className: "flex flex-wrap gap-1.5",
+				children: oo.map((n) => {
+					let o = t.some((e) => e.id === n);
+					return /* @__PURE__ */ (0, J.jsx)("button", {
+						type: "button",
+						disabled: a && !o,
+						onClick: () => i(n),
+						className: `rounded-full px-3 py-1 text-xs font-medium transition-colors ${r === n ? "bg-primary text-primary-foreground" : "border border-border bg-background text-foreground hover:bg-accent"}`,
+						children: e(so[n])
+					}, n);
+				})
+			}), s ? /* @__PURE__ */ (0, J.jsx)("p", {
+				className: "text-sm text-destructive",
+				children: s
+			}) : a && !u ? /* @__PURE__ */ (0, J.jsx)("p", {
+				className: "text-sm text-muted-foreground",
+				children: e("playbooksLoading")
+			}) : u ? /* @__PURE__ */ (0, J.jsx)(co, { content: u.content || e("playbooksEmpty") }) : /* @__PURE__ */ (0, J.jsx)("p", {
+				className: "text-sm text-muted-foreground",
+				children: e("playbooksEmpty")
+			})]
+		})]
+	});
+}
 // src/views/repos.tsx
-function ro() {
-	let e = J(), { me: t } = (0, ta.useSession)(), { omni: n, refresh: r, startOptimize: i } = Y(), [a, o] = (0, d.useState)(!1), s = (n?.repo_matrix ?? []).filter((e) => {
+function uo() {
+	let e = Y(), { me: t } = (0, ra.useSession)(), { omni: n, refresh: r, startOptimize: i } = X(), [a, o] = (0, d.useState)(!1), s = (n?.repo_matrix ?? []).filter((e) => {
 		if (!a) return !0;
 		let t = e.policy ?? e.policy_summary, n = t?.issues ?? [], r = Object.values(t?.rules ?? {});
 		return n.length > 0 || r.some((e) => e === "fail" || e === "warn") || e.health_score < 95;
 	}), c = n?.canaries ?? [];
-	return /* @__PURE__ */ (0, q.jsxs)("div", {
+	return /* @__PURE__ */ (0, J.jsxs)("div", {
 		className: "flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4 lg:p-6",
 		children: [
-			/* @__PURE__ */ (0, q.jsxs)("header", {
+			/* @__PURE__ */ (0, J.jsxs)("header", {
 				className: "flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3",
-				children: [/* @__PURE__ */ (0, q.jsxs)("div", { children: [/* @__PURE__ */ (0, q.jsx)("h1", {
+				children: [/* @__PURE__ */ (0, J.jsxs)("div", { children: [/* @__PURE__ */ (0, J.jsx)("h1", {
 					className: "text-base font-semibold tracking-tight",
 					children: e("titleRepos")
-				}), /* @__PURE__ */ (0, q.jsx)("p", {
+				}), /* @__PURE__ */ (0, J.jsx)("p", {
 					className: "text-xs text-muted-foreground",
 					children: e("subtitleRepos")
-				})] }), /* @__PURE__ */ (0, q.jsxs)("div", {
+				})] }), /* @__PURE__ */ (0, J.jsxs)("div", {
 					className: "flex items-center gap-1.5",
 					children: [
-						/* @__PURE__ */ (0, q.jsx)("button", {
+						/* @__PURE__ */ (0, J.jsx)("button", {
 							type: "button",
 							onClick: () => o((e) => !e),
 							className: `rounded-md border px-2.5 py-1.5 text-xs font-medium ${a ? "border-primary bg-primary text-primary-foreground" : "border-input bg-background text-foreground hover:bg-accent"}`,
 							children: e("filterDrifted")
 						}),
-						t?.admin ? /* @__PURE__ */ (0, q.jsx)(Z, {
+						t?.admin ? /* @__PURE__ */ (0, J.jsx)($, {
 							label: e("actionOptimize"),
 							onClick: () => void i(),
-							children: /* @__PURE__ */ (0, q.jsx)(tt, { className: "size-4" })
+							children: /* @__PURE__ */ (0, J.jsx)(nt, { className: "size-4" })
 						}) : null,
-						/* @__PURE__ */ (0, q.jsx)(Z, {
+						/* @__PURE__ */ (0, J.jsx)($, {
 							label: e("actionRefresh"),
 							onClick: () => void r(),
-							children: /* @__PURE__ */ (0, q.jsx)(H, { className: "size-4" })
+							children: /* @__PURE__ */ (0, J.jsx)(U, { className: "size-4" })
 						})
 					]
 				})]
 			}),
-			/* @__PURE__ */ (0, q.jsx)("section", {
+			/* @__PURE__ */ (0, J.jsx)("section", {
 				className: "min-w-0 rounded-lg border border-border bg-card",
-				children: /* @__PURE__ */ (0, q.jsx)("div", {
+				children: /* @__PURE__ */ (0, J.jsx)("div", {
 					className: "overflow-x-auto",
-					children: s.length === 0 ? /* @__PURE__ */ (0, q.jsx)("p", {
+					children: s.length === 0 ? /* @__PURE__ */ (0, J.jsx)("p", {
 						className: "px-3 py-8 text-center text-xs text-muted-foreground",
 						children: e("reposEmpty")
-					}) : /* @__PURE__ */ (0, q.jsxs)("table", {
+					}) : /* @__PURE__ */ (0, J.jsxs)("table", {
 						className: "w-full min-w-[680px] text-left text-xs",
-						children: [/* @__PURE__ */ (0, q.jsx)("thead", {
+						children: [/* @__PURE__ */ (0, J.jsx)("thead", {
 							className: "border-b border-border bg-muted/40 text-muted-foreground",
-							children: /* @__PURE__ */ (0, q.jsxs)("tr", { children: [
-								/* @__PURE__ */ (0, q.jsx)("th", {
+							children: /* @__PURE__ */ (0, J.jsxs)("tr", { children: [
+								/* @__PURE__ */ (0, J.jsx)("th", {
 									className: "px-3 py-2 font-medium",
 									children: e("colRepo")
 								}),
-								/* @__PURE__ */ (0, q.jsx)("th", {
+								/* @__PURE__ */ (0, J.jsx)("th", {
 									className: "px-3 py-2 font-medium",
 									children: e("colBranch")
 								}),
-								/* @__PURE__ */ (0, q.jsx)("th", {
+								/* @__PURE__ */ (0, J.jsx)("th", {
 									className: "px-3 py-2 font-medium",
 									children: e("colHealth")
 								}),
-								/* @__PURE__ */ (0, q.jsx)("th", {
+								/* @__PURE__ */ (0, J.jsx)("th", {
 									className: "px-3 py-2 font-medium",
 									children: e("colPolicy")
 								})
 							] })
-						}), /* @__PURE__ */ (0, q.jsx)("tbody", {
+						}), /* @__PURE__ */ (0, J.jsx)("tbody", {
 							className: "divide-y divide-border",
 							children: s.map((e) => {
 								let t = (e.policy ?? e.policy_summary)?.issues ?? [];
-								return /* @__PURE__ */ (0, q.jsxs)("tr", {
+								return /* @__PURE__ */ (0, J.jsxs)("tr", {
 									className: "hover:bg-muted/30",
 									children: [
-										/* @__PURE__ */ (0, q.jsx)("td", {
+										/* @__PURE__ */ (0, J.jsx)("td", {
 											className: "px-3 py-2 font-mono text-[11px] font-medium",
 											children: e.repo
 										}),
-										/* @__PURE__ */ (0, q.jsx)("td", {
+										/* @__PURE__ */ (0, J.jsx)("td", {
 											className: "px-3 py-2 font-mono text-[11px] text-muted-foreground",
 											children: e.branch
 										}),
-										/* @__PURE__ */ (0, q.jsx)("td", {
+										/* @__PURE__ */ (0, J.jsx)("td", {
 											className: "px-3 py-2 font-mono",
 											children: e.health_score
 										}),
-										/* @__PURE__ */ (0, q.jsx)("td", {
+										/* @__PURE__ */ (0, J.jsx)("td", {
 											className: "max-w-md truncate px-3 py-2 text-muted-foreground",
 											children: t.length > 0 ? t.join(" · ") : "—"
 										})
@@ -2971,32 +3108,32 @@ function ro() {
 					})
 				})
 			}),
-			/* @__PURE__ */ (0, q.jsxs)("section", {
+			/* @__PURE__ */ (0, J.jsxs)("section", {
 				className: "min-w-0 rounded-lg border border-border bg-card",
-				children: [/* @__PURE__ */ (0, q.jsx)("div", {
+				children: [/* @__PURE__ */ (0, J.jsx)("div", {
 					className: "border-b border-border px-3 py-2.5 text-sm font-medium",
 					children: e("canariesTitle")
-				}), c.length === 0 ? /* @__PURE__ */ (0, q.jsx)("p", {
+				}), c.length === 0 ? /* @__PURE__ */ (0, J.jsx)("p", {
 					className: "px-3 py-6 text-center text-xs text-muted-foreground",
 					children: e("canariesEmpty")
-				}) : /* @__PURE__ */ (0, q.jsx)("div", {
+				}) : /* @__PURE__ */ (0, J.jsx)("div", {
 					className: "divide-y divide-border text-xs",
-					children: c.map((e, t) => /* @__PURE__ */ (0, q.jsxs)("div", {
+					children: c.map((e, t) => /* @__PURE__ */ (0, J.jsxs)("div", {
 						className: "flex items-center justify-between gap-2 px-3 py-2",
-						children: [/* @__PURE__ */ (0, q.jsxs)("div", {
+						children: [/* @__PURE__ */ (0, J.jsxs)("div", {
 							className: "min-w-0 truncate",
 							children: [
-								/* @__PURE__ */ (0, q.jsx)("span", {
+								/* @__PURE__ */ (0, J.jsx)("span", {
 									className: "font-mono font-medium",
 									children: e.repo
 								}),
 								" ",
-								/* @__PURE__ */ (0, q.jsx)("span", {
+								/* @__PURE__ */ (0, J.jsx)("span", {
 									className: "font-mono text-muted-foreground",
 									children: e.tag_or_sha
 								})
 							]
-						}), /* @__PURE__ */ (0, q.jsx)(ai, { status: e.status })]
+						}), /* @__PURE__ */ (0, J.jsx)(Q, { status: e.status })]
 					}, `${e.repo}-${e.tag_or_sha}-${t}`))
 				})]
 			})
@@ -3004,92 +3141,102 @@ function ro() {
 	});
 }
 // src/plugin.tsx
-function io() {
-	return /* @__PURE__ */ (0, q.jsxs)(U.Routes, { children: [
-		/* @__PURE__ */ (0, q.jsx)(U.Route, {
+function es() {
+	return /* @__PURE__ */ (0, J.jsxs)(W.Routes, { children: [
+		/* @__PURE__ */ (0, J.jsx)(W.Route, {
 			path: "/mothowl",
-			element: /* @__PURE__ */ (0, q.jsx)(to, {})
+			element: /* @__PURE__ */ (0, J.jsx)(ro, {})
 		}),
-		/* @__PURE__ */ (0, q.jsx)(U.Route, {
+		/* @__PURE__ */ (0, J.jsx)(W.Route, {
 			path: "/mothowl/agents",
-			element: /* @__PURE__ */ (0, q.jsx)(ea, {})
+			element: /* @__PURE__ */ (0, J.jsx)(ta, {})
 		}),
-		/* @__PURE__ */ (0, q.jsx)(U.Route, {
+		/* @__PURE__ */ (0, J.jsx)(W.Route, {
 			path: "/mothowl/logs",
-			element: /* @__PURE__ */ (0, q.jsx)(sa, {})
+			element: /* @__PURE__ */ (0, J.jsx)(la, {})
 		}),
-		/* @__PURE__ */ (0, q.jsx)(U.Route, {
+		/* @__PURE__ */ (0, J.jsx)(W.Route, {
 			path: "/mothowl/probes",
-			element: /* @__PURE__ */ (0, q.jsx)(no, {})
+			element: /* @__PURE__ */ (0, J.jsx)(ao, {})
 		}),
-		/* @__PURE__ */ (0, q.jsx)(U.Route, {
+		/* @__PURE__ */ (0, J.jsx)(W.Route, {
 			path: "/mothowl/repos",
-			element: /* @__PURE__ */ (0, q.jsx)(ro, {})
+			element: /* @__PURE__ */ (0, J.jsx)(uo, {})
 		}),
-		/* @__PURE__ */ (0, q.jsx)(U.Route, {
+		/* @__PURE__ */ (0, J.jsx)(W.Route, {
+			path: "/mothowl/playbooks",
+			element: /* @__PURE__ */ (0, J.jsx)(lo, {})
+		}),
+		/* @__PURE__ */ (0, J.jsx)(W.Route, {
 			path: "/mothowl/governance",
-			element: /* @__PURE__ */ (0, q.jsx)(ra, {})
+			element: /* @__PURE__ */ (0, J.jsx)(aa, {})
 		})
 	] });
 }
-function ao() {
-	let e = J(), { pathname: t } = (0, U.useLocation)(), { setOpenMobile: n } = (0, l.useSidebar)(), { overview: r, agents: i } = Y(), a = r?.pipeline?.open_tasks ?? 0, o = i?.needs_human_count ?? 0, s = (r?.latest_inspection?.unexpected_clusters ?? 0) + (r?.latest_inspection?.expired_clusters ?? 0), c = r?.latest_inspection?.fail_count ?? 0, u = [
+function ts() {
+	let e = Y(), { pathname: t } = (0, W.useLocation)(), { setOpenMobile: n } = (0, l.useSidebar)(), { overview: r, agents: i } = X(), a = r?.pipeline?.open_tasks ?? 0, o = i?.needs_human_count ?? 0, s = (r?.latest_inspection?.unexpected_clusters ?? 0) + (r?.latest_inspection?.expired_clusters ?? 0), c = r?.latest_inspection?.fail_count ?? 0, u = [
 		{
 			to: "/mothowl",
 			label: e("navOverview"),
-			icon: /* @__PURE__ */ (0, q.jsx)(ue, {}),
+			icon: /* @__PURE__ */ (0, J.jsx)(de, {}),
 			badge: a
 		},
 		{
 			to: "/mothowl/agents",
 			label: e("navAgents"),
-			icon: /* @__PURE__ */ (0, q.jsx)(X, {}),
+			icon: /* @__PURE__ */ (0, J.jsx)(Z, {}),
 			badge: o || i?.running_count || i?.queued_count || 0,
 			attention: o > 0
 		},
 		{
 			to: "/mothowl/logs",
 			label: e("navLogs"),
-			icon: /* @__PURE__ */ (0, q.jsx)(ne, {}),
+			icon: /* @__PURE__ */ (0, J.jsx)(ie, {}),
 			badge: s
 		},
 		{
 			to: "/mothowl/probes",
 			label: e("navProbes"),
-			icon: /* @__PURE__ */ (0, q.jsx)(E, {}),
+			icon: /* @__PURE__ */ (0, J.jsx)(E, {}),
 			badge: c
 		},
 		{
 			to: "/mothowl/repos",
 			label: e("navRepos"),
-			icon: /* @__PURE__ */ (0, q.jsx)(oe, {}),
+			icon: /* @__PURE__ */ (0, J.jsx)(ae, {}),
+			badge: 0
+		},
+		{
+			to: "/mothowl/playbooks",
+			label: e("navPlaybooks"),
+			icon: /* @__PURE__ */ (0, J.jsx)(A, {}),
 			badge: 0
 		},
 		{
 			to: "/mothowl/governance",
 			label: e("navGovernance"),
-			icon: /* @__PURE__ */ (0, q.jsx)(rt, {}),
+			icon: /* @__PURE__ */ (0, J.jsx)(it, {}),
 			badge: 0
 		}
 	];
-	return /* @__PURE__ */ (0, q.jsxs)(l.SidebarGroup, { children: [/* @__PURE__ */ (0, q.jsx)(l.SidebarGroupLabel, { children: e("navGroup") }), /* @__PURE__ */ (0, q.jsx)(l.SidebarGroupContent, { children: /* @__PURE__ */ (0, q.jsx)(l.SidebarMenu, { children: u.map((r) => /* @__PURE__ */ (0, q.jsx)(l.SidebarMenuItem, { children: /* @__PURE__ */ (0, q.jsxs)(l.SidebarMenuButton, {
+	return /* @__PURE__ */ (0, J.jsxs)(l.SidebarGroup, { children: [/* @__PURE__ */ (0, J.jsx)(l.SidebarGroupLabel, { children: e("navGroup") }), /* @__PURE__ */ (0, J.jsx)(l.SidebarGroupContent, { children: /* @__PURE__ */ (0, J.jsx)(l.SidebarMenu, { children: u.map((r) => /* @__PURE__ */ (0, J.jsx)(l.SidebarMenuItem, { children: /* @__PURE__ */ (0, J.jsxs)(l.SidebarMenuButton, {
 		tooltip: r.label,
 		isActive: t === r.to,
-		render: /* @__PURE__ */ (0, q.jsx)(U.Link, {
+		render: /* @__PURE__ */ (0, J.jsx)(W.Link, {
 			to: r.to,
 			onClick: () => n(!1)
 		}),
 		children: [
 			r.icon,
-			/* @__PURE__ */ (0, q.jsx)("span", {
+			/* @__PURE__ */ (0, J.jsx)("span", {
 				className: "min-w-0 flex-1 truncate",
 				children: r.label
 			}),
-			r.badge > 0 && /* @__PURE__ */ (0, q.jsxs)(l.SidebarMenuBadge, {
+			r.badge > 0 && /* @__PURE__ */ (0, J.jsxs)(l.SidebarMenuBadge, {
 				className: r.attention ? "mothowl-attention-badge" : void 0,
 				title: r.attention ? e("fleetAttentionTooltip", { count: r.badge }) : void 0,
 				"aria-label": r.attention ? e("fleetAttentionTooltip", { count: r.badge }) : void 0,
-				children: [r.attention && /* @__PURE__ */ (0, q.jsx)(B, {
+				children: [r.attention && /* @__PURE__ */ (0, J.jsx)(se, {
 					size: 12,
 					"aria-hidden": "true"
 				}), r.badge]
@@ -3097,7 +3244,7 @@ function ao() {
 		]
 	}) }, r.to)) }) })] });
 }
-function oo({ children: e }) {
-	return /* @__PURE__ */ (0, q.jsx)(ni, { children: /* @__PURE__ */ (0, q.jsx)(ii, { children: e }) });
+function ns({ children: e }) {
+	return /* @__PURE__ */ (0, J.jsx)(ii, { children: /* @__PURE__ */ (0, J.jsx)(oi, { children: e }) });
 }
-export { io as Page, oo as Provider, ao as Sidebar };
+export { es as Page, ns as Provider, ts as Sidebar };
