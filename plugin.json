@@ -80,6 +80,7 @@
         "zh": "Owl"
       },
       "icon": "owl",
+      "group": "engineering",
       "admin": false
     }
   ],

@@ -165,8 +165,8 @@ class AcahtiPluginTests(unittest.TestCase):
         parsed = json.loads(root_manifest)
         self.assertEqual(parsed["contract_version"], 3)
         self.assertEqual(parsed["navigation"][0]["icon"], "owl")
-        self.assertNotIn("group", parsed["navigation"][0])
-        self.assertEqual(__version__, "0.13.1")
+        self.assertEqual(parsed["navigation"][0]["group"], "engineering")
+        self.assertEqual(__version__, "0.13.2")
         route_prefixes = {route["prefix"] for route in parsed["routes"]}
         self.assertIn("/api/plugins/mothowl/playbooks", route_prefixes)
 
