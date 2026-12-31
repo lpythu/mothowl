@@ -715,7 +715,7 @@ class DashboardApp:
         argos_runs = sched_runs["argos_runs"]
         omni_st = self.omni.settings()
         known_repos = {str(r["repo"]) for r in self.store.list_repo_snapshots()}
-        raw_tasks = self.store.list_tasks(limit=120)
+        raw_tasks = self.store.list_tasks(limit=200)
         enriched_tasks: list[dict[str, Any]] = []
         for t in raw_tasks:
             route = resolve_target_route(

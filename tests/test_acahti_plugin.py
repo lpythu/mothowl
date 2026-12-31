@@ -166,7 +166,7 @@ class AcahtiPluginTests(unittest.TestCase):
         self.assertEqual(parsed["contract_version"], 3)
         self.assertEqual(parsed["navigation"][0]["icon"], "owl")
         self.assertEqual(parsed["navigation"][0]["group"], "engineering")
-        self.assertEqual(__version__, "0.13.4")
+        self.assertEqual(__version__, "0.13.5")
         route_prefixes = {route["prefix"] for route in parsed["routes"]}
         self.assertIn("/api/plugins/mothowl/playbooks", route_prefixes)
 
@@ -460,4 +460,48 @@ class AcahtiPluginTests(unittest.TestCase):
             finally:
                 srv.shutdown()
                 srv.server_close()
+                app.store.close()
+
+    def test_overview_returns_up_to_200_including_done_and_archived(self) -> None:
+        clean_env = {
+            k: v
+            for k, v in os.environ.items()
+            if k not in ("ACAHTI_ROOT_URL", "ACAHTI_TOKEN", "MOTHOWL_RUNNER_TOKEN")
+        }
+        with mock.patch.dict(os.environ, clean_env, clear=True), tempfile.TemporaryDirectory() as tmp:
+            tdir = Path(tmp)
+            manifest = tdir / "fleet.json"
+            manifest.write_text(json.dumps({"env": "test", "probes": []}), encoding="utf-8")
+            app = DashboardApp(
+                manifest,
+                state_db=tdir / "state.db",
+                runner_config=tdir / "runner.json",
+                out_dir=tdir / "out",
+            )
+            try:
+                for i in range(150):
+                    tid = app.store.upsert_governed_task(
+                        dedup_key=f"probe:svc-{i}",
+                        stage="inspect",
+                        category="probe",
+                        priority="P2",
+                        autonomy_level="L2_GITOPS_PR",
+                        target=f"svc-{i}",
+                        title=f"Probe issue {i}",
+                        detail="detail",
+                    )
+                    if i % 3 == 0:
+                        app.store.update_task(tid, runner_status="done")
+                    elif i % 3 == 1:
+                        app.store.update_task(tid, runner_status="archived")
+                ov = app.overview()
+                self.assertEqual(len(ov["tasks"]), 150)
+                statuses = {task["runner_status"] for task in ov["tasks"]}
+                self.assertTrue({"open", "done", "archived"} <= statuses)
+                surface = AcahtiPluginSurface(store=app.store, version=__version__)
+                desc = surface.build_descriptor()
+                for asset in ("plugin.js", "plugin.css"):
+                    raw = (_REPO_ROOT / "src" / "mothowl" / "plugin_assets" / asset).read_bytes()
+                    self.assertEqual(sha256_prefixed(raw), desc["assets"][asset])
+            finally:
                 app.store.close()

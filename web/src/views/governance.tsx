@@ -1,14 +1,31 @@
 import { useSession } from "@acahti/host/session";
 import { CalendarClockIcon, PlayIcon, ShieldCheckIcon } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 
 import { checkGuardAction, saveOmniSettings, saveRunner, testRunner, triggerSchedule } from "../api.ts";
+import { DataTable } from "@/components/common/data-table";
+import {
+  OPEN_STATUS_VALUE,
+  TableEmptyState,
+  tally,
+  useTableUrlFilters,
+} from "@/components/common/table-filters";
+import { TableOptionsFilter, type TableFilterOption } from "@/components/common/table-header";
+import type { DataTableColumnDef } from "@/components/dashboardblocks/data-table";
 import { useMothowlData } from "../context.tsx";
 import { useT } from "../i18n/index.tsx";
-import type { GuardDecision } from "../types.ts";
+import type { BenchyardSchedule, GuardDecision } from "../types.ts";
 import { StatusBadge, TierBadge } from "./badges.tsx";
 import { OwlIcon } from "./owl-icon.tsx";
+
+type ScheduleFilterKey = "status";
+const SCHEDULE_FILTER_KEYS: readonly ScheduleFilterKey[] = ["status"];
+
+type ScheduleRow = {
+  schedule: BenchyardSchedule;
+  statusKey: "enabled" | "disabled";
+};
 
 export function GovernanceView() {
   const t = useT();
@@ -40,6 +57,13 @@ export function GovernanceView() {
   const [cooldownDays, setCooldownDays] = useState(omni?.settings.dismiss_cooldown_days ?? 14);
   const [autoHealL1, setAutoHealL1] = useState(omni?.settings.auto_heal_l1 ?? true);
   const [autoDispatchL2, setAutoDispatchL2] = useState(omni?.settings.auto_dispatch_l2 ?? false);
+
+  const scheduleFilters = useTableUrlFilters<ScheduleFilterKey>({
+    keys: SCHEDULE_FILTER_KEYS,
+    statusKey: "status",
+    prefix: "s_",
+    defaultStatus: OPEN_STATUS_VALUE,
+  });
 
   useEffect(() => {
     if (!runner) return;
@@ -123,18 +147,21 @@ export function GovernanceView() {
     }
   }
 
-  async function handleRunSchedule(id: string) {
-    setRunningScheduleId(id);
-    try {
-      await triggerSchedule(id);
-      toast.success(t("toastScheduleTriggered", { id }));
-      await refresh();
-    } catch (err) {
-      toast.error(t("toastError", { msg: (err as Error).message }));
-    } finally {
-      setRunningScheduleId("");
-    }
-  }
+  const handleRunSchedule = useCallback(
+    async (id: string) => {
+      setRunningScheduleId(id);
+      try {
+        await triggerSchedule(id);
+        toast.success(t("toastScheduleTriggered", { id }));
+        await refresh();
+      } catch (err) {
+        toast.error(t("toastError", { msg: (err as Error).message }));
+      } finally {
+        setRunningScheduleId("");
+      }
+    },
+    [refresh, t],
+  );
 
   async function handleSaveSettings(e: React.FormEvent) {
     e.preventDefault();
@@ -152,7 +179,114 @@ export function GovernanceView() {
     }
   }
 
-  const schedules = overview?.schedules ?? [];
+  const allScheduleRows = useMemo<ScheduleRow[]>(
+    () =>
+      (overview?.schedules ?? []).map((schedule) => ({
+        schedule,
+        statusKey: schedule.enabled !== false ? "enabled" : "disabled",
+      })),
+    [overview?.schedules],
+  );
+
+  const scheduleStatusCounts = useMemo(
+    () => tally(allScheduleRows.map((row) => row.statusKey)),
+    [allScheduleRows],
+  );
+  const openScheduleCount = useMemo(
+    () => allScheduleRows.filter((row) => row.statusKey === "enabled").length,
+    [allScheduleRows],
+  );
+
+  const visibleScheduleRows = useMemo(() => {
+    const st = scheduleFilters.filters.status;
+    if (!st) return allScheduleRows;
+    if (st === OPEN_STATUS_VALUE) {
+      return allScheduleRows.filter((row) => row.statusKey === "enabled");
+    }
+    return allScheduleRows.filter((row) => row.statusKey === st);
+  }, [allScheduleRows, scheduleFilters.filters.status]);
+
+  const scheduleStatusOptions = useMemo<TableFilterOption[]>(() => {
+    const opts: TableFilterOption[] = [
+      { value: OPEN_STATUS_VALUE, label: t("statusFilterOpen"), count: openScheduleCount },
+    ];
+    const enabledCount = scheduleStatusCounts.get("enabled");
+    if (enabledCount) {
+      opts.push({ value: "enabled", label: t("statusEnabled"), count: enabledCount });
+    }
+    const disabledCount = scheduleStatusCounts.get("disabled");
+    if (disabledCount) {
+      opts.push({ value: "disabled", label: t("statusDisabled"), count: disabledCount });
+    }
+    return opts;
+  }, [openScheduleCount, scheduleStatusCounts, t]);
+
+  const scheduleColumns = useMemo<DataTableColumnDef<ScheduleRow>[]>(
+    () => [
+      {
+        id: "name",
+        enableSorting: false,
+        header: t("colScheduleName"),
+        cell: ({ row: { original } }) => (
+          <span className="text-xs font-medium text-foreground">
+            {original.schedule.name || original.schedule.title || original.schedule.id}
+          </span>
+        ),
+      },
+      {
+        id: "cron",
+        enableSorting: false,
+        header: t("colCron"),
+        cell: ({ row: { original } }) => (
+          <span className="font-mono text-[11px] text-muted-foreground">
+            {original.schedule.cron || original.schedule.schedule || original.schedule.id}
+          </span>
+        ),
+      },
+      {
+        id: "status",
+        enableSorting: false,
+        header: () => (
+          <TableOptionsFilter
+            label={t("colStatus")}
+            allLabel={t("filterAllStatuses")}
+            value={scheduleFilters.filters.status}
+            options={scheduleStatusOptions}
+            onChange={(value) => scheduleFilters.setFilter("status", value)}
+          />
+        ),
+        cell: ({ row: { original } }) => (
+          <StatusBadge
+            status={original.statusKey === "enabled" ? "pass" : "cancelled"}
+            label={original.statusKey === "enabled" ? t("statusEnabled") : t("statusDisabled")}
+          />
+        ),
+      },
+      {
+        id: "actions",
+        enableSorting: false,
+        header: t("colActions"),
+        cell: ({ row: { original } }) =>
+          me?.admin ? (
+            <div className="flex justify-end">
+              <button
+                type="button"
+                disabled={runningScheduleId === original.schedule.id}
+                onClick={() => void handleRunSchedule(original.schedule.id)}
+                className="inline-flex items-center gap-1 rounded-md border border-input bg-background px-2.5 py-1 text-[11px] font-medium hover:bg-accent disabled:opacity-50"
+              >
+                <PlayIcon className="size-3" />
+                {t("actionRunSchedule")}
+              </button>
+            </div>
+          ) : (
+            <span className="text-xs text-muted-foreground">{t("metricDash")}</span>
+          ),
+        meta: { align: "end" },
+      },
+    ],
+    [t, scheduleFilters, scheduleStatusOptions, me?.admin, runningScheduleId, handleRunSchedule],
+  );
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4 lg:p-6">
@@ -371,41 +505,31 @@ export function GovernanceView() {
       </section>
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-        <section className="rounded-lg border border-border bg-card p-4">
+        <section className="flex min-w-0 flex-col gap-2">
           <h2 className="flex items-center gap-1.5 text-sm font-medium">
             <CalendarClockIcon className="size-4" />
             {t("schedulesTitle")}
           </h2>
           {overview?.schedule_error ? (
-            <p className="mt-2 text-xs text-destructive">{overview.schedule_error}</p>
+            <p className="text-xs text-destructive">{overview.schedule_error}</p>
           ) : null}
-          {schedules.length === 0 ? (
-            <p className="mt-3 text-xs text-muted-foreground">{t("schedulesEmpty")}</p>
-          ) : (
-            <div className="mt-3 divide-y divide-border rounded-md border border-border text-xs">
-              {schedules.map((sch) => (
-                <div key={sch.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
-                  <div className="min-w-0">
-                    <div className="truncate font-medium">{sch.name || sch.title || sch.id}</div>
-                    <div className="font-mono text-[11px] text-muted-foreground">
-                      {sch.cron || sch.schedule || sch.id}
-                    </div>
-                  </div>
-                  {me?.admin ? (
-                    <button
-                      type="button"
-                      disabled={runningScheduleId === sch.id}
-                      onClick={() => void handleRunSchedule(sch.id)}
-                      className="inline-flex items-center gap-1 rounded-md border border-input bg-background px-2.5 py-1 text-[11px] font-medium hover:bg-accent disabled:opacity-50"
-                    >
-                      <PlayIcon className="size-3" />
-                      {t("actionRunSchedule")}
-                    </button>
-                  ) : null}
-                </div>
-              ))}
-            </div>
-          )}
+          <DataTable
+            caption={t("schedulesTitle")}
+            density="compact"
+            selectable={false}
+            data={visibleScheduleRows}
+            columns={scheduleColumns}
+            getRowId={(row) => row.schedule.id}
+            empty={
+              <TableEmptyState
+                totalCount={allScheduleRows.length}
+                openOnlyActive={scheduleFilters.openOnlyActive}
+                emptyLabel={t("schedulesEmpty")}
+                onShowAll={scheduleFilters.showAll}
+                onReset={() => scheduleFilters.resetFilters(openScheduleCount, allScheduleRows.length)}
+              />
+            }
+          />
         </section>
 
         <section className="rounded-lg border border-border bg-card p-4">

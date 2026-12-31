@@ -1,6 +1,21 @@
+import { useT } from "./i18n/index.tsx";
 import type { DispatchRow, MothowlTask } from "./types.ts";
 import { AgentLink, AgentStateBadge } from "./views/badges.tsx";
-import { useT } from "./i18n/index.tsx";
+
+export type FollowupFilterKey =
+  | "item"
+  | "session"
+  | "l1_heal"
+  | "debounce"
+  | "awaiting_verify"
+  | "queued"
+  | "manual"
+  | "observe";
+
+export function isTaskOpen(task: MothowlTask | undefined): boolean {
+  if (!task) return false;
+  return task.runner_status !== "done" && task.runner_status !== "archived";
+}
 
 export function buildTaskIndex(
   tasks: MothowlTask[] | undefined,
@@ -22,6 +37,72 @@ export function buildTaskIndex(
     }
   }
   return byDedup;
+}
+
+export function resolveTaskFollowupKey({
+  task,
+  agentUrl,
+  agentState,
+  linkedItemId,
+}: {
+  task: MothowlTask;
+  agentUrl?: string;
+  agentState?: string;
+  linkedItemId?: number | null;
+}): FollowupFilterKey {
+  if (linkedItemId != null) return "item";
+  if (agentUrl || agentState) return "session";
+  const state = task.auto_followup_state || "";
+  if (state === "confirming_hit_1") return "debounce";
+  if (state === "awaiting_verify") return "awaiting_verify";
+  if (state === "queued_for_governor") {
+    return (task.autonomy_level || "").toUpperCase() === "L1_SAFE_HEAL" ? "l1_heal" : "queued";
+  }
+  if (state === "manual_only") return "manual";
+  return "observe";
+}
+
+export function resolveIndexedFollowupKey(
+  dedupKey: string,
+  index: Map<string, { task: MothowlTask; dispatch?: DispatchRow }>,
+  runnerBase: string,
+  runnerWs: string,
+): FollowupFilterKey {
+  const linked = index.get(dedupKey);
+  if (!linked) return "observe";
+  const { task, dispatch } = linked;
+  const fallbackUrl =
+    task.session_id && runnerBase && (task.workspace_id || runnerWs)
+      ? `${runnerBase}/w/${encodeURIComponent(task.workspace_id || runnerWs)}/s/${encodeURIComponent(task.session_id)}`
+      : undefined;
+  const agentUrl = dispatch?.session_url || fallbackUrl;
+  const agentState = dispatch?.state || (task.session_id ? task.runner_status : "");
+  return resolveTaskFollowupKey({ task, agentUrl, agentState });
+}
+
+export function followupFilterLabel(
+  key: string,
+  t: ReturnType<typeof useT>,
+  perRepoOpenPrCap = 0,
+): string {
+  switch (key) {
+    case "item":
+      return t("agentKindItem");
+    case "session":
+      return t("agentKindSession");
+    case "l1_heal":
+      return t("followupL1Heal");
+    case "debounce":
+      return t("followupDebounce");
+    case "awaiting_verify":
+      return t("followupAwaitingVerify");
+    case "queued":
+      return t(perRepoOpenPrCap === 0 ? "followupQueuedDispatch" : "followupRepoBusy");
+    case "manual":
+      return t("followupManual");
+    default:
+      return t("followupObserveOnly");
+  }
 }
 
 export function TaskFollowupPill({
