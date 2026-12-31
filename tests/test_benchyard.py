@@ -29,6 +29,8 @@ class FakeBenchyard(BenchyardMCPClient):
         self.calls: list[tuple[str, dict]] = []
         self.sessions: dict[str, dict] = {}
         self.failures: list[str] = []
+        self.signins: list[dict] | None = None
+        self.session_messages: dict[str, list[dict]] = {}
         self.first_starts: threading.Barrier | None = None
         self._lock = threading.Lock()
 
@@ -43,6 +45,13 @@ class FakeBenchyard(BenchyardMCPClient):
                 self.sessions[sid] = {"id": sid, "state": "running", "agent": args["agent"]}
             elif tool == "sessions_list":
                 return {"sessions": [dict(row) for row in self.sessions.values()]}
+            elif tool == "sessions_read":
+                sid = str(args.get("session") or "")
+                msgs = self.session_messages.get(
+                    sid,
+                    [{"role": "user", "text": "task"}, {"role": "assistant", "text": "done"}],
+                )
+                return {"session": sid, "messages": [dict(m) for m in msgs]}
             elif tool == "sessions_message":
                 self.sessions[args["session"]]["state"] = "running"
                 return {}
@@ -51,13 +60,15 @@ class FakeBenchyard(BenchyardMCPClient):
                     self.sessions[sid]["archived"] = True
                 return {}
             elif tool == "agents_signins":
-                return {
-                    "running": True,
-                    "agents": [
+                agents = (
+                    [dict(row) for row in self.signins]
+                    if self.signins is not None
+                    else [
                         {"agent": "antigravity", "signed_in": True},
                         {"agent": "cursor", "signed_in": True, "plan_usage": 10},
-                    ],
-                }
+                    ]
+                )
+                return {"running": True, "agents": agents}
             else:
                 raise AssertionError(f"Unexpected MCP tool {tool}")
         if self.first_starts:
@@ -353,6 +364,114 @@ class DispatcherTests(unittest.TestCase):
         self.assertTrue(self.fake.sessions["legacy"]["archived"])
         self.assertEqual(self.store.get_task(patrol["id"])["runner_status"], "done")
         self.assertEqual(self.store.latest_dispatch(patrol["ref"])["state"], "archived")
+
+    def test_probe_capacity_parses_plan_usage_dict_and_routes_to_codex(self) -> None:
+        self.fake.signins = [
+            {
+                "agent": "cursor",
+                "signed_in": True,
+                "plan_usage": {
+                    "reported": True,
+                    "plan": "Premium",
+                    "reached": True,
+                    "windows": [{"window": "week", "minutes": 10080, "used_percent": 100.0}],
+                },
+            },
+            {"agent": "codex", "signed_in": True},
+            {"agent": "antigravity", "signed_in": True},
+        ]
+        probe = self.fake.probe_capacity("ops-ws")
+        self.assertEqual(probe["preferred_agent"], "codex")
+        self.assertIn("cursor", probe["exhausted"])
+        self.assertNotIn("codex", probe["exhausted"])
+
+        patrol = self.orch.queue_patrol(self.patrol("probe-reached"), "sample")
+        self.orch.dispatch_cycle()
+        row = self.store.latest_dispatch(patrol["ref"])
+        self.assertEqual((row["agent"], row["model"]), ("codex", ""))
+        self.assertEqual(self.orch._fallback_agent("antigravity"), ("codex", ""))
+
+        self.fake.signins = [
+            {
+                "agent": "cursor",
+                "signed_in": True,
+                "plan_usage": {
+                    "reported": True,
+                    "reached": False,
+                    "windows": [{"window": "week", "minutes": 10080, "used_percent": 96.0}],
+                },
+            },
+            {"agent": "codex", "signed_in": True},
+        ]
+        self.assertEqual(self.fake.probe_capacity("ops-ws")["preferred_agent"], "codex")
+
+        self.fake.signins = [
+            {
+                "agent": "cursor",
+                "signed_in": True,
+                "plan_usage": {
+                    "reported": True,
+                    "reached": False,
+                    "windows": [{"window": "week", "minutes": 10080, "used_percent": 40.0}],
+                },
+            },
+            {"agent": "codex", "signed_in": True},
+        ]
+        self.assertEqual(self.fake.probe_capacity("ops-ws")["preferred_agent"], "")
+
+    def test_silent_cursor_billing_abort_retries_on_codex_and_marks_exhausted(self) -> None:
+        self.fake.signins = [
+            {"agent": "cursor", "signed_in": True},
+            {"agent": "codex", "signed_in": True},
+        ]
+        patrol_a = self.orch.queue_patrol(self.patrol("silent-abort-a"), "sample")
+        self.orch.dispatch_cycle()
+        row_a = self.store.latest_dispatch(patrol_a["ref"])
+        sid_a = row_a["session_id"]
+        self.assertEqual(row_a["agent"], "cursor")
+        self.fake.sessions[sid_a]["state"] = "idle"
+        self.fake.session_messages[sid_a] = [{"role": "user", "text": "Owl dispatch"}]
+        now = time.time()
+        with patch("mothowl.benchyard.time.time", return_value=now):
+            self.orch.dispatch_cycle()
+        self.assertNotIn("archived", self.fake.sessions[sid_a])
+        with patch("mothowl.benchyard.time.time", return_value=now + 6):
+            self.orch.dispatch_cycle()
+        self.assertTrue(self.fake.sessions[sid_a]["archived"])
+        retried = self.store.latest_dispatch(patrol_a["ref"])
+        self.assertEqual((retried["agent"], retried["model"]), ("codex", ""))
+        self.assertEqual(retried["fallback_used"], 1)
+        self.assertIn("cursor", self.orch._exhausted_agents)
+
+        patrol_b = self.orch.queue_patrol(self.patrol("silent-abort-b"), "sample")
+        self.orch.dispatch_cycle()
+        row_b = self.store.latest_dispatch(patrol_b["ref"])
+        self.assertEqual((row_b["agent"], row_b["model"]), ("codex", ""))
+
+    def test_assistant_quota_message_on_idle_session_retries_on_codex(self) -> None:
+        self.fake.signins = [
+            {"agent": "cursor", "signed_in": True},
+            {"agent": "codex", "signed_in": True},
+        ]
+        patrol = self.orch.queue_patrol(self.patrol("assistant-quota"), "sample")
+        self.orch.dispatch_cycle()
+        row = self.store.latest_dispatch(patrol["ref"])
+        sid = row["session_id"]
+        self.assertEqual(row["agent"], "cursor")
+        self.fake.sessions[sid]["state"] = "idle"
+        self.fake.session_messages[sid] = [
+            {"role": "user", "text": "Owl dispatch"},
+            {"role": "assistant", "text": "Add a payment method to continue"},
+        ]
+        now = time.time()
+        with patch("mothowl.benchyard.time.time", return_value=now):
+            self.orch.dispatch_cycle()
+        with patch("mothowl.benchyard.time.time", return_value=now + 6):
+            self.orch.dispatch_cycle()
+        self.assertTrue(self.fake.sessions[sid]["archived"])
+        retried = self.store.latest_dispatch(patrol["ref"])
+        self.assertEqual((retried["agent"], retried["model"]), ("codex", ""))
+        self.assertEqual(retried["fallback_used"], 1)
 
 
 class ClientTests(unittest.TestCase):
