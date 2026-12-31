@@ -12,14 +12,14 @@ import {
 import { useT } from "../i18n/index.tsx";
 import { OwlIcon } from "./owl-icon.tsx";
 
-export function StatusBadge({ status }: { status: string }) {
+export function StatusBadge({ status, label }: { status: string; label?: string }) {
   const t = useT();
   const norm = status.toLowerCase();
   if (norm === "pass" || norm === "approved" || norm === "ok") {
     return (
       <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/12 px-2 py-0.5 text-[11px] font-medium text-emerald-700 dark:text-emerald-300">
         <CheckCircle2Icon className="size-3" />
-        {norm === "approved" ? t("statusApproved") : t("statusPass")}
+        {label ?? (norm === "approved" ? t("statusApproved") : t("statusPass"))}
       </span>
     );
   }
@@ -27,27 +27,27 @@ export function StatusBadge({ status }: { status: string }) {
     return (
       <span className="inline-flex items-center gap-1 rounded-full bg-destructive/12 px-2 py-0.5 text-[11px] font-medium text-destructive">
         <AlertTriangleIcon className="size-3" />
-        {norm === "rejected" ? t("statusRejected") : t("statusFail")}
+        {label ?? (norm === "rejected" ? t("statusRejected") : t("statusFail"))}
       </span>
     );
   }
-  if (norm === "pending") {
+  if (norm === "pending" || norm === "watching") {
     return (
       <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-2 py-0.5 text-[11px] font-medium text-amber-700 dark:text-amber-300">
-        {t("statusPending")}
+        {label ?? (norm === "watching" ? t("statusWatching") : t("statusPending"))}
       </span>
     );
   }
   if (norm === "cancelled") {
     return (
       <span className="inline-flex items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
-        {t("statusCancelled")}
+        {label ?? t("statusCancelled")}
       </span>
     );
   }
   return (
     <span className="inline-flex items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
-      {t("statusSkip")}
+      {label ?? t("statusSkip")}
     </span>
   );
 }
