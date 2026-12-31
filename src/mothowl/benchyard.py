@@ -27,10 +27,51 @@ _TOKEN_SCRUB_RE = re.compile(
 )
 
 _QUOTA_ERR_RE = re.compile(
-    r"upgrade your plan|add a payment method|usage limit|rate[- ]limit|quota|"
-    r"spending limit|too many requests|resource_exhausted|rate_limit|\bHTTP 429\b",
+    r"upgrade your plan|add a payment method|payment required|usage limit|rate[- ]limit|quota|"
+    r"spending limit|insufficient[ _-]?(?:quota|balance|funds|credits)|unpaid|arrears|"
+    r"too many requests|resource_exhausted|rate_limit|\bHTTP 4(?:02|29)\b|欠费|余额不足",
     re.IGNORECASE,
 )
+
+_EXHAUSTED_WINDOW_STATUSES = frozenset({"rejected", "exhausted", "blocked", "limit_reached"})
+
+
+def _extract_plan_usage(entry: dict[str, Any]) -> tuple[float, bool]:
+    """Return (max_used_percent, is_exhausted) from a Benchyard agents_signins entry."""
+    if not entry.get("signed_in"):
+        return 100.0, True
+    last_failure = str(entry.get("last_failure") or entry.get("error") or "")
+    failed_quota = bool(
+        last_failure and (_QUOTA_ERR_RE.search(last_failure) or _AGENT_UNAVAILABLE_RE.search(last_failure))
+    )
+    usage = entry.get("plan_usage")
+    if isinstance(usage, (int, float)) and not isinstance(usage, bool):
+        pct = float(usage)
+        return pct, failed_quota or pct >= 95.0
+    if isinstance(usage, dict):
+        reached = bool(usage.get("reached"))
+        pct = 100.0 if reached else 0.0
+        windows = usage.get("windows")
+        if isinstance(windows, list):
+            for win in windows:
+                if not isinstance(win, dict):
+                    continue
+                val = win.get("used_percent")
+                if val is None:
+                    val = win.get("used")
+                if isinstance(val, (int, float)) and not isinstance(val, bool):
+                    pct = max(pct, float(val))
+                else:
+                    try:
+                        if val is not None:
+                            pct = max(pct, float(val))
+                    except (TypeError, ValueError):
+                        pass
+                status = str(win.get("status") or "").strip().lower()
+                if status in _EXHAUSTED_WINDOW_STATUSES:
+                    reached = True
+        return pct, failed_quota or reached or pct >= 95.0
+    return (100.0 if failed_quota else 0.0), failed_quota
 
 
 def validate_https_or_local_url(raw: str) -> str:
@@ -436,8 +477,9 @@ class BenchyardMCPClient:
         try:
             data = self.call_tool("agents_signins", {"workspace": workspace})
         except (AssertionError, RuntimeError, OSError, urllib.error.URLError, TimeoutError):
-            return {"online": True, "signed_in": set(), "preferred_agent": ""}
+            return {"online": True, "signed_in": set(), "exhausted": set(), "preferred_agent": ""}
         signed_in: set[str] = set()
+        exhausted: set[str] = set()
         preferred_agent = ""
         agents = data.get("agents") if isinstance(data, dict) else data
         if isinstance(agents, list):
@@ -451,21 +493,37 @@ class BenchyardMCPClient:
                     continue
                 if entry.get("signed_in"):
                     signed_in.add(name)
-                usage = entry.get("plan_usage")
-                try:
-                    pct = float(usage) if usage is not None else 0.0
-                except (TypeError, ValueError):
-                    pct = 0.0
-                if name == "cursor" and (not entry.get("signed_in") or pct >= 95.0):
+                _pct, is_exhausted = _extract_plan_usage(entry)
+                if is_exhausted:
+                    exhausted.add(name)
+                if name == "cursor" and is_exhausted:
                     cursor_high = True
-                if name == "codex" and entry.get("signed_in") and pct < 95.0:
+                if name == "codex" and bool(entry.get("signed_in")) and not is_exhausted:
                     codex_ok = True
             if cursor_high and codex_ok:
                 preferred_agent = "codex"
         online = True
         if isinstance(data, dict) and data.get("running") is False:
             online = False
-        return {"online": online, "signed_in": signed_in, "preferred_agent": preferred_agent}
+        return {
+            "online": online,
+            "signed_in": signed_in,
+            "exhausted": exhausted,
+            "preferred_agent": preferred_agent,
+        }
+
+    def read_session(
+        self, workspace: str, session_id: str, *, messages: int = 6,
+    ) -> dict[str, Any] | None:
+        """Best-effort sessions_read probe for inspecting quiet sessions."""
+        try:
+            data = self.call_tool(
+                "sessions_read",
+                {"workspace": workspace, "session": session_id, "messages": messages},
+            )
+        except (AssertionError, RuntimeError, OSError, urllib.error.URLError, TimeoutError):
+            return None
+        return data if isinstance(data, dict) else None
 
     def list_schedules(self) -> list[dict[str, Any]]:
         data = self.call_tool("schedules_list", {})
@@ -754,8 +812,10 @@ class MothowlOrchestrator:
         self._pressure_reason = ""
         self._preferred_agent = ""
         self._signed_in_agents: set[str] = set()
+        self._exhausted_agents: set[str] = set()
         self._workspace_online = True
-        self._last_probe_mono = 0.0
+        self._last_probe_mono: float | None = None
+        self._checked_quiet_sessions: set[str] = set()
 
     def settings(self) -> RunnerSettings:
         return load_runner_settings(self.manifest, self.runner_config_path)
@@ -1039,11 +1099,29 @@ class MothowlOrchestrator:
                 started_at=task["dispatched_at"] or task["created_at"],
             )
 
+    def _refresh_capacity(
+        self, workspace: str, client: BenchyardMCPClient, *, force: bool = False,
+    ) -> None:
+        now_mono = time.monotonic()
+        if not force and self._last_probe_mono is not None and now_mono - self._last_probe_mono < 30.0:
+            return
+        probe_fn = getattr(client, "probe_capacity", None)
+        if not callable(probe_fn):
+            return
+        probe = probe_fn(workspace)
+        self._last_probe_mono = now_mono
+        self._workspace_online = bool(probe.get("online", True))
+        self._signed_in_agents = set(probe.get("signed_in") or [])
+        self._exhausted_agents = set(probe.get("exhausted") or ())
+        self._preferred_agent = str(probe.get("preferred_agent") or "")
+
     def _sync_sessions(self, cfg: RunnerSettings, client: BenchyardMCPClient, now: float) -> None:
         by_workspace: dict[str, dict[str, dict[str, Any]]] = {}
         for row in self.store.list_dispatches():
             if row["session_id"]:
                 by_workspace.setdefault(row["workspace_id"], {})[row["session_id"]] = row
+        if by_workspace:
+            self._refresh_capacity(cfg.workspace, client)
         for workspace, tracked in by_workspace.items():
             try:
                 sessions = client.list_sessions(workspace, set(tracked))
@@ -1061,14 +1139,11 @@ class MothowlOrchestrator:
     ) -> None:
         if not archived:
             client.archive_session(row["workspace_id"], row["session_id"])
-        if agent == "antigravity":
-            replacement = "cursor"
-        else:
-            replacement = "codex" if agent == "cursor" else "cursor"
+        replacement, model = self._fallback_agent(agent)
         self.store.update_dispatch(
             row["id"], state="queued", session_id="", session_url="", workspace_id="",
             waiting_kind="", waiting_prompt="", idle_since=None, agent=replacement,
-            model=_DEFAULT_CURSOR_MODEL if replacement == "cursor" else "", fallback_used=1,
+            model=model, fallback_used=1,
         )
 
     def _sync_session(
@@ -1081,19 +1156,60 @@ class MothowlOrchestrator:
         url = session_url(cfg.benchyard_url, workspace, sid, listing.get("url")) if listing.get("url") else (
             row["session_url"] or session_url(cfg.benchyard_url, workspace, sid)
         )
-        error = (
+        error = str(
             listing.get("error") or listing.get("last_error") or listing.get("error_message")
             or listing.get("error_code") or ""
         )
+        idle_since = (now if row["idle_since"] is None else row["idle_since"]) if state in _QUIET_STATES else None
+        if state in {"running", "awaiting_approval"}:
+            self._checked_quiet_sessions.discard(sid)
         quota_error = (
-            (bool(listing.get("limited")) or bool(_QUOTA_ERR_RE.search(str(error))))
+            (bool(listing.get("limited")) or bool(_QUOTA_ERR_RE.search(error)))
             and state in _QUIET_STATES | {"archived"}
         )
-        if quota_error and not row["fallback_used"]:
-            self._queue_quota_retry(client, row, listing.get("agent") or row["agent"], archived=state == "archived")
-            return
-        if quota_error and state == "archived":
-            state = "failed"
+        if not quota_error and state in _QUIET_STATES and sid not in self._checked_quiet_sessions:
+            ready = (
+                raw_state in {"error", "failed", "stopped"}
+                or cfg.auto_archive_after_s <= 5
+                or (idle_since is not None and now - idle_since >= 5.0)
+            )
+            if ready:
+                self._checked_quiet_sessions.add(sid)
+                read_fn = getattr(client, "read_session", None)
+                transcript = read_fn(workspace, sid, messages=6) if callable(read_fn) else None
+                if isinstance(transcript, dict) and isinstance(transcript.get("messages"), list):
+                    msgs = [m for m in transcript["messages"] if isinstance(m, dict)]
+                    for msg in msgs:
+                        if str(msg.get("role") or "") == "assistant":
+                            text = str(msg.get("text") or "")
+                            if _QUOTA_ERR_RE.search(text):
+                                quota_error = True
+                                error = text
+                                break
+                    if (
+                        not quota_error
+                        and any(str(m.get("role") or "") == "user" for m in msgs)
+                        and str(msgs[-1].get("role") or "") == "user"
+                    ):
+                        self._refresh_capacity(cfg.workspace or workspace, client, force=True)
+                        quota_error = True
+                        if not error:
+                            cur_label = str(listing.get("agent") or row["agent"] or "agent")
+                            error = f"{cur_label} turn ended without an assistant response"
+        if quota_error:
+            cur_agent = str(listing.get("agent") or row["agent"] or "").lower()
+            if cur_agent == "cursor":
+                self._exhausted_agents.add("cursor")
+                if "codex" in self._signed_in_agents and "codex" not in self._exhausted_agents:
+                    self._preferred_agent = "codex"
+            if not row["fallback_used"]:
+                self._checked_quiet_sessions.discard(sid)
+                self._queue_quota_retry(
+                    client, row, cur_agent or row["agent"], archived=state == "archived",
+                )
+                return
+            if state == "archived":
+                state = "failed"
 
         waiting_kind = ""
         waiting_prompt = ""
@@ -1104,15 +1220,10 @@ class MothowlOrchestrator:
             waiting_prompt = sanitize_runner_text(str(listing.get("waiting_prompt") or ""))
             if not waiting_prompt:
                 waiting_prompt = "Open Benchyard to respond to this session."
-        idle_since = row["idle_since"]
-        if state in _QUIET_STATES:
-            idle_since = now if idle_since is None else idle_since
-        else:
-            idle_since = None
         updated = self.store.update_dispatch(
             row["id"], state=state, session_url=url, waiting_kind=waiting_kind,
             waiting_prompt=waiting_prompt, idle_since=idle_since,
-            last_error=sanitize_runner_text(str(error), 240),
+            last_error=sanitize_runner_text(error, 240),
         )
         if idle_since is not None and now - idle_since >= cfg.auto_archive_after_s:
             client.archive_session(workspace, sid)
@@ -1128,13 +1239,22 @@ class MothowlOrchestrator:
                     self.store.update_task(task["id"], runner_status=patrol_state)
 
     def _fallback_agent(self, agent: str) -> tuple[str, str]:
+        cursor_exhausted = (
+            "cursor" in self._exhausted_agents
+            or self._preferred_agent == "codex"
+            or (
+                bool(self._signed_in_agents)
+                and "cursor" not in self._signed_in_agents
+                and "codex" in self._signed_in_agents
+            )
+        )
         if agent == "antigravity":
-            return "cursor", _DEFAULT_CURSOR_MODEL
+            return ("codex", "") if cursor_exhausted else ("cursor", _DEFAULT_CURSOR_MODEL)
         if agent == "cursor":
             return "codex", ""
         if agent == "codex":
             return "cursor", _DEFAULT_CURSOR_MODEL
-        return "cursor", _DEFAULT_CURSOR_MODEL
+        return ("codex", "") if cursor_exhausted else ("cursor", _DEFAULT_CURSOR_MODEL)
 
     def _start_one(
         self, cfg: RunnerSettings, client: BenchyardMCPClient, row: dict[str, Any],
@@ -1151,15 +1271,21 @@ class MothowlOrchestrator:
         agent, model = select_model(brief, cfg)
         if row["fallback_used"]:
             agent, model = row["agent"], row["model"]
-        elif agent == "antigravity" and self._signed_in_agents and "antigravity" not in self._signed_in_agents:
-            agent, model = (
-                ("codex", "") if self._preferred_agent == "codex" else ("cursor", _DEFAULT_CURSOR_MODEL)
-            )
+        elif agent == "antigravity" and (
+            (self._signed_in_agents and "antigravity" not in self._signed_in_agents)
+            or "antigravity" in self._exhausted_agents
+        ):
+            agent, model = self._fallback_agent("antigravity")
         elif (
             agent == "cursor"
             and not cfg.agent
-            and not row["fallback_used"]
-            and self._preferred_agent == "codex"
+            and (
+                self._preferred_agent == "codex"
+                or (
+                    "cursor" in self._exhausted_agents
+                    and "codex" in (self._signed_in_agents - self._exhausted_agents)
+                )
+            )
         ):
             agent, model = "codex", ""
 
@@ -1240,13 +1366,7 @@ class MothowlOrchestrator:
         while True:
             if time.monotonic() < self._backoff_until:
                 return
-            now_mono = time.monotonic()
-            if now_mono - self._last_probe_mono >= 30.0:
-                probe = client.probe_capacity(cfg.workspace)
-                self._last_probe_mono = now_mono
-                self._workspace_online = bool(probe.get("online", True))
-                self._signed_in_agents = set(probe.get("signed_in") or [])
-                self._preferred_agent = str(probe.get("preferred_agent") or "")
+            self._refresh_capacity(cfg.workspace, client)
             if not self._workspace_online:
                 self._pressure_reason = "workspace_offline"
                 return
