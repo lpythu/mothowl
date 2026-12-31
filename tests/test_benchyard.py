@@ -473,6 +473,73 @@ class DispatcherTests(unittest.TestCase):
         self.assertEqual((retried["agent"], retried["model"]), ("codex", ""))
         self.assertEqual(retried["fallback_used"], 1)
 
+    def test_runtime_exhaustion_survives_capacity_refresh_until_ttl_or_healthy_quota(self) -> None:
+        self.fake.signins = [
+            {"agent": "cursor", "signed_in": True},
+            {"agent": "codex", "signed_in": True},
+        ]
+        mono = 1000.0
+        wall = time.time()
+        with (
+            patch("mothowl.benchyard.time.monotonic", side_effect=lambda: mono),
+            patch("mothowl.benchyard.time.time", side_effect=lambda: wall),
+        ):
+            patrol_a = self.orch.queue_patrol(self.patrol("cooldown-a"), "sample")
+            self.orch.dispatch_cycle()
+            sid_a = self.store.latest_dispatch(patrol_a["ref"])["session_id"]
+            self.fake.sessions[sid_a]["state"] = "idle"
+            self.fake.session_messages[sid_a] = [{"role": "user", "text": "Owl dispatch"}]
+            self.orch.dispatch_cycle()
+            wall += 6.0
+            self.orch.dispatch_cycle()
+            self.assertIn("cursor", self.orch._exhausted_agents)
+            self.assertEqual(self.orch._preferred_agent, "codex")
+            starts_after_retry = len(self.fake.starts())
+            signin_calls_before = sum(1 for tool, _ in self.fake.calls if tool == "agents_signins")
+
+            # Advance past the 30s probe cache with explicit cfg.agent="cursor".
+            mono += 45.0
+            self.settings.agent = "cursor"
+            patrol_b = self.orch.queue_patrol(self.patrol("cooldown-b"), "sample")
+            self.orch.dispatch_cycle()
+            signin_calls_after = sum(1 for tool, _ in self.fake.calls if tool == "agents_signins")
+            self.assertGreater(signin_calls_after, signin_calls_before)
+            self.assertIn("cursor", self.orch._exhausted_agents)
+            self.assertEqual(self.orch._preferred_agent, "codex")
+            row_b = self.store.latest_dispatch(patrol_b["ref"])
+            self.assertEqual((row_b["agent"], row_b["model"]), ("codex", ""))
+            self.assertEqual(len(self.fake.starts()), starts_after_retry + 1)
+
+            # Explicit healthy plan_usage clears the cooldown immediately.
+            self.fake.signins = [
+                {
+                    "agent": "cursor",
+                    "signed_in": True,
+                    "plan_usage": {
+                        "reported": True,
+                        "reached": False,
+                        "windows": [{"window": "week", "used_percent": 20.0}],
+                    },
+                },
+                {"agent": "codex", "signed_in": True},
+            ]
+            mono += 45.0
+            self.orch._refresh_capacity("ops-ws", self.fake)
+            self.assertNotIn("cursor", self.orch._exhausted_agents)
+            self.assertEqual(self.orch._preferred_agent, "")
+
+            # TTL expiry also clears runtime exhaustion when plan_usage is omitted.
+            self.fake.signins = [
+                {"agent": "cursor", "signed_in": True},
+                {"agent": "codex", "signed_in": True},
+            ]
+            self.orch._mark_runtime_exhausted("cursor")
+            self.assertIn("cursor", self.orch._exhausted_agents)
+            mono += 7205.0
+            self.orch._refresh_capacity("ops-ws", self.fake)
+            self.assertNotIn("cursor", self.orch._exhausted_agents)
+            self.assertEqual(self.orch._preferred_agent, "")
+
 
 class ClientTests(unittest.TestCase):
     def test_url_validation_redaction_and_defaults(self) -> None:

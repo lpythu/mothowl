@@ -34,6 +34,17 @@ _QUOTA_ERR_RE = re.compile(
 )
 
 _EXHAUSTED_WINDOW_STATUSES = frozenset({"rejected", "exhausted", "blocked", "limit_reached"})
+_RUNTIME_EXHAUSTED_TTL_S = 7200.0
+
+
+def _has_explicit_plan_usage(entry: dict[str, Any]) -> bool:
+    """Return True when an agents_signins entry carries explicit quota usage telemetry."""
+    usage = entry.get("plan_usage")
+    if isinstance(usage, (int, float)) and not isinstance(usage, bool):
+        return True
+    if isinstance(usage, dict) and usage.get("reported") is not False:
+        return "reached" in usage or "windows" in usage
+    return False
 
 
 def _extract_plan_usage(entry: dict[str, Any]) -> tuple[float, bool]:
@@ -477,9 +488,13 @@ class BenchyardMCPClient:
         try:
             data = self.call_tool("agents_signins", {"workspace": workspace})
         except (AssertionError, RuntimeError, OSError, urllib.error.URLError, TimeoutError):
-            return {"online": True, "signed_in": set(), "exhausted": set(), "preferred_agent": ""}
+            return {
+                "online": True, "signed_in": set(), "exhausted": set(),
+                "healthy_quota": set(), "preferred_agent": "",
+            }
         signed_in: set[str] = set()
         exhausted: set[str] = set()
+        healthy_quota: set[str] = set()
         preferred_agent = ""
         agents = data.get("agents") if isinstance(data, dict) else data
         if isinstance(agents, list):
@@ -496,6 +511,8 @@ class BenchyardMCPClient:
                 _pct, is_exhausted = _extract_plan_usage(entry)
                 if is_exhausted:
                     exhausted.add(name)
+                elif bool(entry.get("signed_in")) and _has_explicit_plan_usage(entry):
+                    healthy_quota.add(name)
                 if name == "cursor" and is_exhausted:
                     cursor_high = True
                 if name == "codex" and bool(entry.get("signed_in")) and not is_exhausted:
@@ -509,6 +526,7 @@ class BenchyardMCPClient:
             "online": online,
             "signed_in": signed_in,
             "exhausted": exhausted,
+            "healthy_quota": healthy_quota,
             "preferred_agent": preferred_agent,
         }
 
@@ -813,6 +831,7 @@ class MothowlOrchestrator:
         self._preferred_agent = ""
         self._signed_in_agents: set[str] = set()
         self._exhausted_agents: set[str] = set()
+        self._runtime_exhausted_until: dict[str, float] = {}
         self._workspace_online = True
         self._last_probe_mono: float | None = None
         self._checked_quiet_sessions: set[str] = set()
@@ -996,6 +1015,7 @@ class MothowlOrchestrator:
                 except Exception as exc:
                     if row["fallback_used"] or not _QUOTA_ERR_RE.search(str(exc)):
                         raise
+                    self._mark_runtime_exhausted(row["agent"])
                     self._queue_quota_retry(client, row, row["agent"])
                     self._start_queued(cfg, client)
                     row = self.store.latest_dispatch(row["dispatch_key"]) or row
@@ -1099,6 +1119,15 @@ class MothowlOrchestrator:
                 started_at=task["dispatched_at"] or task["created_at"],
             )
 
+    def _mark_runtime_exhausted(self, agent: str) -> None:
+        norm = str(agent or "").strip().lower()
+        if not norm:
+            return
+        self._runtime_exhausted_until[norm] = time.monotonic() + _RUNTIME_EXHAUSTED_TTL_S
+        self._exhausted_agents.add(norm)
+        if "cursor" in self._exhausted_agents and "codex" in (self._signed_in_agents - self._exhausted_agents):
+            self._preferred_agent = "codex"
+
     def _refresh_capacity(
         self, workspace: str, client: BenchyardMCPClient, *, force: bool = False,
     ) -> None:
@@ -1112,8 +1141,19 @@ class MothowlOrchestrator:
         self._last_probe_mono = now_mono
         self._workspace_online = bool(probe.get("online", True))
         self._signed_in_agents = set(probe.get("signed_in") or [])
-        self._exhausted_agents = set(probe.get("exhausted") or ())
-        self._preferred_agent = str(probe.get("preferred_agent") or "")
+        healthy_quota = set(probe.get("healthy_quota") or ())
+        for agent in list(self._runtime_exhausted_until):
+            if agent in healthy_quota or self._runtime_exhausted_until[agent] <= now_mono:
+                self._runtime_exhausted_until.pop(agent, None)
+        self._exhausted_agents = set(probe.get("exhausted") or ()) | set(self._runtime_exhausted_until)
+        preferred = str(probe.get("preferred_agent") or "")
+        if (
+            not preferred
+            and "cursor" in self._exhausted_agents
+            and "codex" in (self._signed_in_agents - self._exhausted_agents)
+        ):
+            preferred = "codex"
+        self._preferred_agent = preferred
 
     def _sync_sessions(self, cfg: RunnerSettings, client: BenchyardMCPClient, now: float) -> None:
         by_workspace: dict[str, dict[str, dict[str, Any]]] = {}
@@ -1198,10 +1238,8 @@ class MothowlOrchestrator:
                             error = f"{cur_label} turn ended without an assistant response"
         if quota_error:
             cur_agent = str(listing.get("agent") or row["agent"] or "").lower()
-            if cur_agent == "cursor":
-                self._exhausted_agents.add("cursor")
-                if "codex" in self._signed_in_agents and "codex" not in self._exhausted_agents:
-                    self._preferred_agent = "codex"
+            if cur_agent:
+                self._mark_runtime_exhausted(cur_agent)
             if not row["fallback_used"]:
                 self._checked_quiet_sessions.discard(sid)
                 self._queue_quota_retry(
@@ -1278,7 +1316,6 @@ class MothowlOrchestrator:
             agent, model = self._fallback_agent("antigravity")
         elif (
             agent == "cursor"
-            and not cfg.agent
             and (
                 self._preferred_agent == "codex"
                 or (
@@ -1321,6 +1358,7 @@ class MothowlOrchestrator:
                 last_exc = exc
                 msg = str(exc)
                 if _QUOTA_ERR_RE.search(msg) or _AGENT_UNAVAILABLE_RE.search(msg):
+                    self._mark_runtime_exhausted(use_agent)
                     fb_agent, fb_model = self._fallback_agent(use_agent)
                     self.store.update_dispatch(
                         row["id"], agent=fb_agent, model=fb_model, fallback_used=1,
