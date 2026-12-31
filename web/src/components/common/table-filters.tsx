@@ -133,9 +133,11 @@ export function useTableUrlFilters<K extends string>({
   };
 }
 
-export function tally(values: Iterable<string>): Map<string, number> {
+export function tally(values: Iterable<string | null | undefined>): Map<string, number> {
   const counts = new Map<string, number>();
-  for (const value of values) {
+  for (const raw of values) {
+    if (typeof raw !== "string") continue;
+    const value = raw.trim();
     if (!value) continue;
     counts.set(value, (counts.get(value) ?? 0) + 1);
   }
@@ -148,12 +150,17 @@ export function optionsFromCounts(
   iconOf?: (value: string) => ReactNode,
 ): TableFilterOption[] {
   return [...counts.entries()]
-    .map(([value, count]) => ({
-      value,
-      label: labelOf(value),
-      count,
-      ...(iconOf ? { icon: iconOf(value) } : {}),
-    }))
+    .map(([rawValue, count]) => {
+      const value = String(rawValue);
+      const rawLabel = labelOf(value);
+      const label = typeof rawLabel === "string" ? rawLabel : String(rawLabel ?? value);
+      return {
+        value,
+        label,
+        count,
+        ...(iconOf ? { icon: iconOf(value) } : {}),
+      };
+    })
     .sort((a, b) => a.label.localeCompare(b.label));
 }
 

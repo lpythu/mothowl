@@ -14699,16 +14699,23 @@ function eD({ keys: e, statusKey: t, prefix: n = "", defaultStatus: r = EE }) {
 }
 function tD(e) {
 	let t = /* @__PURE__ */ new Map();
-	for (let n of e) n && t.set(n, (t.get(n) ?? 0) + 1);
+	for (let n of e) {
+		if (typeof n != "string") continue;
+		let e = n.trim();
+		e && t.set(e, (t.get(e) ?? 0) + 1);
+	}
 	return t;
 }
 function nD(e, t = (e) => e, n) {
-	return [...e.entries()].map(([e, r]) => ({
-		value: e,
-		label: t(e),
-		count: r,
-		...n ? { icon: n(e) } : {}
-	})).sort((e, t) => e.label.localeCompare(t.label));
+	return [...e.entries()].map(([e, r]) => {
+		let i = String(e), a = t(i);
+		return {
+			value: i,
+			label: typeof a == "string" ? a : String(a ?? i),
+			count: r,
+			...n ? { icon: n(i) } : {}
+		};
+	}).sort((e, t) => e.label.localeCompare(t.label));
 }
 function rD({ totalCount: e, openOnlyActive: t, emptyLabel: n, onShowAll: r, onReset: i }) {
 	let a = er();
@@ -17363,7 +17370,27 @@ var ok = [
 	"done",
 	"verified"
 ]);
-function lk() {
+function lk(e) {
+	if (typeof e == "string") return e.trim();
+	if (e && typeof e == "object") {
+		let t = typeof e.rule == "string" ? e.rule.trim() : "", n = typeof e.detail == "string" ? e.detail.trim() : typeof e.title == "string" ? e.title.trim() : "";
+		return t && n ? `${t}: ${n}` : n || t;
+	}
+	return "";
+}
+function uk(e) {
+	if (typeof e == "string") return e.trim();
+	if (e && typeof e == "object") {
+		let t = typeof e.rule == "string" ? e.rule.trim() : "";
+		if (t) return t;
+		let n = typeof e.detail == "string" ? e.detail.trim() : "";
+		if (n) return n;
+		let r = typeof e.title == "string" ? e.title.trim() : "";
+		if (r) return r;
+	}
+	return "";
+}
+function dk() {
 	let e = er(), { me: t } = (0, xD.useSession)(), { omni: n, refresh: r, startOptimize: i } = rr(), a = eD({
 		keys: ok,
 		statusKey: "status",
@@ -17374,13 +17401,13 @@ function lk() {
 		prefix: "c_",
 		defaultStatus: EE
 	}), s = (0, p.useMemo)(() => (n?.repo_matrix ?? []).map((e) => {
-		let t = e.policy ?? e.policy_summary, n = t?.issues ?? [], r = Object.entries(t?.rules ?? {}).filter(([, e]) => e === "fail" || e === "warn").map(([e]) => e), i = n.length > 0 || r.length > 0 || e.health_score < 95, a = Array.from(/* @__PURE__ */ new Set([...n, ...r]));
+		let t = e.policy ?? e.policy_summary, n = Array.isArray(t?.issues) ? t.issues : [], r = n.map(lk).filter(Boolean), i = n.map(uk).filter(Boolean), a = Object.entries(t?.rules ?? {}).filter(([, e]) => e === "fail" || e === "warn").map(([e]) => e), o = r.length > 0 || a.length > 0 || e.health_score < 95, s = Array.from(/* @__PURE__ */ new Set([...i, ...a]));
 		return {
 			repo: e,
 			branchKey: e.branch || "—",
-			issues: n,
-			policyKeys: a,
-			statusKey: i ? "drifted" : "compliant"
+			issues: r,
+			policyKeys: s,
+			statusKey: o ? "drifted" : "compliant"
 		};
 	}), [n?.repo_matrix]), c = (0, p.useMemo)(() => s.filter((e) => e.statusKey === "drifted").length, [s]), l = (0, p.useMemo)(() => {
 		let e = a.q.trim().toLowerCase();
@@ -17658,7 +17685,7 @@ function lk() {
 	});
 }
 // src/plugin.tsx
-function uk() {
+function fk() {
 	return /* @__PURE__ */ (0, Y.jsxs)(St.Routes, { children: [
 		/* @__PURE__ */ (0, Y.jsx)(St.Route, {
 			path: "/mothowl",
@@ -17678,7 +17705,7 @@ function uk() {
 		}),
 		/* @__PURE__ */ (0, Y.jsx)(St.Route, {
 			path: "/mothowl/repos",
-			element: /* @__PURE__ */ (0, Y.jsx)(lk, {})
+			element: /* @__PURE__ */ (0, Y.jsx)(dk, {})
 		}),
 		/* @__PURE__ */ (0, Y.jsx)(St.Route, {
 			path: "/mothowl/playbooks",
@@ -17690,7 +17717,7 @@ function uk() {
 		})
 	] });
 }
-function dk() {
+function pk() {
 	let e = er(), { pathname: t } = (0, St.useLocation)(), { setOpenMobile: n } = (0, d.useSidebar)(), { overview: r, agents: i } = rr(), a = r?.pipeline?.open_tasks ?? 0, o = i?.needs_human_count ?? 0, s = (r?.latest_inspection?.unexpected_clusters ?? 0) + (r?.latest_inspection?.expired_clusters ?? 0), c = r?.latest_inspection?.fail_count ?? 0, l = [
 		{
 			to: "/mothowl",
@@ -17761,7 +17788,7 @@ function dk() {
 		]
 	}) }, r.to)) }) })] });
 }
-function fk({ children: e }) {
+function mk({ children: e }) {
 	return /* @__PURE__ */ (0, Y.jsx)(En, { children: /* @__PURE__ */ (0, Y.jsx)(nr, { children: e }) });
 }
-export { uk as Page, fk as Provider, dk as Sidebar };
+export { fk as Page, mk as Provider, pk as Sidebar };
