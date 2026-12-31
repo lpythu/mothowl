@@ -132,6 +132,15 @@ export type OmniSettings = {
   allowlist_repos: string[];
 };
 
+export type PolicyIssue =
+  | string
+  | {
+      rule?: string;
+      priority?: string;
+      detail?: string;
+      title?: string;
+    };
+
 export type RepoSnapshot = {
   repo: string;
   remote_host: string;
@@ -143,11 +152,11 @@ export type RepoSnapshot = {
   health_score: number;
   policy?: {
     rules?: Record<string, string>;
-    issues?: string[];
+    issues?: PolicyIssue[];
   };
   policy_summary?: {
     rules?: Record<string, string>;
-    issues?: string[];
+    issues?: PolicyIssue[];
   };
 };
 

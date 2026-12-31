@@ -15,7 +15,7 @@ import { TableOptionsFilter, type TableFilterOption } from "@/components/common/
 import type { DataTableColumnDef } from "@/components/dashboardblocks/data-table";
 import { useMothowlData } from "../context.tsx";
 import { useT } from "../i18n/index.tsx";
-import type { ReleaseCanary, RepoSnapshot } from "../types.ts";
+import type { PolicyIssue, ReleaseCanary, RepoSnapshot } from "../types.ts";
 import { IconButton, StatusBadge } from "./badges.tsx";
 
 type RepoFilterKey = "branch" | "status" | "policy";
@@ -39,6 +39,35 @@ type CanaryRow = {
   statusNorm: string;
   isOpen: boolean;
 };
+
+function formatPolicyIssue(issue: PolicyIssue): string {
+  if (typeof issue === "string") return issue.trim();
+  if (issue && typeof issue === "object") {
+    const rule = typeof issue.rule === "string" ? issue.rule.trim() : "";
+    const detail =
+      typeof issue.detail === "string"
+        ? issue.detail.trim()
+        : typeof issue.title === "string"
+          ? issue.title.trim()
+          : "";
+    if (rule && detail) return `${rule}: ${detail}`;
+    return detail || rule;
+  }
+  return "";
+}
+
+function policyIssueToken(issue: PolicyIssue): string {
+  if (typeof issue === "string") return issue.trim();
+  if (issue && typeof issue === "object") {
+    const rule = typeof issue.rule === "string" ? issue.rule.trim() : "";
+    if (rule) return rule;
+    const detail = typeof issue.detail === "string" ? issue.detail.trim() : "";
+    if (detail) return detail;
+    const title = typeof issue.title === "string" ? issue.title.trim() : "";
+    if (title) return title;
+  }
+  return "";
+}
 
 function matchesRepoFilter(row: RepoRow, key: RepoFilterKey, value: string): boolean {
   switch (key) {
@@ -101,14 +130,16 @@ export function ReposView() {
     () =>
       (omni?.repo_matrix ?? []).map((repo) => {
         const pol = repo.policy ?? repo.policy_summary;
-        const issues = pol?.issues ?? [];
+        const rawIssues = Array.isArray(pol?.issues) ? pol.issues : [];
+        const issues = rawIssues.map(formatPolicyIssue).filter(Boolean);
+        const issueTokens = rawIssues.map(policyIssueToken).filter(Boolean);
         const rulesEntries = Object.entries(pol?.rules ?? {});
         const failedRuleKeys = rulesEntries
           .filter(([, val]) => val === "fail" || val === "warn")
           .map(([k]) => k);
         const drifted =
           issues.length > 0 || failedRuleKeys.length > 0 || repo.health_score < 95;
-        const policyKeys = Array.from(new Set([...issues, ...failedRuleKeys]));
+        const policyKeys = Array.from(new Set([...issueTokens, ...failedRuleKeys]));
         return {
           repo,
           branchKey: repo.branch || "—",
