@@ -3,6 +3,7 @@
 import base64
 import hashlib
 import json
+import math
 import os
 import re
 import threading
@@ -170,6 +171,70 @@ def sha256_prefixed(data: bytes) -> str:
 
 def _is_strict_int(val: Any) -> bool:
     return isinstance(val, int) and not isinstance(val, bool)
+
+
+def _validate_schema_value(
+    field: str,
+    val: Any,
+    spec: dict[str, Any],
+    *,
+    coerce_query: bool,
+) -> Any:
+    typ = spec.get("type")
+    if typ == "string":
+        if not isinstance(val, str):
+            raise ValueError(f"{field}: must be a string")
+        min_len = spec.get("minLength")
+        max_len = spec.get("maxLength")
+        if min_len is not None and len(val) < int(min_len):
+            raise ValueError(f"{field}: string shorter than minLength")
+        if max_len is not None and len(val) > int(max_len):
+            raise ValueError(f"{field}: string longer than maxLength")
+        return val
+    if typ == "integer":
+        if isinstance(val, bool):
+            raise ValueError(f"{field}: must be an integer")
+        if coerce_query and isinstance(val, str):
+            s = val.strip()
+            if not s or not re.fullmatch(r"-?\d+", s):
+                raise ValueError(f"{field}: must be an integer")
+            val = int(s, 10)
+        elif isinstance(val, float) and math.isfinite(val) and val.is_integer():
+            val = int(val)
+        elif not isinstance(val, int):
+            raise ValueError(f"{field}: must be an integer")
+        minimum = spec.get("minimum")
+        maximum = spec.get("maximum")
+        if minimum is not None and val < int(minimum):
+            raise ValueError(f"{field}: below minimum")
+        if maximum is not None and val > int(maximum):
+            raise ValueError(f"{field}: above maximum")
+        return val
+    if typ == "boolean":
+        if coerce_query and isinstance(val, str):
+            low = val.strip().lower()
+            if low in ("true", "1"):
+                return True
+            if low in ("false", "0"):
+                return False
+            raise ValueError(f"{field}: must be a boolean")
+        if not isinstance(val, bool):
+            raise ValueError(f"{field}: must be a boolean")
+        return val
+    if typ == "array":
+        if not isinstance(val, list):
+            raise ValueError(f"{field}: must be an array")
+        max_items = spec.get("maxItems")
+        if max_items is not None and len(val) > int(max_items):
+            raise ValueError(f"{field}: too many items")
+        item_spec = spec.get("items") or {}
+        if not isinstance(item_spec, dict):
+            item_spec = {}
+        return [
+            _validate_schema_value(f"{field}[{i}]", item, item_spec, coerce_query=coerce_query)
+            for i, item in enumerate(val)
+        ]
+    raise ValueError(f"{field}: unsupported schema type")
 
 
 @dataclass(frozen=True)
@@ -489,13 +554,48 @@ class AcahtiPluginSurface:
             self._draining = False
         self._active = 0
 
+    def get_operation(self, name: str) -> dict[str, Any] | None:
+        for operation in self.base_manifest.get("operations", []):
+            if operation.get("name") == name:
+                return operation
+        return None
+
     def has_rpc_operation(self, name: str) -> bool:
-        return any(
-            operation.get("name") == name
-            and operation.get("method") == "POST"
-            and operation.get("path") == f"/api/plugins/{PLUGIN_ID}/rpc/{name}"
-            for operation in self.base_manifest.get("operations", [])
-        )
+        return self.get_operation(name) is not None
+
+    def validate_operation_args(
+        self,
+        name: str,
+        args: dict[str, Any],
+        *,
+        coerce_query: bool = False,
+    ) -> dict[str, Any]:
+        op = self.get_operation(name)
+        if op is None:
+            raise KeyError(f"Unknown operation: {name}")
+        if not isinstance(args, dict):
+            raise ValueError("args must be an object")
+        schema = op.get("schema") or {}
+        properties = schema.get("properties") or {}
+        if not isinstance(properties, dict):
+            properties = {}
+        required = schema.get("required") or []
+        if schema.get("additionalProperties") is False:
+            unexpected = sorted(k for k in args if k not in properties)
+            if unexpected:
+                raise ValueError(f"Unexpected field(s): {', '.join(unexpected)}")
+        for key in required:
+            if key not in args:
+                raise ValueError(f"Missing required field: {key}")
+        clean: dict[str, Any] = {}
+        for key, val in args.items():
+            if key not in properties:
+                continue
+            prop = properties[key]
+            if not isinstance(prop, dict):
+                prop = {}
+            clean[key] = _validate_schema_value(key, val, prop, coerce_query=coerce_query)
+        return clean
 
     def _load_admitted_release(self) -> ReleaseIdentity | None:
         if self.store is not None:
