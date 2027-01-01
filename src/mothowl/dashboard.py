@@ -1,6 +1,7 @@
 """Threaded REST, OpenAPI 3.1, and Web Console server for Mothowl (/motou/)."""
 
 import datetime
+import hashlib
 import hmac
 import http.cookies
 import http.server
@@ -214,6 +215,17 @@ def _build_instances_matrix(
     return out
 
 
+def _parse_plugin_query(query: str, *, alias_limit_to_page_size: bool = False) -> dict[str, str]:
+    qs = urllib.parse.parse_qs(query, keep_blank_values=True)
+    for k, values in qs.items():
+        if len(values) > 1:
+            raise ValueError(f"{k}: duplicate query parameter")
+    raw_qs = {k: values[0] for k, values in qs.items()}
+    if alias_limit_to_page_size and "page_size" not in raw_qs and "limit" in raw_qs:
+        raw_qs["page_size"] = raw_qs.pop("limit")
+    return raw_qs
+
+
 def build_openapi_spec() -> dict[str, Any]:
     """Return an OpenAPI 3.1 document compatible with Rungent and external MCP adapters."""
     def op(summary: str, method: str, tag: str) -> dict[str, Any]:
@@ -224,7 +236,7 @@ def build_openapi_spec() -> dict[str, Any]:
             "responses": {"200": {"description": "OK"}},
         }
 
-    return {
+    spec = {
         "openapi": "3.1.0",
         "info": {
             "title": "Mothowl (/motou/) Lifecycle Dashboard API",
@@ -285,6 +297,12 @@ def build_openapi_spec() -> dict[str, Any]:
             "/api/schedules/{id}/run": {"post": op("Trigger a Benchyard patrol schedule on demand", "POST", "schedules")},
         },
     }
+    for op_def in AcahtiPluginSurface().base_manifest.get("operations", []):
+        name = op_def["name"]
+        desc = str(op_def.get("description") or f"Execute {name}")
+        spec["paths"].setdefault(f"/api/plugins/mothowl/rpc/{name}", {"post": op(desc, "POST", "plugin")})
+        spec["paths"].setdefault(f"/rpc/{name}", {"post": op(desc, "POST", "plugin")})
+    return spec
 
 
 def run_inspection_into_store(
@@ -928,62 +946,90 @@ class DashboardApp:
         limit = max(1, min(100, int(page_size or 20)))
         offset = max(0, (max(1, int(page or 1)) - 1) * limit)
         hits: list[dict[str, Any]] = []
+        seen_ids: set[str] = set()
 
         def matches(*fields: Any) -> bool:
             return not q or any(q in str(f or "").lower() for f in fields)
+
+        def append_hit(
+            kind: str,
+            id_val: Any,
+            title_val: Any,
+            url_val: Any,
+            excerpt_val: Any,
+        ) -> None:
+            def nonempty(val: Any, default: str) -> str:
+                text = str(val if val is not None else "").strip()
+                return text if text else default
+
+            title = nonempty(title_val, "Mothowl")
+            url = nonempty(url_val, "/mothowl")
+            excerpt = nonempty(excerpt_val, "—")
+            digest = hashlib.sha256(f"{kind}\0{title}\0{url}\0{excerpt}".encode("utf-8")).hexdigest()[:16]
+            hit_id = nonempty(id_val, f"mothowl:{kind}:{digest}")
+            if hit_id in seen_ids:
+                return
+            seen_ids.add(hit_id)
+            hits.append(
+                {
+                    "type": "mothowl",
+                    "id": hit_id,
+                    "title": title,
+                    "url": url,
+                    "excerpt": excerpt,
+                }
+            )
 
         for task in self.store.list_tasks(limit=120):
             if matches(task.get("ref"), task.get("title"), task.get("target"), task.get("category"), task.get("detail")):
                 task_ref = str(task.get("ref") or f"MO-{task.get('id')}")
                 sid = str(task.get("session_id") or "").strip()
                 target_url = "/mothowl/agents" if sid else "/mothowl"
-                hits.append(
-                    {
-                        "type": "mothowl",
-                        "id": str(task.get("dedup_key") or task.get("id")),
-                        "title": f"[{task_ref}] {task.get('title')}",
-                        "url": target_url,
-                        "excerpt": f"{task.get('autonomy_level')} · {task.get('target')} · {str(task.get('detail') or '')[:140]}",
-                    }
+                tid = task.get("id")
+                dedup_key = str(task.get("dedup_key") or "").strip()
+                raw_id = f"task:{tid}" if tid not in (None, "") else (f"task:{dedup_key}" if dedup_key else "")
+                append_hit(
+                    "task",
+                    raw_id,
+                    f"[{task_ref}] {task.get('title')}",
+                    target_url,
+                    f"{task.get('autonomy_level')} · {task.get('target')} · {str(task.get('detail') or '')[:140]}",
                 )
 
         latest = self.store.latest_inspection()
         if latest:
             for c in (latest.get("report") or {}).get("cases") or []:
                 if matches(c.get("id"), c.get("title"), c.get("summary"), c.get("error"), c.get("group")):
-                    hits.append(
-                        {
-                            "type": "mothowl",
-                            "id": str(c.get("id") or ""),
-                            "title": f"[Probe] {c.get('title')}",
-                            "url": "/mothowl/probes",
-                            "excerpt": f"{c.get('status')} · {c.get('summary') or c.get('error')}",
-                        }
+                    cid = str(c.get("id") or "").strip()
+                    append_hit(
+                        "probe",
+                        f"probe:{cid}" if cid else "",
+                        f"[Probe] {c.get('title')}",
+                        "/mothowl/probes",
+                        f"{c.get('status')} · {c.get('summary') or c.get('error')}",
                     )
             noise_ev = (latest.get("findings") or {}).get("noise_evaluation") or {}
             for bucket in ("unexpected", "expired", "suppressed"):
                 for cl in noise_ev.get(bucket) or []:
                     if matches(cl.get("app"), cl.get("fingerprint"), cl.get("template"), cl.get("ticket")):
-                        hits.append(
-                            {
-                                "type": "mothowl",
-                                "id": str(cl.get("fingerprint") or ""),
-                                "title": f"[Log:{bucket}] {cl.get('app')} ({cl.get('count', 0)}x)",
-                                "url": "/mothowl/logs",
-                                "excerpt": str(cl.get("template") or cl.get("sample") or "")[:140],
-                            }
+                        fp = str(cl.get("fingerprint") or "").strip()
+                        append_hit(
+                            f"log:{bucket}",
+                            f"log:{bucket}:{fp}" if fp else "",
+                            f"[Log:{bucket}] {cl.get('app')} ({cl.get('count', 0)}x)",
+                            "/mothowl/logs",
+                            str(cl.get("template") or cl.get("sample") or "")[:140],
                         )
 
         for repo in self.store.list_repo_snapshots():
             if matches(repo.get("repo"), repo.get("branch"), repo.get("remote_host"), repo.get("head_subject")):
-                hits.append(
-                    {
-                        "type": "mothowl",
-                        "id": f"repo:{repo.get('repo')}",
-                        "title": f"[Repo] {repo.get('repo')} ({repo.get('branch')})",
-                        "url": "/mothowl/repos",
-                        "excerpt": f"health={repo.get('health_score')} · {repo.get('head_subject')}",
-                    }
+                rname = str(repo.get("repo") or "").strip()
+                append_hit(
+                    "repo",
+                    f"repo:{rname}" if rname else "",
+                    f"[Repo] {repo.get('repo')} ({repo.get('branch')})",
+                    "/mothowl/repos",
+                    f"health={repo.get('health_score')} · {repo.get('head_subject')}",
                 )
 
         paged = hits[offset : offset + limit]
@@ -1004,30 +1050,50 @@ class DashboardApp:
             return self.orchestrator.list_agents(limit=limit)
         return None
 
-    def dispatch_rpc(self, actor: AcahtiActor, op: str, args: dict[str, Any]) -> dict[str, Any]:
+    def dispatch_rpc(
+        self,
+        actor: AcahtiActor,
+        op: str,
+        args: dict[str, Any],
+        *,
+        coerce_query: bool = False,
+    ) -> dict[str, Any]:
+        clean = self.plugin.validate_operation_args(op, args, coerce_query=coerce_query)
+        if op == "mothowl_search":
+            return self.search(
+                clean["q"],
+                page=int(clean.get("page", 1)),
+                page_size=int(clean.get("page_size", 20)),
+            )
+        if op == "mothowl_agents_list":
+            return self.orchestrator.list_agents(limit=int(clean.get("limit", 40)))
+        if op == "mothowl_attention":
+            return self.orchestrator.attention()
+        if op == "mothowl_item_runs":
+            return self.orchestrator.item_runs()
         if op == "mothowl_overview":
             return self.overview()
         if op == "mothowl_logs_drilldown":
             return self.drilldown_logs(
-                app_name=str(args.get("app") or ""),
-                around_ts=int(args["around_ts"]) if args.get("around_ts") is not None else None,
-                window_s=int(args.get("window_s") or 120),
+                app_name=clean["app"],
+                around_ts=clean.get("around_ts"),
+                window_s=int(clean.get("window_s", 120)),
             )
         if op == "mothowl_repos_drift":
-            return self.repos_drift(only_drifted=bool(args.get("only_drifted", False)))
+            return self.repos_drift(only_drifted=bool(clean.get("only_drifted", False)))
         if op == "mothowl_inspect_trigger":
             if not actor.admin:
                 raise PermissionError("admin required to trigger inspection")
             return self.trigger_inspect_async(push_dash=False)
         if op == "mothowl_guard_check":
-            action = str(args.get("action") or "").strip()
+            action = clean["action"].strip()
             if not action:
                 raise ValueError("action is required")
             return classify_action(action).to_dict()
         if op == "mothowl_item_dispatch":
             if not actor.admin:
                 raise PermissionError("admin required to dispatch an item")
-            return self.orchestrator.dispatch_item(args)
+            return self.orchestrator.dispatch_item(clean)
         raise KeyError(f"Unknown operation: {op}")
 
 
@@ -1238,7 +1304,12 @@ def _make_handler(app: DashboardApp) -> type[http.server.BaseHTTPRequestHandler]
                 self._send_json(200, app.plugin.lifecycle_status(), ph)
                 return
             if path.startswith("/lifecycle/"):
-                actor = self._verify_plugin_actor(path, b"")
+                try:
+                    raw_body = self._read_raw_body()
+                except ValueError as exc:
+                    self._send_bytes(400, str(exc).encode("utf-8"), "text/plain; charset=utf-8", ph)
+                    return
+                actor = self._verify_plugin_actor(path, raw_body)
                 if actor is None:
                     return
                 if not actor.admin:
@@ -1250,7 +1321,12 @@ def _make_handler(app: DashboardApp) -> type[http.server.BaseHTTPRequestHandler]
                 self._send_bytes(404, b"not found", "text/plain; charset=utf-8", ph)
                 return
             if path.startswith("/api/plugins/mothowl/"):
-                actor = self._verify_plugin_actor(path, b"")
+                try:
+                    raw_body = self._read_raw_body()
+                except ValueError as exc:
+                    self._send_json(400, {"error": str(exc)}, ph)
+                    return
+                actor = self._verify_plugin_actor(path, raw_body)
                 if actor is None:
                     return
                 if not app.plugin.enter_request():
@@ -1258,14 +1334,21 @@ def _make_handler(app: DashboardApp) -> type[http.server.BaseHTTPRequestHandler]
                     return
                 try:
                     qs = urllib.parse.parse_qs(parsed_url.query)
-                    if path == "/api/plugins/mothowl/search":
-                        q = (qs.get("q") or [""])[0]
-                        page = int((qs.get("page") or ["1"])[0] or 1)
-                        page_size = int((qs.get("page_size") or qs.get("limit") or ["20"])[0] or 20)
-                        self._send_json(200, app.search(q, page=page, page_size=page_size), ph)
-                        return
-                    if path == "/api/plugins/mothowl/overview":
-                        self._send_json(200, app.overview(), ph)
+                    get_op_routes = {
+                        "/api/plugins/mothowl/search": "mothowl_search",
+                        "/api/plugins/mothowl/overview": "mothowl_overview",
+                        "/api/plugins/mothowl/agents": "mothowl_agents_list",
+                        "/api/plugins/mothowl/attention": "mothowl_attention",
+                        "/api/plugins/mothowl/items/runs": "mothowl_item_runs",
+                    }
+                    if path in get_op_routes:
+                        op_name = get_op_routes[path]
+                        raw_qs = _parse_plugin_query(
+                            parsed_url.query,
+                            alias_limit_to_page_size=(path == "/api/plugins/mothowl/search"),
+                        )
+                        res = app.dispatch_rpc(actor, op_name, raw_qs, coerce_query=True)
+                        self._send_json(200, res, ph)
                         return
                     if path == "/api/plugins/mothowl/playbooks":
                         self._send_json(200, app.list_playbooks(), ph)
@@ -1283,6 +1366,10 @@ def _make_handler(app: DashboardApp) -> type[http.server.BaseHTTPRequestHandler]
                         self._send_json(200, dispatches, ph)
                         return
                     self._send_json(404, {"error": "not found"}, ph)
+                except PermissionError as exc:
+                    self._send_json(403, {"error": str(exc)}, ph)
+                except KeyError as exc:
+                    self._send_json(404, {"error": str(exc)}, ph)
                 except ValueError as exc:
                     self._send_json(400, {"error": str(exc)}, ph)
                 except Exception as exc:
@@ -1409,11 +1496,7 @@ def _make_handler(app: DashboardApp) -> type[http.server.BaseHTTPRequestHandler]
                         self._send_json(200, app.trigger_omni_sync_async(), ph)
                         return
                     if path == "/api/plugins/mothowl/logs/drilldown":
-                        res = app.drilldown_logs(
-                            app_name=str(body.get("app") or ""),
-                            around_ts=int(body["around_ts"]) if body.get("around_ts") is not None else None,
-                            window_s=int(body.get("window_s") or 120),
-                        )
+                        res = app.dispatch_rpc(actor, "mothowl_logs_drilldown", body)
                         self._send_json(200, res, ph)
                         return
                     if path == "/api/plugins/mothowl/runner/test":

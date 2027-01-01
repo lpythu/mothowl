@@ -166,7 +166,7 @@ class AcahtiPluginTests(unittest.TestCase):
         self.assertEqual(parsed["contract_version"], 3)
         self.assertEqual(parsed["navigation"][0]["icon"], "owl")
         self.assertEqual(parsed["navigation"][0]["group"], "engineering")
-        self.assertEqual(__version__, "0.13.6")
+        self.assertEqual(__version__, "0.13.7")
         route_prefixes = {route["prefix"] for route in parsed["routes"]}
         self.assertIn("/api/plugins/mothowl/playbooks", route_prefixes)
 
@@ -184,9 +184,10 @@ class AcahtiPluginTests(unittest.TestCase):
         for operation in parsed["operations"]:
             path, method = operation["path"], operation["method"]
             self.assertTrue(any(path == route or path.startswith(route + "/") for route in public_routes))
-            if method == "POST":
-                self.assertTrue(surface.has_rpc_operation(operation["name"]))
-            else:
+            self.assertTrue(surface.has_rpc_operation(operation["name"]))
+            self.assertIn("post", paths[f"/api/plugins/mothowl/rpc/{operation['name']}"])
+            self.assertIn("post", paths[f"/rpc/{operation['name']}"])
+            if method == "GET":
                 self.assertIn("get", paths[path])
         for path in ("/api/plugins/mothowl/attention", "/api/plugins/mothowl/items/runs"):
             self.assertIn(path, public_routes)
@@ -457,6 +458,273 @@ class AcahtiPluginTests(unittest.TestCase):
                 tok_m = _sign_assertion(seed=seed, pub=pub, issuer=issuer, audience=origin, method="POST", uri=mute_uri, body=mute_body)
                 with urllib.request.urlopen(urllib.request.Request(f"{base}{mute_uri}", data=mute_body, method="POST", headers={ASSERTION_HEADER: tok_m, "Content-Type": "application/json"})) as r:
                     self.assertEqual(json.loads(r.read().decode("utf-8"))["muted_days"], 7)
+            finally:
+                srv.shutdown()
+                srv.server_close()
+                app.store.close()
+
+    def test_contract_v3_unified_rpc_schema_and_parity(self) -> None:
+        pub, seed = _ed25519_keypair(bytes.fromhex("22" * 32))
+        issuer = "https://acahti.example.com"
+        origin = "https://mothowl.example.com"
+        clean_env = {
+            k: v
+            for k, v in os.environ.items()
+            if k not in ("ACAHTI_ROOT_URL", "ACAHTI_TOKEN", "MOTHOWL_RUNNER_TOKEN")
+        }
+        with mock.patch.dict(os.environ, clean_env, clear=True), tempfile.TemporaryDirectory() as tmp:
+            tdir = Path(tmp)
+            manifest = tdir / "fleet.json"
+            manifest.write_text(json.dumps({"env": "test", "probes": []}), encoding="utf-8")
+            app = DashboardApp(
+                manifest,
+                state_db=tdir / "state.db",
+                runner_config=tdir / "runner.json",
+                out_dir=tdir / "out",
+            )
+            surface = AcahtiPluginSurface(
+                store=app.store,
+                origin=origin,
+                issuer=issuer,
+                issuer_key_b64url=_b64u(pub),
+                version=__version__,
+            )
+            app.plugin = surface
+            app.store.upsert_governed_task(
+                dedup_key="tls:edge.example.com",
+                stage="optimize",
+                category="tls",
+                priority="P2",
+                autonomy_level="L2_GITOPS_PR",
+                target="edge.example.com",
+                title="TLS cert expires in 14d",
+                detail="Renew certificate before expiry",
+            )
+            srv = create_server(app, host="127.0.0.1", port=0)
+            port = srv.server_address[1]
+            threading.Thread(target=srv.serve_forever, daemon=True).start()
+            base = f"http://127.0.0.1:{port}"
+
+            def rpc_post(
+                op: str,
+                body: dict[str, object] | None = None,
+                *,
+                admin: bool = True,
+                prefix: str = "/rpc/",
+            ) -> tuple[int, dict]:
+                uri = f"{prefix}{op}"
+                raw = json.dumps(body if body is not None else {}).encode("utf-8")
+                tok = _sign_assertion(
+                    seed=seed, pub=pub, issuer=issuer, audience=origin,
+                    method="POST", uri=uri, body=raw, admin=admin,
+                )
+                req = urllib.request.Request(
+                    f"{base}{uri}",
+                    data=raw,
+                    method="POST",
+                    headers={ASSERTION_HEADER: tok, "Content-Type": "application/json"},
+                )
+                try:
+                    with urllib.request.urlopen(req) as resp:
+                        return resp.status, json.loads(resp.read().decode("utf-8"))
+                except urllib.error.HTTPError as err:
+                    payload = json.loads(err.read().decode("utf-8"))
+                    return err.code, payload
+
+            def plugin_post(uri: str, body: dict[str, object] | None = None, *, admin: bool = True) -> tuple[int, dict]:
+                raw = json.dumps(body if body is not None else {}).encode("utf-8")
+                tok = _sign_assertion(
+                    seed=seed, pub=pub, issuer=issuer, audience=origin,
+                    method="POST", uri=uri, body=raw, admin=admin,
+                )
+                req = urllib.request.Request(
+                    f"{base}{uri}",
+                    data=raw,
+                    method="POST",
+                    headers={ASSERTION_HEADER: tok, "Content-Type": "application/json"},
+                )
+                try:
+                    with urllib.request.urlopen(req) as resp:
+                        return resp.status, json.loads(resp.read().decode("utf-8"))
+                except urllib.error.HTTPError as err:
+                    payload = json.loads(err.read().decode("utf-8"))
+                    return err.code, payload
+
+            def plugin_get(uri: str, *, admin: bool = True) -> tuple[int, dict]:
+                tok = _sign_assertion(
+                    seed=seed, pub=pub, issuer=issuer, audience=origin,
+                    method="GET", uri=uri, admin=admin,
+                )
+                req = urllib.request.Request(f"{base}{uri}", headers={ASSERTION_HEADER: tok})
+                try:
+                    with urllib.request.urlopen(req) as resp:
+                        return resp.status, json.loads(resp.read().decode("utf-8"))
+                except urllib.error.HTTPError as err:
+                    payload = json.loads(err.read().decode("utf-8"))
+                    return err.code, payload
+
+            try:
+                manifest_ops = {op["name"] for op in surface.build_descriptor()["operations"]}
+                self.assertEqual(len(manifest_ops), 10)
+
+                for prefix in ("/rpc/", "/api/plugins/mothowl/rpc/"):
+                    for op in (
+                        "mothowl_overview",
+                        "mothowl_agents_list",
+                        "mothowl_attention",
+                        "mothowl_item_runs",
+                        "mothowl_repos_drift",
+                    ):
+                        code, _payload = rpc_post(op, prefix=prefix)
+                        self.assertEqual(code, 200, f"{prefix}{op}")
+
+                    code, guard = rpc_post("mothowl_guard_check", {"action": "raw_sql_write"}, prefix=prefix)
+                    self.assertEqual(code, 200)
+                    self.assertEqual(guard["level"], "BLOCKED")
+
+                    code, search_alias = rpc_post(
+                        "mothowl_search",
+                        {"q": "tls", "page": 1.0, "page_size": 10},
+                        prefix=prefix,
+                    )
+                    self.assertEqual(code, 200, f"{prefix}mothowl_search")
+                    self.assertGreaterEqual(search_alias["total"], 1)
+
+                    with mock.patch.object(
+                        app,
+                        "drilldown_logs",
+                        return_value={"app": "nonexistent-app", "around_ts": 1, "window_s": 120, "lines": []},
+                    ):
+                        code, _ = rpc_post("mothowl_logs_drilldown", {"app": "nonexistent-app"}, prefix=prefix)
+                        self.assertEqual(code, 200, f"{prefix}mothowl_logs_drilldown")
+
+                    code, _ = rpc_post("mothowl_inspect_trigger", admin=False, prefix=prefix)
+                    self.assertEqual(code, 403, f"{prefix}mothowl_inspect_trigger non-admin")
+
+                    with mock.patch.object(app, "trigger_inspect_async", return_value={"ok": True, "scanning": True}):
+                        code, tr = rpc_post("mothowl_inspect_trigger", admin=True, prefix=prefix)
+                        self.assertEqual(code, 200, f"{prefix}mothowl_inspect_trigger")
+                        self.assertTrue(tr["scanning"])
+
+                    dispatch_body = {"item_id": 7, "title": "test"}
+                    code, _ = rpc_post("mothowl_item_dispatch", dispatch_body, admin=False, prefix=prefix)
+                    self.assertEqual(code, 403, f"{prefix}mothowl_item_dispatch non-admin")
+
+                    with mock.patch.object(
+                        app.orchestrator,
+                        "dispatch_item",
+                        return_value={"run": {"session_id": "s-mock"}},
+                    ):
+                        code, dispatched = rpc_post("mothowl_item_dispatch", dispatch_body, admin=True, prefix=prefix)
+                        self.assertEqual(code, 200, f"{prefix}mothowl_item_dispatch")
+                        self.assertEqual(dispatched["run"]["session_id"], "s-mock")
+
+                code, search_rpc = rpc_post(
+                    "mothowl_search",
+                    {"q": "tls", "page": 1, "page_size": 10},
+                )
+                self.assertEqual(code, 200)
+
+                code, _ = plugin_get("/api/plugins/mothowl/overview")
+                self.assertEqual(code, 200)
+                code, _ = plugin_get("/api/plugins/mothowl/overview?extra=")
+                self.assertEqual(code, 400)
+
+                code, _ = plugin_post("/api/plugins/mothowl/logs/drilldown", {"app": ""})
+                self.assertEqual(code, 400)
+
+                uri_get = "/api/plugins/mothowl/search?q=tls&page=1&page_size=10"
+                code, search_get = plugin_get(uri_get)
+                self.assertEqual(code, 200)
+                self.assertEqual(search_get["total"], search_rpc["total"])
+                self.assertEqual(search_get["items"], search_rpc["items"])
+
+                uri_limit = "/api/plugins/mothowl/search?q=tls&limit=10"
+                code, search_limit = plugin_get(uri_limit)
+                self.assertEqual(code, 200)
+                self.assertEqual(search_limit["items"], search_rpc["items"])
+
+                for hit in search_rpc["items"]:
+                    for field in ("id", "title", "url", "excerpt"):
+                        self.assertIsInstance(hit[field], str)
+                        self.assertTrue(hit[field].strip(), field)
+                    self.assertEqual(hit["type"], "mothowl")
+
+                for bad_body in (
+                    {"q": "tls", "page": None},
+                    {"q": "tls", "extra": 1},
+                    {"q": ""},
+                    {"q": None},
+                    {"q": "tls", "page": 0},
+                    {"q": "tls", "page": 1.5},
+                    {"q": "tls", "page_size": 101},
+                    {"q": "tls", "page": True},
+                ):
+                    code, _err = rpc_post("mothowl_search", bad_body)
+                    self.assertEqual(code, 400, bad_body)
+
+                for bad_query in (
+                    "/api/plugins/mothowl/search?q=tls&page=abc",
+                    "/api/plugins/mothowl/search?q=tls&page=",
+                    "/api/plugins/mothowl/search?q=tls&extra=",
+                    "/api/plugins/mothowl/search?q=tls&page=1&page=2",
+                    "/api/plugins/mothowl/search?q=tls&limit=5&page_size=5",
+                ):
+                    code, _ = plugin_get(bad_query)
+                    self.assertEqual(code, 400, bad_query)
+
+                code, _err = rpc_post("nonexistent_op")
+                self.assertEqual(code, 404)
+
+                # Verify distinct IDs when tasks share a dedup_key and duplicate log fingerprints are deduplicated.
+                tid_closed = app.store.upsert_governed_task(
+                    dedup_key="tls:recur.example.com",
+                    stage="optimize",
+                    category="tls",
+                    priority="P2",
+                    autonomy_level="L2_GITOPS_PR",
+                    target="recur.example.com",
+                    title="TLS cert recurrence 1",
+                    detail="Initial expiry alert",
+                )
+                app.store.update_task(tid_closed, runner_status="done")
+                app.store.upsert_governed_task(
+                    dedup_key="tls:recur.example.com",
+                    stage="optimize",
+                    category="tls",
+                    priority="P2",
+                    autonomy_level="L2_GITOPS_PR",
+                    target="recur.example.com",
+                    title="TLS cert recurrence 2",
+                    detail="Recurring expiry alert",
+                )
+                with mock.patch.object(
+                    app.store,
+                    "latest_inspection",
+                    return_value={
+                        "report": {"cases": []},
+                        "findings": {
+                            "noise_evaluation": {
+                                "unexpected": [
+                                    {"app": "api", "fingerprint": "dup-fp", "count": 2, "template": "boom"},
+                                    {"app": "api", "fingerprint": "dup-fp", "count": 2, "template": "boom"},
+                                ],
+                                "expired": [],
+                                "suppressed": [],
+                            }
+                        },
+                    },
+                ):
+                    code, task_search = rpc_post("mothowl_search", {"q": "recur.example.com"})
+                    self.assertEqual(code, 200)
+                    task_ids = [h["id"] for h in task_search["items"]]
+                    self.assertEqual(len(task_ids), 2)
+                    self.assertEqual(len(set(task_ids)), 2)
+
+                    code, log_search = rpc_post("mothowl_search", {"q": "dup-fp"})
+                    self.assertEqual(code, 200)
+                    self.assertEqual(len(log_search["items"]), 1)
+                    self.assertEqual(log_search["items"][0]["id"], "log:unexpected:dup-fp")
             finally:
                 srv.shutdown()
                 srv.server_close()
