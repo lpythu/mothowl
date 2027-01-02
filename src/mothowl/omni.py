@@ -371,20 +371,90 @@ class OmniEngine:
         if self._sse is not None:
             self._sse.stop()
 
-    def _current_baseline(self) -> dict[str, Any]:
+    def _inspection_repo_fail_count(
+        self,
+        repo: str,
+        latest: dict[str, Any] | None,
+        *,
+        known_repos: set[str] | None = None,
+    ) -> int:
+        """Count failed inspection cases whose routing resolves to the given repo."""
+        if not latest:
+            return 0
+        report = latest.get("report") if isinstance(latest.get("report"), dict) else {}
+        cases = report.get("cases") or []
+        if not cases:
+            return int(latest.get("fail_count") or 0)
+        known = known_repos or {str(r["repo"]) for r in self.store.list_repo_snapshots()}
+        repo_l = str(repo or "").strip().lower()
+        if not repo_l:
+            return 0
+        count = 0
+        for case in cases:
+            if not isinstance(case, dict) or case.get("status") != "fail":
+                continue
+            cid = str(case.get("id") or "")
+            group = str(case.get("group") or "")
+            cat = "compute" if group == "compute" else ("log-fingerprint" if group == "logs" else "probe")
+            target = cid.removeprefix("mothowl:")
+            routed = resolve_target_route(target, cat, self.manifest, known)
+            if str(routed.get("repo") or "").strip().lower() == repo_l:
+                count += 1
+        return count
+
+    def _scoped_unexpected_fps(
+        self,
+        repo: str,
+        latest: dict[str, Any],
+        known_repos: set[str],
+    ) -> list[str]:
+        """Unexpected SLS fingerprints routed to repo (matches evaluate_canaries log scoping)."""
+        repo_l = str(repo or "").strip().lower()
+        unexpected_clusters = (
+            (latest.get("findings") or {}).get("noise_evaluation") or {}
+        ).get("unexpected") or []
+        fps: list[str] = []
+        for cl in unexpected_clusters:
+            if not isinstance(cl, dict) or not cl.get("fingerprint"):
+                continue
+            routed = resolve_target_route(
+                str(cl.get("app") or ""), "log-fingerprint", self.manifest, known_repos
+            )
+            if str(routed.get("repo") or "").strip().lower() != repo_l:
+                continue
+            fps.append(str(cl["fingerprint"]))
+        return sorted(set(fps))
+
+    def _current_baseline(self, repo: str | None = None) -> dict[str, Any]:
         latest = self.store.latest_inspection()
         if not latest:
             return {"initialized": False, "fail_count": 0, "unexpected_fps": []}
-        ev = (latest.get("findings") or {}).get("noise_evaluation") or {}
-        fps = [
-            str(c.get("fingerprint") or "")
-            for c in (ev.get("unexpected") or [])
-            if isinstance(c, dict) and c.get("fingerprint")
-        ]
+        known_repos = {str(r["repo"]) for r in self.store.list_repo_snapshots()}
+        if repo:
+            fail_count = self._inspection_repo_fail_count(repo, latest, known_repos=known_repos)
+            if known_repos:
+                fps = self._scoped_unexpected_fps(repo, latest, known_repos)
+            else:
+                ev = (latest.get("findings") or {}).get("noise_evaluation") or {}
+                fps = [
+                    str(c.get("fingerprint") or "")
+                    for c in (ev.get("unexpected") or [])
+                    if isinstance(c, dict) and c.get("fingerprint")
+                ]
+                fps = sorted(set(fps))
+        else:
+            ev = (latest.get("findings") or {}).get("noise_evaluation") or {}
+            fps = [
+                str(c.get("fingerprint") or "")
+                for c in (ev.get("unexpected") or [])
+                if isinstance(c, dict) and c.get("fingerprint")
+            ]
+            fps = sorted(set(fps))
+            fail_count = int(latest.get("fail_count") or 0)
         return {
             "initialized": True,
-            "fail_count": int(latest.get("fail_count") or 0),
-            "unexpected_fps": sorted(set(fps)),
+            "fail_count": fail_count,
+            "unexpected_fps": fps,
         }
 
     def register_release_canary(self, repo: str, tag_or_sha: str) -> int:
@@ -396,13 +466,13 @@ class OmniEngine:
             repo=repo,
             tag_or_sha=tag_or_sha,
             check_after=check_after,
-            baseline=self._current_baseline(),
+            baseline=self._current_baseline(repo),
         )
 
     def evaluate_canaries(self) -> list[dict[str, Any]]:
         now_iso = _utc_now().isoformat()
-        cur = self._current_baseline()
         latest = self.store.latest_inspection()
+        cur = self._current_baseline() if latest else {"initialized": False, "fail_count": 0, "unexpected_fps": []}
         known_repos = {str(r["repo"]) for r in self.store.list_repo_snapshots()}
         unexpected_clusters = ((latest or {}).get("findings") or {}).get("noise_evaluation", {}).get("unexpected") or []
         results: list[dict[str, Any]] = []
@@ -451,7 +521,12 @@ class OmniEngine:
             else:
                 cur_fps = set(cur["unexpected_fps"])
             new_fps = sorted(cur_fps - base_fps)
-            fail_delta = int(cur["fail_count"]) - base_fail
+            cur_repo_fail = (
+                self._inspection_repo_fail_count(str(c["repo"]), latest, known_repos=known_repos)
+                if latest
+                else 0
+            )
+            fail_delta = int(cur_repo_fail) - base_fail
             if fail_delta > 0 or new_fps:
                 verdict = {
                     "fail_delta": fail_delta,
