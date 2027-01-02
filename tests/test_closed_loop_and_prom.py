@@ -211,6 +211,106 @@ class ClosedLoopAndPromTests(unittest.TestCase):
             finally:
                 store.close()
 
+    def test_canary_fail_delta_is_repo_scoped_not_fleet_wide(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            store = LifecycleStore(Path(tmp) / "state.db")
+            manifest = {
+                "omni": {"canary_window_s": 30},
+                "routing": {
+                    "target_repo_map": {"kunzhiyuan-web": "cluster", "mc-csl": "mc-csl"},
+                    "default_infra_repo": "cluster",
+                    "repo_project_map": {"mc-csl": "modelcamp", "cluster": "platform"},
+                },
+            }
+            orch = MothowlOrchestrator(store, manifest)
+            omni = OmniEngine(store, orch, manifest)
+            try:
+                store.upsert_repo_snapshot(
+                    {
+                        "repo": "mc-csl",
+                        "path": "/repos/mc-csl",
+                        "remote_host": "",
+                        "branch": "test",
+                        "head_sha": "abc",
+                        "head_subject": "",
+                        "dirty": False,
+                        "latest_tag": "v1.0.0",
+                        "ci_present": True,
+                    }
+                )
+                store.upsert_repo_snapshot(
+                    {
+                        "repo": "cluster",
+                        "path": "/repos/cluster",
+                        "remote_host": "",
+                        "branch": "main",
+                        "head_sha": "def",
+                        "head_subject": "",
+                        "dirty": False,
+                        "latest_tag": "",
+                        "ci_present": True,
+                    }
+                )
+                store.record_inspection(
+                    {
+                        "env": "bj-test",
+                        "status": "fail",
+                        "summary": {"pass": 9, "fail": 1, "skip": 0},
+                        "cases": [
+                            {
+                                "id": "mothowl:probe-kunzhiyuan-web",
+                                "title": "Probe kunzhiyuan-web",
+                                "status": "fail",
+                                "group": "probe-bj-test",
+                                "error": "TLS horizon",
+                                "metrics": {},
+                            }
+                        ],
+                    },
+                    {"volumes": [], "clusters": [], "noise_evaluation": {"unexpected": [], "suppressed": [], "expired": []}},
+                    stamp="20270102-043000",
+                )
+                omni.register_release_canary("mc-csl", "v1.20.20")
+                with store._lock:
+                    store._conn.execute(
+                        "UPDATE release_canaries SET check_after='2020-01-01T00:00:00+00:00'"
+                    )
+                    store._conn.commit()
+                store.record_inspection(
+                    {
+                        "env": "bj-test",
+                        "status": "fail",
+                        "summary": {"pass": 5, "fail": 5, "skip": 0},
+                        "cases": [
+                            {
+                                "id": "mothowl:probe-kunzhiyuan-web",
+                                "title": "Probe kunzhiyuan-web",
+                                "status": "fail",
+                                "group": "probe-bj-test",
+                                "error": "TLS horizon",
+                                "metrics": {},
+                            },
+                            {
+                                "id": "mothowl:probe-edge-vpn-health",
+                                "title": "Probe edge-vpn-health",
+                                "status": "fail",
+                                "group": "probe-edge",
+                                "error": "connection refused",
+                                "metrics": {},
+                            },
+                        ],
+                    },
+                    {"volumes": [], "clusters": [], "noise_evaluation": {"unexpected": [], "suppressed": [], "expired": []}},
+                    stamp="20270102-043900",
+                )
+                out = omni.evaluate_canaries()
+                self.assertEqual(out[0]["status"], "verified_pass")
+                self.assertEqual(out[0]["fail_delta"], 0)
+                tasks = [t for t in store.list_tasks(limit=20) if t["category"] == "canary-regression"]
+                self.assertEqual(tasks, [])
+            finally:
+                store.close()
+
     def test_uninitialized_canary_baseline_skips_false_regression(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             store = LifecycleStore(Path(tmp) / "state.db")
